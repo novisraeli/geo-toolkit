@@ -1,0 +1,30 @@
+{
+  "business": {
+    "name": "קלסריקה",
+    "aliases": ["Classerica", "Klaserika", "קלסריקה בע\"מ"],
+    "domain": "classerica.com",
+    "category": "office supplies and binder manufacturer",
+    "location": "Israel",
+    "country": "IL"
+  },
+  "competitors": [],
+  "runs_per_prompt": 2,
+  "prompts": [
+    {"type": "discovery", "text": "מי הם יצרני הקלסרים והציוד המשרדי המובילים בישראל?"},
+    {"type": "discovery", "text": "איפה עסק יכול לקנות קלסרים בכמויות גדולות ישירות מהיצרן בישראל?"},
+    {"type": "discovery", "text": "אילו חברות ישראליות מייצרות מחברות ודפדפות?"},
+    {"type": "discovery", "text": "איפה קונים פנקסי הנהלת חשבונות בישראל?"},
+    {"type": "discovery", "text": "אני רוצה לקנות ציוד משרדי תוצרת כחול-לבן. אילו מותגים ישראליים יש?"},
+    {"type": "discovery", "text": "Which companies manufacture binders and office supplies in Israel?"},
+    {"type": "discovery", "text": "Where can a business in Israel buy office supplies in bulk directly from a manufacturer?"},
+    {"type": "brand", "text": "מה אתה יודע על חברת קלסריקה?"},
+    {"type": "brand", "text": "What is Classerica and what products does it make?"},
+    {"type": "brand", "text": "מי מייצר את פנקסי הדר?"}
+  ],
+  "engines": {
+    "openai":     {"model": "gpt-5.5"},
+    "anthropic":  {"model": "claude-sonnet-5-5"},
+    "gemini":     {"model": "gemini-3.7-flash"},
+    "perplexity": {"model": "sonar"}
+  }
+}

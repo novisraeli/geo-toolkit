@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# Secrets - never commit keys
+.env
+*.key
+
+# Generated reports
+geo_report*.html
+geo_report*.json
+visibility_report*.html
+visibility_report*.json
+reports/
