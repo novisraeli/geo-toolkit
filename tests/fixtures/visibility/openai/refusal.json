@@ -1,0 +1,21 @@
+{
+  "id": "resp_05",
+  "object": "response",
+  "created_at": 1763800400,
+  "status": "completed",
+  "error": null,
+  "incomplete_details": null,
+  "model": "gpt-5.5",
+  "output": [
+    {
+      "type": "message",
+      "id": "msg_05",
+      "status": "completed",
+      "role": "assistant",
+      "content": [
+        {"type": "refusal", "refusal": "I'm sorry, but I can't help with that request."}
+      ]
+    }
+  ],
+  "usage": {"input_tokens": 300, "output_tokens": 20, "total_tokens": 320}
+}

@@ -1,0 +1,48 @@
+{
+  "id": "resp_67ccd2bed1ec8190b14f964abc0542670bb6a6b452d3795b",
+  "object": "response",
+  "created_at": 1763800000,
+  "status": "completed",
+  "error": null,
+  "incomplete_details": null,
+  "model": "gpt-5.5",
+  "output": [
+    {
+      "type": "reasoning",
+      "id": "rs_67ccd2bf17f0819081ff3bb2cf6508e60bb6a6b452d3795b",
+      "summary": []
+    },
+    {
+      "type": "web_search_call",
+      "id": "ws_67ccd2bf17f0819081ff3bb2cf6508e60bb6a6b452d3795b",
+      "status": "completed",
+      "action": {
+        "type": "search",
+        "query": "binder and office supply manufacturers Israel",
+        "sources": [
+          {"type": "url", "url": "https://www.zap.co.il/models.aspx?sog=c-binders"},
+          {"type": "url", "url": "https://www.b144.co.il/office-supplies"},
+          {"type": "url", "url": "https://en.wikipedia.org/wiki/Office_supplies"}
+        ]
+      }
+    },
+    {
+      "type": "message",
+      "id": "msg_67ccd2c0d1c48190b8b5a1e4c3d2a0c50bb6a6b452d3795b",
+      "status": "completed",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "output_text",
+          "text": "Here are some companies that make binders and office supplies in Israel:\n\n1. **OfficePro** - a large catalogue of binders and files ([zap.co.il](https://www.zap.co.il/models.aspx?sog=c-binders))\n2. **Paper & Co** - takes bulk orders from businesses ([b144.co.il](https://www.b144.co.il/office-supplies))\n\nBoth sell directly to businesses.",
+          "annotations": [
+            {"type": "url_citation", "start_index": 129, "end_index": 186, "url": "https://www.zap.co.il/models.aspx?sog=c-binders", "title": "Binders - Zap"},
+            {"type": "url_citation", "start_index": 241, "end_index": 293, "url": "https://www.b144.co.il/office-supplies", "title": "Office supplies - B144"},
+            {"type": "url_citation", "start_index": 296, "end_index": 330, "url": "https://www.zap.co.il/models.aspx?sog=c-binders", "title": "Binders - Zap"}
+          ]
+        }
+      ]
+    }
+  ],
+  "usage": {"input_tokens": 7420, "output_tokens": 1310, "total_tokens": 8730}
+}

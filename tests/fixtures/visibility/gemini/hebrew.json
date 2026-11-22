@@ -1,0 +1,27 @@
+{
+  "candidates": [
+    {
+      "content": {
+        "parts": [
+          {"text": "**תשובה קצרה**", "thought": true},
+          {"text": "| # | חברה | מה היא מייצרת |\n|---|---|---|\n| 1 | OfficePro | קלסרים ותיקים |\n| 2 | קלסריקה | קלסרים, מחברות ופנקסי הדר |\n\nלהזמנות בכמויות גדולות כדאי לפנות ישירות ליצרן."}
+        ],
+        "role": "model"
+      },
+      "finishReason": "STOP",
+      "index": 0,
+      "groundingMetadata": {
+        "webSearchQueries": ["יצרני קלסרים בישראל"],
+        "groundingChunks": [
+          {"web": {"uri": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/HE1", "title": "classerica.com"}},
+          {"web": {"uri": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/HE2", "title": "zap.co.il"}}
+        ],
+        "groundingSupports": [
+          {"segment": {"startIndex": 70, "endIndex": 110, "text": "| 2 | קלסריקה | קלסרים, מחברות ופנקסי הדר |"}, "groundingChunkIndices": [0], "confidenceScores": [0.88]}
+        ]
+      }
+    }
+  ],
+  "usageMetadata": {"promptTokenCount": 20, "candidatesTokenCount": 90, "totalTokenCount": 1500},
+  "modelVersion": "gemini-3.8-flash"
+}

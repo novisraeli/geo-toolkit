@@ -1,0 +1,13 @@
+{
+  "id": "msg_07EXTRACTMESSY",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-haiku-5-5",
+  "content": [
+    {"type": "text", "text": "Names [as written in the answer] are below (see [1]):\n```json\n{\"businesses\": [\"OfficePro\", \"Paper & Co\"]}\n```\nI skipped generic words like [office supplies]."}
+  ],
+  "stop_reason": "end_turn",
+  "stop_sequence": null,
+  "stop_details": null,
+  "usage": {"input_tokens": 1450, "output_tokens": 60}
+}

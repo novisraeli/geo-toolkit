@@ -1,0 +1,37 @@
+{
+  "id": "msg_02PAUSE1",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-sonnet-5-5",
+  "content": [
+    {"type": "thinking", "thinking": "", "signature": "EqQBCkYIBRgCKkC..."},
+    {"type": "text", "text": "Let me search for that."},
+    {
+      "type": "server_tool_use",
+      "id": "srvtoolu_01PAUSEFIRST",
+      "name": "web_search",
+      "input": {"query": "קלסריקה קלסרים"}
+    },
+    {
+      "type": "web_search_tool_result",
+      "tool_use_id": "srvtoolu_01PAUSEFIRST",
+      "content": [
+        {"type": "web_search_result", "url": "https://www.classerica.com/", "title": "קלסריקה - קלסרים וציוד משרדי", "encrypted_content": "EqgfCioIARgBIiQ4YTAw...", "page_age": "June 1, 2026"}
+      ]
+    },
+    {
+      "type": "server_tool_use",
+      "id": "srvtoolu_01PAUSESECOND",
+      "name": "web_search",
+      "input": {"query": "פנקסי הדר יצרן"}
+    }
+  ],
+  "stop_reason": "pause_turn",
+  "stop_sequence": null,
+  "stop_details": null,
+  "usage": {
+    "input_tokens": 6400,
+    "output_tokens": 230,
+    "server_tool_use": {"web_search_requests": 1}
+  }
+}

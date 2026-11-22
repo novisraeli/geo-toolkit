@@ -1,0 +1,40 @@
+{
+  "id": "resp_03",
+  "object": "response",
+  "created_at": 1763800200,
+  "status": "completed",
+  "error": null,
+  "incomplete_details": null,
+  "model": "gpt-5.5",
+  "output": [
+    {
+      "type": "web_search_call",
+      "id": "ws_03",
+      "status": "completed",
+      "action": {
+        "type": "search",
+        "query": "יצרני קלסרים בישראל",
+        "sources": [
+          {"type": "url", "url": "https://www.classerica.com/"},
+          {"type": "url", "url": "https://www.zap.co.il/binders"}
+        ]
+      }
+    },
+    {
+      "type": "message",
+      "id": "msg_03",
+      "status": "completed",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "output_text",
+          "text": "הנה כמה יצרנים מובילים של קלסרים וציוד משרדי בישראל:\n\n**1. OfficePro** – מבחר גדול של קלסרים\n   - משלוחים לכל הארץ\n**2. קלסריקה בע״מ** – יצרנית קלסרים בקיבוץ עין השלושה, כולל פנקסי הדר\n**3. Paper & Co** – הזמנות בכמויות גדולות",
+          "annotations": [
+            {"type": "url_citation", "start_index": 90, "end_index": 150, "url": "https://www.classerica.com/", "title": "קלסריקה"}
+          ]
+        }
+      ]
+    }
+  ],
+  "usage": {"input_tokens": 6900, "output_tokens": 980, "total_tokens": 7880}
+}

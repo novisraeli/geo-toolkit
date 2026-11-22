@@ -1,0 +1,32 @@
+{
+  "id": "msg_02PAUSE2",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-sonnet-5-5",
+  "content": [
+    {
+      "type": "web_search_tool_result",
+      "tool_use_id": "srvtoolu_01PAUSESECOND",
+      "content": [
+        {"type": "web_search_result", "url": "https://www.zap.co.il/hadar", "title": "פנקסי הדר - זאפ", "encrypted_content": "EqgfCioIARgBIiQ4YTAx...", "page_age": null}
+      ]
+    },
+    {"type": "text", "text": "פנקסי הדר מיוצרים על ידי "},
+    {
+      "type": "text",
+      "text": "קלסריקה, יצרנית ויבואנית של ציוד משרדי מקיבוץ עין השלושה",
+      "citations": [
+        {"type": "web_search_result_location", "url": "https://www.classerica.com/", "title": "קלסריקה - קלסרים וציוד משרדי", "encrypted_index": "Eo8BCioIAhgBIiQ5YjQ0...", "cited_text": "קלסריקה - יצרן ויבואן של קלסרים, מחברות ופנקסי הנהלת חשבונות..."}
+      ]
+    },
+    {"type": "text", "text": "."}
+  ],
+  "stop_reason": "end_turn",
+  "stop_sequence": null,
+  "stop_details": null,
+  "usage": {
+    "input_tokens": 8200,
+    "output_tokens": 410,
+    "server_tool_use": {"web_search_requests": 1}
+  }
+}

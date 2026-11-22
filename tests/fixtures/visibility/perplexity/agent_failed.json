@@ -1,0 +1,11 @@
+{
+  "id": "resp_pplx_03",
+  "object": "response",
+  "created_at": 1763801200,
+  "status": "failed",
+  "model": "openai/gpt-6-luna",
+  "effort": "fast",
+  "error": {"message": "Upstream model unavailable", "code": "model_unavailable", "type": "server_error"},
+  "output": [],
+  "usage": {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0}
+}

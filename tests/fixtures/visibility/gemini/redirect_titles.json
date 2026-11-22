@@ -1,0 +1,26 @@
+{
+  "candidates": [
+    {
+      "content": {
+        "parts": [
+          {"text": "Hadar accounting books are made by Classerica, an office supplies company in southern Israel."}
+        ],
+        "role": "model"
+      },
+      "finishReason": "STOP",
+      "index": 0,
+      "groundingMetadata": {
+        "webSearchQueries": ["פנקסי הדר יצרן"],
+        "groundingChunks": [
+          {"web": {"uri": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/REDIRECT_OWN", "title": "Classerica - binders, notebooks and office supplies"}},
+          {"web": {"uri": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/REDIRECT_ZAP", "title": "פנקסי הדר | זאפ"}}
+        ],
+        "groundingSupports": [
+          {"segment": {"startIndex": 0, "endIndex": 92, "text": "Hadar accounting books are made by Classerica, an office supplies company in southern Israel."}, "groundingChunkIndices": [0], "confidenceScores": [0.95]}
+        ]
+      }
+    }
+  ],
+  "usageMetadata": {"promptTokenCount": 12, "candidatesTokenCount": 25, "totalTokenCount": 900},
+  "modelVersion": "gemini-3.8-flash"
+}

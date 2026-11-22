@@ -14,3 +14,9 @@ geo_report*.json
 visibility_report*.html
 visibility_report*.json
 reports/
+
+# geo_visibility.py default outputs (<config>_visibility.html/.json/.jsonl) and --save-raw folder
+*_visibility.html
+*_visibility.json
+*.jsonl
+raw/

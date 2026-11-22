@@ -1,0 +1,41 @@
+{
+  "id": "resp_02",
+  "object": "response",
+  "created_at": 1763800100,
+  "status": "completed",
+  "error": null,
+  "incomplete_details": null,
+  "model": "gpt-5.5",
+  "output": [
+    {
+      "type": "web_search_call",
+      "id": "ws_02",
+      "status": "completed",
+      "action": {
+        "type": "search",
+        "query": "Classerica binders",
+        "sources": [
+          {"type": "url", "url": "https://www.classerica.com/about"},
+          {"type": "url", "url": "https://www.classerica.com/faq"},
+          {"type": "url", "url": "https://www.facebook.com/classerica"}
+        ]
+      }
+    },
+    {
+      "type": "message",
+      "id": "msg_02",
+      "status": "completed",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "output_text",
+          "text": "Classerica (קלסריקה) is an Israeli manufacturer and importer of binders, notebooks and office supplies, based in Kibbutz Ein HaShlosha. It also makes the Hadar accounting books.",
+          "annotations": [
+            {"type": "url_citation", "start_index": 0, "end_index": 120, "url": "https://www.classerica.com/about", "title": "About - Classerica"}
+          ]
+        }
+      ]
+    }
+  ],
+  "usage": {"input_tokens": 5120, "output_tokens": 640, "total_tokens": 5760}
+}

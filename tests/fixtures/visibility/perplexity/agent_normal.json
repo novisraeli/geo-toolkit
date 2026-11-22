@@ -1,0 +1,40 @@
+{
+  "id": "resp_pplx_01",
+  "object": "response",
+  "created_at": 1763801000,
+  "completed_at": 1763801004,
+  "status": "completed",
+  "model": "openai/gpt-6-luna",
+  "effort": "fast",
+  "error": null,
+  "output": [
+    {
+      "type": "search_results",
+      "queries": ["office supplies manufacturers Israel bulk"],
+      "results": [
+        {"id": 1, "url": "https://www.zap.co.il/binders", "title": "Binders - Zap", "snippet": "Compare binder prices...", "date": "2026-10-02", "last_updated": "2026-10-20", "source": "web"},
+        {"id": 2, "url": "https://www.b144.co.il/office-supplies", "title": "Office supplies - B144", "snippet": "", "date": null, "last_updated": null, "source": "web"},
+        {"id": 3, "url": "https://www.classerica.com/faq", "title": "FAQ - Classerica", "snippet": "Do you sell in bulk? Yes...", "date": "2026-05-30", "last_updated": null, "source": "web"}
+      ]
+    },
+    {
+      "type": "message",
+      "id": "msg_pplx_01",
+      "status": "completed",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "output_text",
+          "text": "Businesses in Israel can buy office supplies in bulk directly from manufacturers such as OfficePro [1] and Classerica, which sells binders in bulk from its factory [3].",
+          "annotations": []
+        }
+      ]
+    }
+  ],
+  "usage": {
+    "input_tokens": 5200,
+    "output_tokens": 640,
+    "total_tokens": 5840,
+    "cost": {"currency": "USD", "input_cost": 0.00052, "output_cost": 0.00032, "tool_calls_cost": 0.001, "total_cost": 0.00184}
+  }
+}

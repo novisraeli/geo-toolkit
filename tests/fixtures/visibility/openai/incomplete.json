@@ -1,0 +1,13 @@
+{
+  "id": "resp_04",
+  "object": "response",
+  "created_at": 1763800300,
+  "status": "incomplete",
+  "error": null,
+  "incomplete_details": {"reason": "max_output_tokens"},
+  "model": "gpt-5.5",
+  "output": [
+    {"type": "reasoning", "id": "rs_04", "summary": []}
+  ],
+  "usage": {"input_tokens": 4000, "output_tokens": 4096, "total_tokens": 8096}
+}

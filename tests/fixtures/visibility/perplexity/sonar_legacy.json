@@ -1,0 +1,26 @@
+{
+  "id": "3c90c3cc-0d44-4b50-8888-8dd25736052a",
+  "model": "sonar",
+  "created": 1763801400,
+  "object": "chat.completion",
+  "choices": [
+    {
+      "index": 0,
+      "finish_reason": "stop",
+      "message": {
+        "role": "assistant",
+        "content": "Classerica is an Israeli binder and office supplies manufacturer [1]. OfficePro is another option [2]."
+      }
+    }
+  ],
+  "citations": [
+    "https://www.classerica.com/about",
+    "https://www.zap.co.il/binders"
+  ],
+  "search_results": [
+    {"title": "About - Classerica", "url": "https://www.classerica.com/about", "date": "2026-05-30"},
+    {"title": "Binders - Zap", "url": "https://www.zap.co.il/binders", "date": null},
+    {"title": "Office supplies - B144", "url": "https://www.b144.co.il/office-supplies", "date": null}
+  ],
+  "usage": {"prompt_tokens": 12, "completion_tokens": 40, "total_tokens": 52}
+}

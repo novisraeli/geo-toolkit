@@ -19,12 +19,12 @@
     {"type": "discovery", "text": "Where can a business in Israel buy office supplies in bulk directly from a manufacturer?"},
     {"type": "brand", "text": "מה אתה יודע על חברת קלסריקה?"},
     {"type": "brand", "text": "What is Classerica and what products does it make?"},
-    {"type": "brand", "text": "מי מייצר את פנקסי הדר?"}
+    {"type": "discovery", "text": "מי מייצר את פנקסי הדר?"}
   ],
   "engines": {
     "openai":     {"model": "gpt-5.5"},
-    "anthropic":  {"model": "claude-sonnet-5-5"},
-    "gemini":     {"model": "gemini-3.7-flash"},
-    "perplexity": {"model": "sonar"}
+    "anthropic":  {"model": "claude-sonnet-5-5", "effort": "medium"},
+    "gemini":     {"model": "gemini-3.8-flash"},
+    "perplexity": {"api": "agent", "effort": "fast"}
   }
 }

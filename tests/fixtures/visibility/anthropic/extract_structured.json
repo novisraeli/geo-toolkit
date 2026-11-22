@@ -1,0 +1,14 @@
+{
+  "id": "msg_06EXTRACT",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-haiku-5-5",
+  "content": [
+    {"type": "thinking", "thinking": "", "signature": "EqQBCkYIBRgCKkE..."},
+    {"type": "text", "text": "{\"businesses\": [\"OfficePro\", \"קלסריקה\", \"Paper & Co\", \"OfficePro\"]}"}
+  ],
+  "stop_reason": "end_turn",
+  "stop_sequence": null,
+  "stop_details": null,
+  "usage": {"input_tokens": 1450, "output_tokens": 120}
+}

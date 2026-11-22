@@ -1,0 +1,30 @@
+{
+  "candidates": [
+    {
+      "content": {
+        "parts": [
+          {"text": "Several Israeli companies make binders and office supplies:\n\n* **Classerica** - makes binders, notebooks and the Hadar accounting books.\n* **OfficePro** - sells a wide range of office supplies."}
+        ],
+        "role": "model"
+      },
+      "finishReason": "STOP",
+      "index": 0,
+      "groundingMetadata": {
+        "webSearchQueries": ["binder manufacturers Israel", "office supplies manufacturer Israel"],
+        "searchEntryPoint": {"renderedContent": "<style>.container{}</style><div class=\"container\">...</div>"},
+        "groundingChunks": [
+          {"web": {"uri": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQH1", "title": "classerica.com"}},
+          {"web": {"uri": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQH2", "title": "zap.co.il"}},
+          {"web": {"uri": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQH3", "title": "b144.co.il"}}
+        ],
+        "groundingSupports": [
+          {"segment": {"startIndex": 63, "endIndex": 134, "text": "**Classerica** - makes binders, notebooks and the Hadar accounting books."}, "groundingChunkIndices": [0], "confidenceScores": [0.93]},
+          {"segment": {"startIndex": 137, "endIndex": 192, "text": "**OfficePro** - sells a wide range of office supplies."}, "groundingChunkIndices": [1, 0], "confidenceScores": [0.81, 0.4]}
+        ]
+      }
+    }
+  ],
+  "usageMetadata": {"promptTokenCount": 18, "candidatesTokenCount": 64, "thoughtsTokenCount": 410, "toolUsePromptTokenCount": 1200, "totalTokenCount": 1692},
+  "modelVersion": "gemini-3.8-flash",
+  "responseId": "v1bAaQ_example"
+}

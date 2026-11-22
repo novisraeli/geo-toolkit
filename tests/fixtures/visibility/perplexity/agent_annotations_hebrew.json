@@ -1,0 +1,35 @@
+{
+  "id": "resp_pplx_02",
+  "object": "response",
+  "created_at": 1763801100,
+  "status": "completed",
+  "model": "openai/gpt-6-luna",
+  "effort": "fast",
+  "error": null,
+  "output": [
+    {
+      "type": "search_results",
+      "queries": ["פנקסי הנהלת חשבונות"],
+      "results": [
+        {"id": 1, "url": "https://www.classerica.com/hadar", "title": "פנקסי הדר", "snippet": "פנקסי הנהלת חשבונות...", "source": "web"},
+        {"id": 2, "url": "https://www.zap.co.il/hadar", "title": "פנקסי הדר - זאפ", "snippet": "", "source": "web"}
+      ]
+    },
+    {
+      "type": "message",
+      "id": "msg_pplx_02",
+      "status": "completed",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "output_text",
+          "text": "אפשר לקנות פנקסי הנהלת חשבונות בחנויות לציוד משרדי. את פנקסי הדר מייצרת חברה ישראלית, ואפשר להזמין אותם ישירות מקלסריקה.",
+          "annotations": [
+            {"type": "url_citation", "title": "פנקסי הדר", "url": "https://www.classerica.com/hadar", "start_index": 60, "end_index": 120}
+          ]
+        }
+      ]
+    }
+  ],
+  "usage": {"input_tokens": 4100, "output_tokens": 300, "total_tokens": 4400}
+}

@@ -1,0 +1,26 @@
+{
+  "id": "resp_pplx_04",
+  "object": "response",
+  "created_at": 1763801300,
+  "status": "completed",
+  "model": "openai/gpt-6-luna",
+  "effort": "fast",
+  "error": null,
+  "output": [
+    {
+      "type": "search_results",
+      "queries": ["office supplies"],
+      "results": [
+        {"id": 1, "url": "https://www.zap.co.il/binders", "title": "Binders - Zap", "snippet": "", "source": "web"}
+      ]
+    },
+    {
+      "type": "message",
+      "id": "msg_pplx_04",
+      "status": "completed",
+      "role": "assistant",
+      "content": [{"type": "output_text", "text": "", "annotations": []}]
+    }
+  ],
+  "usage": {"input_tokens": 900, "output_tokens": 0, "total_tokens": 900}
+}
