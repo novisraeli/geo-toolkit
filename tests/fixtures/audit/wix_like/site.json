@@ -1,0 +1,13 @@
+{
+  "_about": "Wix-like B2B office-supply site. Browsers get a thin JS shell; user agents that mention a crawler get a server-rendered page ('isInSEO':true) with FAQ text and FAQPage JSON-LD. The About link is a 404.",
+  "routes": {
+    "https://www.wix-like.test/": {"file": "home_browser.html", "bot": {"file": "home_bot.html"}},
+    "https://www.wix-like.test/faq": {"file": "faq_browser.html", "bot": {"file": "faq_bot.html"}},
+    "https://www.wix-like.test/contact": {"file": "contact.html"},
+    "https://www.wix-like.test/about": {"status": 404, "file": "notfound.html"},
+    "https://www.wix-like.test/robots.txt": {"headers": {"Content-Type": "text/plain"},
+      "body": "User-agent: *\nAllow: /\n\nSitemap: https://www.wix-like.test/sitemap.xml\n"},
+    "https://www.wix-like.test/sitemap.xml": {"headers": {"Content-Type": "text/xml; charset=utf-8"}, "file": "sitemap.xml"},
+    "https://www.wix-like.test/llms.txt": {"headers": {"Content-Type": "text/plain"}, "body": "# Example binders\n\n> Office supplies made in Israel.\n"}
+  }
+}

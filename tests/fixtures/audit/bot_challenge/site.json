@@ -1,0 +1,9 @@
+{
+  "_about": "Anubis-style bot wall: our normal visit gets a proof-of-work challenge page (noindex), visits that mention a crawler get a 403 deny page. robots.txt allows everyone.",
+  "routes": {
+    "https://challenge.test/": {"file": "challenge.html", "bot": {"status": 403, "file": "deny.html"}},
+    "https://challenge.test/robots.txt": {"headers": {"Content-Type": "text/plain"}, "body": "User-agent: *\nDisallow:\n"},
+    "https://challenge.test/sitemap.xml": {"headers": {"Content-Type": "application/xml"},
+      "body": "<?xml version=\"1.0\"?><urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><url><loc>https://challenge.test/</loc></url><url><loc>https://challenge.test/events</loc></url></urlset>"}
+  }
+}

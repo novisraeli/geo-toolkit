@@ -1,0 +1,15 @@
+{
+  "_about": "A Hebrew law office whose 'About' and 'Reviews' menu links lead to 404 pages. '24/7' must not count as opening hours.",
+  "routes": {
+    "https://lawyer.test/": {"file": "home.html"},
+    "https://lawyer.test/about-us": {"status": 404, "body": "<html><head><title>לא נמצא</title></head><body>404</body></html>"},
+    "https://lawyer.test/reviews": {"status": 404, "body": "<html><head><title>לא נמצא</title></head><body>404</body></html>"},
+    "https://lawyer.test/contact": {"file": "contact.html"},
+    "https://lawyer.test/practice": {"file": "practice.html"},
+    "https://lawyer.test/robots.txt": {"headers": {"Content-Type": "text/plain"}, "body": "User-agent: *\nAllow: /\n"},
+    "https://lawyer.test/sitemap.xml": {"headers": {"Content-Type": "application/xml"},
+      "body": "<?xml version=\"1.0\"?><sitemapindex xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><sitemap><loc>https://lawyer.test/page-sitemap.xml</loc></sitemap></sitemapindex>"},
+    "https://lawyer.test/page-sitemap.xml": {"headers": {"Content-Type": "application/xml"},
+      "body": "<?xml version=\"1.0\"?><urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><url><loc>https://lawyer.test/</loc></url><url><loc>https://lawyer.test/contact</loc></url></urlset>"}
+  }
+}

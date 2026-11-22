@@ -1,0 +1,13 @@
+{
+  "_about": "An English B2B parts manufacturer: generic Organization data, no hours, no prices. Includes text that used to fool the address/hours patterns and a Terms of Service link.",
+  "routes": {
+    "https://b2b-parts.test/": {"file": "home.html"},
+    "https://b2b-parts.test/products": {"file": "products.html"},
+    "https://b2b-parts.test/about": {"file": "about.html"},
+    "https://b2b-parts.test/contact": {"file": "contact.html"},
+    "https://b2b-parts.test/terms-of-service": {"file": "about.html"},
+    "https://b2b-parts.test/robots.txt": {"headers": {"Content-Type": "text/plain"}, "body": "User-agent: *\nDisallow: /wp-admin/\n"},
+    "https://b2b-parts.test/sitemap.xml": {"status": 404, "body": "<html><body>Not found</body></html>"},
+    "https://b2b-parts.test/sitemap_index.xml": {"headers": {"Content-Type": "text/html"}, "body": "<html><body>Soft 404</body></html>"}
+  }
+}

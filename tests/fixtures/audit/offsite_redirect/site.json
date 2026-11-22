@@ -1,0 +1,10 @@
+{
+  "_about": "A plumber whose 'Shop' menu link redirects to a different business's domain. That page has its own phone, Store data and services; none of it may count for the plumber.",
+  "routes": {
+    "https://plumber.test/": {"file": "home.html"},
+    "https://plumber.test/shop": {"status": 301, "location": "https://bigstore.test/shop"},
+    "https://bigstore.test/shop": {"file": "other_shop.html"},
+    "https://plumber.test/contact": {"file": "contact.html"},
+    "https://plumber.test/robots.txt": {"headers": {"Content-Type": "text/plain"}, "body": "User-agent: *\nAllow: /\n"}
+  }
+}

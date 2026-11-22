@@ -1,0 +1,17 @@
+{
+  "_about": "The homepage links to the same pages many ways (www / no www, http, trailing slash, ?utm=, #anchor, upper case, a redirecting alias). Every page repeats the same footer price.",
+  "routes": {
+    "https://www.dup.test/": {"file": "home.html"},
+    "https://www.dup.test/contact": {"file": "contact.html"},
+    "https://www.dup.test/contact/": {"file": "contact.html"},
+    "https://dup.test/contact": {"file": "contact.html"},
+    "http://www.dup.test/contact": {"file": "contact.html"},
+    "https://www.dup.test/Contact": {"file": "contact.html"},
+    "https://www.dup.test/contact-us": {"status": 301, "location": "https://www.dup.test/contact"},
+    "https://www.dup.test/services": {"file": "services.html"},
+    "https://www.dup.test/services/": {"file": "services.html"},
+    "https://www.dup.test/about": {"file": "about.html"},
+    "https://www.dup.test/terms": {"file": "about.html"},
+    "https://www.dup.test/robots.txt": {"headers": {"Content-Type": "text/plain"}, "body": "User-agent: *\nAllow: /\n"}
+  }
+}

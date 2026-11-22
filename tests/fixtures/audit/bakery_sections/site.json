@@ -1,0 +1,14 @@
+{
+  "_about": "A bakery whose section titles end in '?' (not an FAQ), whose robots.txt points to a sitemap on an old domain that no longer resolves, and whose own /sitemap.xml lists the old domain's pages.",
+  "routes": {
+    "https://bakery.test/": {"file": "home.html"},
+    "https://bakery.test/order": {"file": "order.html"},
+    "https://bakery.test/branches": {"file": "branches.html"},
+    "https://bakery.test/robots.txt": {"headers": {"Content-Type": "text/plain; charset=utf-8"},
+      "body": "User-agent: *\nAllow: /\nDisallow: /cart\n\nUser-agent: OAI-SearchBot\nAllow: /\n\nSitemap: https://old-bakery.test/sitemap.xml\n"},
+    "https://old-bakery.test/sitemap.xml": {"error": "connection"},
+    "https://bakery.test/sitemap.xml": {"headers": {"Content-Type": "application/xml; charset=utf-8"},
+      "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n<url><loc>https://old-bakery.test/</loc></url>\n<url><loc>https://old-bakery.test/order</loc></url>\n<url><loc>https://old-bakery.test/branches</loc></url>\n</urlset>\n"},
+    "https://bakery.test/sitemap_index.xml": {"status": 404, "body": "not found"}
+  }
+}

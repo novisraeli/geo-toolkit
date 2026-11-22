@@ -1,0 +1,6 @@
+{
+  "_about": "A website-builder 'Launching Soon' placeholder. No robots.txt, no sitemap.",
+  "routes": {
+    "https://placeholder.test/": {"file": "home.html"}
+  }
+}

@@ -7,38 +7,56 @@ Google AI Overviews, Copilot) to find, read and recommend a small business
 website, then explains what to fix in plain language.
 
 This version checks the WEBSITE only. It does not yet ask AI assistants what
-they say about the business (that's the next component: the visibility checker).
+they say about the business (that's the visibility checker, geo_visibility.py).
 
 Setup:
     pip install requests beautifulsoup4
 
 Usage:
     python geo_audit.py https://your-business.com
-    python geo_audit.py https://your-business.com --max-pages 8 --html report.html --json report.json
+    python geo_audit.py your-business.com --max-pages 8 --html report.html --json report.json
+
+How it works (and how to test it):
+    crawl(url, max_pages, session) -> SiteSnapshot   does all the network I/O
+    run_checks(snapshot)           -> [Check]         pure: one function per check (see CHECKS)
+    score(checks)                  -> int | None      pure
+    audit(url, session=None, now=None)                 crawl + checks + score; raises AuditError
+                                                       only for unusable input (a bad URL)
+Tests pass a fake session object with a .get() method, so everything runs offline.
 
 Notes:
-    - Text heuristics (addresses, hours, prices, services, reviews) understand English and Hebrew.
-    - AI crawler names change over time; review SEARCH_CRAWLERS / TRAINING_CRAWLERS.
+    - Text heuristics (addresses, hours, prices, services, reviews, FAQ) understand English and Hebrew.
+    - AI crawler names change over time; review SEARCH_CRAWLERS / TRAINING_CRAWLERS / SIMULATED_CRAWLERS.
+    - The "crawler view" visits the homepage again with a user agent that names this tool AND the
+      crawler it simulates. It never pretends to be the real crawler and never solves bot checks.
 """
 
 from __future__ import annotations
 
 import argparse
 import datetime as dt
+import gzip
 import html
 import json
 import re
 import sys
+import textwrap
 import time
-from dataclasses import asdict, dataclass, field
-from urllib import robotparser
-from urllib.parse import unquote, urldefrag, urljoin, urlparse
+from dataclasses import dataclass, field
+from typing import Callable, Iterable
+from urllib.parse import quote, unquote, urldefrag, urljoin, urlsplit, urlunsplit
 
 import requests
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, NavigableString, Tag
+from bs4.dammit import UnicodeDammit
+from requests.structures import CaseInsensitiveDict
 
-USER_AGENT = "Mozilla/5.0 (compatible; GEO-Audit-POC/0.1)"
+TOOL_NAME = "GEO-Audit-POC/0.1"
+USER_AGENT = f"Mozilla/5.0 (compatible; {TOOL_NAME})"
+ACCEPT_LANGUAGE = "he,en;q=0.8"
 TIMEOUT = 15
+MAX_BYTES = 3_000_000          # stop reading a response after ~3 MB
+DEFAULT_MAX_PAGES = 6
 
 # Crawlers that decide whether AI tools can read and cite the site right now.
 SEARCH_CRAWLERS = {
@@ -59,66 +77,448 @@ TRAINING_CRAWLERS = {
     "Applebot-Extended": "Apple Intelligence (training)",
     "CCBot": "Common Crawl, used by many AI models",
 }
-
-LOCAL_BUSINESS_TYPES = {
-    "LocalBusiness", "Store", "ProfessionalService", "HomeAndConstructionBusiness",
-    "FoodEstablishment", "Restaurant", "CafeOrCoffeeShop", "Bakery", "BarOrPub",
-    "AutoRepair", "AutomotiveBusiness", "BeautySalon", "HairSalon", "NailSalon", "DaySpa",
-    "HealthAndBeautyBusiness", "Dentist", "MedicalBusiness", "Optician", "Pharmacy",
-    "LegalService", "Attorney", "AccountingService", "FinancialService", "InsuranceAgency",
-    "RealEstateAgent", "LodgingBusiness", "Hotel", "ExerciseGym", "SportsActivityLocation",
-    "ChildCare", "DryCleaningOrLaundry", "Electrician", "Plumber", "HVACBusiness",
-    "Locksmith", "MovingCompany", "RoofingContractor", "GeneralContractor", "HousePainter",
-    "Florist", "PetStore", "TravelAgency", "EntertainmentBusiness", "SelfStorage",
+# Crawlers whose view of the homepage we simulate (honestly: the UA names this tool too).
+SIMULATED_CRAWLERS = {
+    "OAI-SearchBot": "ChatGPT search",
+    "ClaudeBot": "Anthropic's crawler for Claude",
+    "PerplexityBot": "Perplexity",
 }
 
-# Link text / URL words that point to the pages AI assistants find most useful.
-PRIORITY_WORDS = ["contact", "about", "service", "pricing", "price", "faq", "question",
-                  "hours", "location", "visit", "review", "testimonial", "product", "menu",
-                  # Hebrew
-                  "קשר", "אודות", "שירות", "מחיר", "שאלות", "שעות", "מיקום", "הגעה",
-                  "המלצות", "ביקורות", "מוצרים", "קטלוג", "תפריט"]
 
-PHONE_RE = re.compile(r"(?<!\d)(?:\+\d{1,3}[\s.-]?)?(?:\(\d{2,4}\)[\s.-]?|\d{2,4}[\s.-])\d{3,4}[\s.-]?\d{3,4}(?!\d)")
+def crawler_ua(bot: str) -> str:
+    """An honest user agent: it names this tool and the crawler it is simulating."""
+    return f"Mozilla/5.0 (compatible; {TOOL_NAME}; simulating {bot})"
+
+
+# schema.org types that mean "a business with a place customers can find". Explicit on purpose:
+# Service, TaxiService, FoodService, OnlineBusiness and OnlineStore are NOT local businesses.
+LOCAL_BUSINESS_TYPES = {
+    "LocalBusiness", "ProfessionalService", "HomeAndConstructionBusiness",
+    "AnimalShelter", "ArchiveOrganization", "ChildCare", "DryCleaningOrLaundry", "EmploymentAgency",
+    "InternetCafe", "Library", "RadioStation", "RealEstateAgent", "RecyclingCenter", "SelfStorage",
+    "ShoppingCenter", "TelevisionStation", "TouristInformationCenter", "TravelAgency",
+    # automotive
+    "AutomotiveBusiness", "AutoBodyShop", "AutoDealer", "AutoPartsStore", "AutoRental", "AutoRepair",
+    "AutoWash", "GasStation", "MotorcycleDealer", "MotorcycleRepair",
+    # emergency / government
+    "EmergencyService", "FireStation", "Hospital", "PoliceStation", "GovernmentOffice", "PostOffice",
+    # entertainment
+    "EntertainmentBusiness", "AdultEntertainment", "AmusementPark", "ArtGallery", "Casino",
+    "ComedyClub", "MovieTheater", "NightClub",
+    # finance / legal
+    "FinancialService", "AccountingService", "AutomatedTeller", "BankOrCreditUnion", "InsuranceAgency",
+    "LegalService", "Attorney", "Notary",
+    # food and drink
+    "FoodEstablishment", "Bakery", "BarOrPub", "Brewery", "CafeOrCoffeeShop", "Distillery",
+    "FastFoodRestaurant", "IceCreamShop", "Restaurant", "Winery",
+    # health and beauty
+    "HealthAndBeautyBusiness", "BeautySalon", "DaySpa", "HairSalon", "HealthClub", "NailSalon",
+    "TattooParlor",
+    # home services
+    "Electrician", "GeneralContractor", "HVACBusiness", "HousePainter", "Locksmith", "MovingCompany",
+    "Plumber", "RoofingContractor",
+    # lodging
+    "LodgingBusiness", "BedAndBreakfast", "Campground", "Hostel", "Hotel", "Motel", "Resort",
+    "VacationRental",
+    # medical
+    "MedicalBusiness", "MedicalClinic", "Physician", "Dentist", "Optician", "Pharmacy",
+    "CommunityHealth", "Dermatology", "DietNutrition", "Geriatric", "Gynecologic", "Midwifery",
+    "Nursing", "Obstetric", "Oncologic", "Optometric", "Otolaryngologic", "Pediatric",
+    "Physiotherapy", "PlasticSurgery", "Podiatric", "PrimaryCare", "Psychiatric", "PublicHealth",
+    "VeterinaryCare", "DiagnosticLab",
+    # sports
+    "SportsActivityLocation", "BowlingAlley", "ExerciseGym", "GolfCourse", "PublicSwimmingPool",
+    "SkiResort", "SportsClub", "StadiumOrArena", "TennisComplex",
+    # stores
+    "Store", "BikeStore", "BookStore", "ClothingStore", "ComputerStore", "ConvenienceStore",
+    "DepartmentStore", "ElectronicsStore", "Florist", "FurnitureStore", "GardenStore", "GroceryStore",
+    "HardwareStore", "HobbyShop", "HomeGoodsStore", "JewelryStore", "LiquorStore", "MensClothingStore",
+    "MobilePhoneStore", "MovieRentalStore", "MusicStore", "OfficeEquipmentStore", "OutletStore",
+    "PawnShop", "PetStore", "ShoeStore", "SportingGoodsStore", "TireShop", "ToyStore", "WholesaleStore",
+}
+
+# ----------------------------------------------------------------- key-page selection
+
+# Link text / URL words that point to the pages AI assistants find most useful, by page type.
+# The order of this dict is the order we fill the page budget in.
+KEY_PAGE_TYPES = {
+    "contact": ["contact", "צור קשר", "צרו קשר", "יצירת קשר", "קשר"],
+    "about": ["about", "who we are", "our story", "אודות", "אודותינו", "מי אנחנו", "הסיפור שלנו"],
+    "services": ["service", "what we do", "practice", "treatment", "שירות", "שרות", "תחומי עיסוק",
+                 "תחומי התמחות", "התמחות", "טיפולים"],
+    "faq": ["faq", "question", "שאלות", "ש\"ת", "ש״ת"],
+    "prices": ["pricing", "price", "מחיר", "מחירון"],
+    "location": ["hours", "location", "visit", "branch", "find us", "directions",
+                 "שעות", "מיקום", "הגעה", "סניפים", "סניף"],
+    "reviews": ["review", "testimonial", "המלצות", "ביקורות", "ממליצים"],
+    "products": ["product", "catalog", "shop", "store", "order", "menu", "מוצרים", "המוצרים", "מוצרינו",
+                 "קטלוג", "תפריט", "חנות", "הזמנ"],
+}
+EXCLUDE_PAGE_RE = re.compile(
+    r"terms|privacy|policy|accessibility|cookie[-_ ]?(?:settings|notice)|disclaimer|sitemap|/feed|/tag/|/author/"
+    r"|\bcart\b|checkout|\bbasket\b|log-?in|sign-?in|\bregister\b|my-?account|wp-admin|wp-login"
+    r"|תקנון|מדיניות|פרטיות|נגישות|תנאי שימוש|תנאי-שימוש|עגלה|קופה|התחברות|הרשמה", re.I)
+FILE_EXT_RE = re.compile(r"\.(pdf|jpe?g|png|gif|webp|svg|zip|rar|docx?|xlsx?|pptx?|mp[34]|mov|avi|xml|txt)$", re.I)
+
+# ------------------------------------------------------------------- text patterns
+
+HEB = "\u05d0-\u05ea"                       # Hebrew letters
+NOT_HEB_BEFORE = f"(?<![{HEB}])"
+NOT_HEB_AFTER = f"(?![{HEB}])"
+
+# --- hours: a time range or a clock time, paired with a day word / day range or an "hours" label.
+_T = r"(?:[01]?\d|2[0-4])(?:[:.][0-5]\d)?(?:\s?(?:am|pm|a\.m\.|p\.m\.)(?![a-z]))?"      # 9, 9:00, 8.30, 9am
+_T_STRONG = r"(?:(?:[01]?\d|2[0-4])[:.][0-5]\d|(?:[01]?\d)\s?(?:am|pm|a\.m\.|p\.m\.)(?![a-z]))"
+_SEP = r"\s*(?:-|–|—|to|until|till|עד)\s*"
+_RANGE = rf"(?<![\d:.,]){_T}{_SEP}{_T}(?!\d)"                                           # 9-17, 8.30 – 18.30
+_STRONG_RANGE = rf"(?<![\d:.,])(?:{_T_STRONG}{_SEP}{_T}|{_T}{_SEP}{_T_STRONG})(?!\d)"
+_TIME = r"(?<![\d:.,])(?:[01]?\d|2[0-4])[:.][0-5]\d(?!\d)"                              # 9:00, 8.30
+_AMPM = r"(?<![\d:.,])(?:[01]?\d)\s?(?:am|pm|a\.m\.|p\.m\.)(?![a-z])"
+_ANY_TIME = rf"(?:{_RANGE}|{_TIME}|{_AMPM})"
+_EN_DAY = (r"\b(?:mon(?:day)?|tue(?:s|sday)?|wed(?:nesday)?|thu(?:r|rs|rsday)?|fri(?:day)?|sat(?:urday)?"
+           r"|sun(?:day)?|weekdays|weekends|daily|every day)\b\.?")
+_HE_DAY_NAME = r"(?:ראשון|שני|שלישי|רביעי|חמישי|שישי|שבת|מוצ[\"״']ש|מוצאי שבת)"
+_HE_DAY_LETTER = rf"(?:[א-ו]|ש(?=['׳]))(?:['׳]{NOT_HEB_AFTER}|(?![{HEB}'׳]))"           # א', ה׳, ו, ש'
+_HE_DAY_RANGE = (rf"{NOT_HEB_BEFORE}(?:ימים\s+)?{_HE_DAY_LETTER}\s?[-–]\s?{_HE_DAY_LETTER}"
+                 rf"|{NOT_HEB_BEFORE}[ובל]?{_HE_DAY_NAME}\s?(?:[-–]|עד)\s?{_HE_DAY_NAME}{NOT_HEB_AFTER}")
+_HE_EXPLICIT_DAY = rf"{NOT_HEB_BEFORE}[ובל]?(?:יום|ימי)\s+(?:{_HE_DAY_NAME}{NOT_HEB_AFTER}|{_HE_DAY_LETTER})"
+_EN_LABEL = r"\b(?:opening hours|business hours|office hours|hours of operation|open hours|hours|open)\b\s*:?"
+_HE_LABEL = r"שעות\s+(?:ה)?(?:פעילות|פתיחה|קבלת\s+קהל|עבודה|פעילות\s+המשרד)\s*:?"
+
+HOURS_PATTERNS = [
+    re.compile(rf"(?:{_HE_DAY_RANGE}|{_HE_EXPLICIT_DAY}|{_EN_DAY}(?:\s?[-–]\s?{_EN_DAY})?)[^\n]{{0,25}}?{_ANY_TIME}", re.I),
+    re.compile(rf"{NOT_HEB_BEFORE}[ובל]?{_HE_DAY_NAME}{NOT_HEB_AFTER}\s*:?\s*{_RANGE}", re.I),
+    # time first, then the day (table cells often come out in this order): "9:00-17:00 Mon-Fri"
+    re.compile(rf"{_RANGE}\s*[:,|]?\s*(?:{_HE_DAY_RANGE}|{_HE_EXPLICIT_DAY}|{_EN_DAY})", re.I),
+    re.compile(rf"{_HE_LABEL}[^\n]{{0,40}}?(?:{_RANGE}|{_TIME})", re.I),
+    re.compile(rf"{_EN_LABEL}[^\n]{{0,30}}?{_STRONG_RANGE}", re.I),
+    re.compile(r"\bopen 24 hours\b|פתוח(?:ים)? 24 שעות", re.I),
+]
+
+
+def find_hours(text: str) -> str | None:
+    """Visible opening hours, e.g. 'Mon-Fri 9:00-18:00' or "א'-ה' 8-17". Returns the match or None."""
+    for rx in HOURS_PATTERNS:
+        m = rx.search(text)
+        if m:
+            return m.group().strip()
+    return None
+
+
+# --- prices
+_NUM = r"\d[\d,]*(?:\.\d{1,2})?"
+PRICE_RE = re.compile(
+    rf"[$€£₪]\s?{_NUM}"
+    rf"|{_NUM}\s?(?:[$€£₪]|(?:USD|EUR|GBP|ILS)\b|(?i:nis)\b|ש['\"״׳]{{0,2}}ח{NOT_HEB_AFTER}|שקלים{NOT_HEB_AFTER}|שקל{NOT_HEB_AFTER})")
+COUPON_RE = re.compile(r"\boff\b|%|הנחה|קופון|coupon|discount|save\b|חסכו|חיסכון", re.I)
+PRICE_RANGE_RE = re.compile(
+    rf"(?:{PRICE_RE.pattern})\s*(?:-|–|—|to|עד|ועד)\s*(?:ל-?)?(?:{PRICE_RE.pattern}|{_NUM})"
+    rf"|(?:{_NUM})\s*(?:-|–|—)\s*(?:{PRICE_RE.pattern})"
+    rf"|(?:from|מ-?|החל מ-?)\s*(?:{PRICE_RE.pattern})\s*(?:to|ועד|עד)\s*(?:ל-?)?(?:{PRICE_RE.pattern})", re.I)
+
+
+def _price_key(s: str) -> str:
+    digits = re.sub(r"[^\d.]", "", s.replace(",", ""))
+    digits = digits.rstrip("0").rstrip(".") if "." in digits else digits
+    cur = "$" if "$" in s or "USD" in s else "€" if ("€" in s or "EUR" in s) else "£" if ("£" in s or "GBP" in s) else "₪"
+    return cur + digits
+
+
+def find_prices(text: str) -> list[str]:
+    """Distinct prices in the text (coupon amounts like '$25 OFF' or '50 ₪ הנחה' are skipped)."""
+    seen: dict[str, str] = {}
+    for m in PRICE_RE.finditer(text):
+        around = text[max(0, m.start() - 20): m.end() + 15]
+        if COUPON_RE.search(around) or not re.search(r"[1-9]", m.group()):
+            continue
+        seen.setdefault(_price_key(m.group()), m.group().strip())
+    return list(seen.values())
+
+
+def has_price_range(text: str) -> bool:
+    return any(not COUPON_RE.search(text[max(0, m.start() - 20): m.end() + 15])
+               for m in PRICE_RANGE_RE.finditer(text))
+
+
+# --- phone numbers
+_PS = r"[\s.\-]?"            # optional separator
+IL_PHONE_RE = re.compile(
+    r"(?<![\d+*])(?:"
+    rf"(?:\+|00)\s?972{_PS}(?:\(0\)\s?)?\d{{1,2}}{_PS}\d{{3}}{_PS}\d{{3,4}}"
+    rf"|\(?0\d{{1,2}}\)?{_PS}\d{{3}}{_PS}\d{{4}}"
+    rf"|\(?0\d{{1,2}}\)?{_PS}\d{{7}}"
+    r"|0\d{2}[\s.\-]\d{3}[\s.\-]\d{2}[\s.\-]\d{2}"
+    rf"|1{_PS}[5-9]\d\d{_PS}\d{{2,3}}{_PS}\d{{2,3}}{_PS}\d{{0,3}}"
+    r")(?!\d)")
+NANP_PHONE_RE = re.compile(r"(?<![\d+])(?:\+?1[\s.\-]?)?(?:\([2-9]\d{2}\)\s?|[2-9]\d{2}[\s.\-])[2-9]\d{2}[\s.\-]\d{4}(?!\d)")
+INTL_PHONE_RE = re.compile(r"(?<![\d+])\+(?!972)\d{1,3}(?:[\s.\-]?\(?\d{1,4}\)?){2,5}(?!\d)")
+STAR_PHONE_RE = re.compile(r"(?<![\w*])\*\d{4}(?![\d*])|(?<![\d*])\d{4}\*(?![\w*])")
+IL_DIGITS_RE = re.compile(r"0(?:[23489]\d{7}|[57]\d{8})|1(?:599|700|800)\d{6}")
+
+
+def _valid_il(raw: str) -> bool:
+    digits = re.sub(r"\D", "", raw.replace("(0)", ""))
+    if digits.startswith("00972"):
+        digits = digits[2:]
+    if digits.startswith("972"):
+        digits = "0" + digits[3:].lstrip("0")
+    return bool(IL_DIGITS_RE.fullmatch(digits))
+
+
+def find_phones(text: str) -> list[str]:
+    """Phone numbers in visible text: Israeli (local, +972, *1234 and 1-700/1-800), North American,
+    and other '+country' numbers. Year runs ('2019 2020 2021') and number tables don't count."""
+    out = [m.group().strip() for m in IL_PHONE_RE.finditer(text) if _valid_il(m.group())]
+    out += [m.group().strip() for m in STAR_PHONE_RE.finditer(text)]
+    out += [m.group().strip() for m in NANP_PHONE_RE.finditer(text)]
+    for m in INTL_PHONE_RE.finditer(text):
+        if 8 <= len(re.sub(r"\D", "", m.group())) <= 15:
+            out.append(m.group().strip())
+    return list(dict.fromkeys(out))
+
+
+WHATSAPP_RE = re.compile(r"(?:^|//)(?:wa\.me/|api\.whatsapp\.com/send|web\.whatsapp\.com/send|chat\.whatsapp\.com/)"
+                         r"|^whatsapp://send", re.I)
+
+# --- addresses
+IL_CITIES = [
+    "תל אביב", "תל-אביב", "ת\"א", "ת״א", "ירושלים", "חיפה", "עכו", "רעננה", "כפר סבא", "הרצליה", "נתניה",
+    "ראשון לציון", "פתח תקווה", "פתח תקוה", "אשדוד", "באר שבע", "חולון", "בת ים", "רמת גן", "בני ברק",
+    "רחובות", "אשקלון", "הוד השרון", "רמת השרון", "גבעתיים", "קריית אונו", "קרית אונו", "מודיעין",
+    "בית שמש", "נהריה", "טבריה", "צפת", "עפולה", "כרמיאל", "אילת", "קריית שמונה", "קרית שמונה",
+    "קריית גת", "קרית גת", "קריית ביאליק", "קרית ביאליק", "קריית מוצקין", "קרית מוצקין", "קריית ים",
+    "קרית ים", "קריית אתא", "קרית אתא", "נצרת", "יקנעם", "יוקנעם", "חדרה", "זכרון יעקב", "קיסריה",
+    "אור יהודה", "יהוד", "לוד", "רמלה", "נס ציונה", "יבנה", "גדרה", "קריית מלאכי", "שדרות", "נתיבות",
+    "אופקים", "דימונה", "ערד", "מעלה אדומים", "אריאל", "ראש העין", "כפר יונה", "אבן יהודה",
+    "טירת כרמל", "נשר", "אור עקיבא", "פרדס חנה", "כרכור", "מבשרת ציון", "גבעת שמואל", "קדימה",
+    "שוהם", "אלעד", "ביתר עילית", "מודיעין עילית", "סח'נין", "אום אל-פחם", "רהט", "טייבה",
+    "מגדל העמק", "בית שאן", "קצרין", "מעלות", "שלומי", "עתלית", "בנימינה", "גן יבנה", "באר יעקב",
+    "קריית עקרון", "מזכרת בתיה", "תל מונד", "כפר קאסם", "קריית טבעון", "קרית טבעון", "גבעת זאב",
+    "אפרת", "קרני שומרון", "כפר ורדים", "ראש פינה", "זכרון", "חריש", "יפו",
+]
+_CITY_ALT = "|".join(re.escape(c) for c in sorted(IL_CITIES, key=len, reverse=True))
+_STREET_SUFFIX = (r"(?:(?i:street|avenue|road|boulevard|lane|court|place|highway|parkway|terrace|circle|plaza)"
+                  r"|St|Ave|Rd|Blvd|Ln|Ct|Pl|Hwy|Pkwy)")
 STREET_RE = re.compile(
-    r"\b\d{1,5}\s+(?:[A-Za-z0-9.'-]+\s){0,4}(?:street|st|avenue|ave|road|rd|boulevard|blvd|lane|ln|"
-    r"drive|dr|way|court|ct|place|pl|square|sq|highway|hwy|parkway|pkwy)\b"
-    # Hebrew: street, boulevard, road + number; or a kibbutz / moshav / industrial zone
-    r"|(?:רחוב|רח['׳]|שדרות|שד['׳]|דרך)\s+[\u0590-\u05FF\"'׳״ ]{2,30}?\s?\d{1,4}"
-    r"|(?:קיבוץ|מושב|אזור התעשייה|א\.ת\.?|פארק תעשיות)\s+[\u0590-\u05FF]{2,}", re.I)
-HOURS_RE = re.compile(
-    r"\b(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\b[^.\n]{0,60}?\b\d{1,2}(?::\d{2})?\s?(?:am|pm|a\.m\.|p\.m\.)"
-    r"|\b(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\b[^.\n]{0,60}?\b\d{1,2}:\d{2}"
-    r"|\bopen 24 hours\b|\b24/7\b"
-    # Hebrew: day names or day letters (א'-ה') near a time, or "שעות פעילות/פתיחה" near a time
-    r"|(?:ראשון|שני|שלישי|רביעי|חמישי|שישי|שבת|[א-ו]['׳])[^.\n]{0,60}?\d{1,2}:\d{2}"
-    r"|שעות (?:פעילות|פתיחה|קבלת קהל)[^.\n]{0,80}?\d{1,2}:\d{2}", re.I)
-PRICE_RE = re.compile(r"[$€£₪¥]\s?\d[\d,]*(?:\.\d{1,2})?|\d[\d,]*(?:\.\d{1,2})?\s?(?:[€£₪]|(?:USD|EUR|GBP|ILS|NIS)\b"
-                      r"|ש[\"״]ח|שקל(?:ים)?)")
-SERVICE_RE = re.compile(r"\b(?:services?|what we do|our work|products|pricing|prices|price list|menu|treatments)\b"
-                        r"|שירותים|מוצרים|קטלוג|מחירון|תפריט|טיפולים", re.I)
-REVIEW_RE = re.compile(r"\b(?:reviews?|testimonials?|rated \d|\d(?:\.\d)? stars?)\b|★"
-                       r"|המלצות|ביקורות|חוות דעת|ממליצים", re.I)
-MAPS_RE = re.compile(r"google\.[a-z.]+/maps|maps\.app\.goo\.gl|goo\.gl/maps|waze\.com|maps\.apple\.com", re.I)
+    # English: number + capitalized street name + suffix ("120 Main Street"). No bare way/drive/sq/dr.
+    rf"\b\d{{1,5}}[A-Za-z]?\s+(?:[NSEW]\.?\s+)?(?:[A-Z][\w'.-]*\s+){{1,4}}{_STREET_SUFFIX}\b\.?"
+    # Hebrew: street / boulevard + name + number
+    rf"|(?:רחוב|רח['׳.]|שדרות|שד['׳.])\s*[{HEB}\"'׳״\- ]{{2,30}}?\s?\d{{1,4}}(?!\d)"
+    # Hebrew: kibbutz / industrial zone
+    rf"|(?:קיבוץ|אזור התעשייה|אזור תעשייה|א\.ת\.?|פארק תעשיות|פארק התעשייה)\s+[{HEB}]{{2,}}(?:\s[{HEB}]{{2,}})?"
+    # Hebrew bare address: name + number + comma, then a known city ("הרצל 15, תל אביב")
+    rf"|{NOT_HEB_BEFORE}[{HEB}][{HEB}\"'׳״\-]+(?:\s[{HEB}\"'׳״\-]+){{0,2}}\s\d{{1,4}}[{HEB}]?\s*,"
+    rf"[^\n]{{0,40}}?{NOT_HEB_BEFORE}(?:{_CITY_ALT}){NOT_HEB_AFTER}")
+MAPS_RE = re.compile(
+    r"google\.[a-z.]+/maps(?!/contrib)|maps\.google\.[a-z.]+|maps\.app\.goo\.gl|goo\.gl/maps|g\.page/"
+    r"|waze\.com/(?:[a-z]{2}/)?(?:ul|live-map)|ul\.waze\.com|^waze://|maps\.apple\.com|bing\.com/maps", re.I)
+
+# --- services
+SERVICE_RE = re.compile(
+    r"\b(?:our services|services|what we do|our work|our products|products|pricing|prices|price list|menu"
+    r"|treatments|practice areas|areas of practice|specialties|specialities|catalog(?:ue)?)\b"
+    # "שירותים" also means restrooms: only "השירותים"/"ושירותים" count, not "לשירותים" ("for the restroom").
+    rf"|{NOT_HEB_BEFORE}[הו]{{0,2}}(?:שירותים|שרותים|שירותינו|שרותינו){NOT_HEB_AFTER}"
+    rf"|{NOT_HEB_BEFORE}[הו]?(?:שירותי|שרותי)\s+[{HEB}]{{2,}}"                     # שירותי הדפסה
+    rf"|{NOT_HEB_BEFORE}[הובלמש]{{0,2}}(?:מוצרים|מוצרינו|קטלוג|מחירון|תפריט|טיפולים|התמחויות|התמחות){NOT_HEB_AFTER}"
+    r"|תחומי\s+(?:ה)?(?:עיסוק|התמחות|פעילות|עשייה)|מה אנחנו עושים", re.I)
+SERVICE_EXCLUDE_RE = re.compile(
+    r"terms\s+(?:of\s+)?services?|service\s+areas?|customer\s+service|(?:main|navigation|mobile|toggle|open"
+    r"|close)\s+menu|menu\s+toggle|skip to (?:menu|content)"
+    r"|תפריט\s+(?:ניווט|ראשי|נגישות)|(?:פתח|סגור|פתיחת|סגירת)\s+תפריט|תנאי\s+(?:שימוש|שירות)"
+    r"|שירות(?:י)?\s+(?:ה)?לקוחות|שירותי\s+נגישות", re.I)
+
+
+def is_service_label(s: str) -> bool:
+    return bool(SERVICE_RE.search(SERVICE_EXCLUDE_RE.sub(" ", s)))
+
+
+def is_service_path(url: str) -> bool:
+    """A URL whose path segment STARTS with a services word (/services, /our-services, /שירותים, /תחומי-עיסוק).
+    Words in the middle don't count: '/sliding-door-לשירותים' is a door for the restroom, not a services page."""
+    for seg in unquote(urlsplit(url).path).split("/"):
+        seg = re.sub(r"[-_+]+", " ", seg).strip().lower()
+        if seg and not SERVICE_EXCLUDE_RE.search(seg) and SERVICE_PATH_RE.match(seg):
+            return True
+    return False
+
+
+SERVICE_PATH_RE = re.compile(
+    r"(?:our\s+|ה)?(?:services?|products?|menu|pricing|prices?|price\s+list|treatments?|practice\s+areas?"
+    r"|areas of practice|catalog(?:ue)?|what we do|שירותים|שרותים|שירותינו|שרותינו|מוצרים|מוצרינו|קטלוג|מחירון"
+    r"|תפריט|טיפולים|תחומי\s+(?:ה)?(?:עיסוק|התמחות|פעילות)|התמחויות)(?:\s|$)", re.I)
+
+
+# --- reviews
+REVIEW_HEADING_RE = re.compile(
+    r"\b(?:testimonials?|reviews?|customer reviews|kind words|what (?:our )?(?:customers|clients|patients|people)"
+    r" (?:say|are saying))\b"
+    rf"|המלצות(?:\s+(?:של\s+)?(?:לקוחות|מטופלים|מטופלות|הורים|תלמידים|גולשים))?(?!\s+ל)"
+    r"|ביקורות|לקוחות\s+(?:ממליצים|משתפים|מספרים)|ממליצים עלינו|מה (?:אומרים|כותבים) עלינו"
+    r"|מה (?:הלקוחות|המטופלים)(?: שלנו)? (?:אומרים|מספרים)|חוות דעת\s+(?:של\s+)?(?:לקוחות|מטופלים|גולשים)", re.I)
+REVIEW_TEXT_RE = re.compile(
+    r"\bbased on [1-9][\d,]* reviews\b|\b[1-5][.,]\d\s*(?:/\s*5|out of 5)\b|\b[1-9][\d,]* (?:google |facebook "
+    r"|customer |verified )?reviews\b|★{3,}|⭐{3,}|מבוסס על [1-9][\d,]* (?:ביקורות|חוות דעת)"
+    r"|[1-9][\d,]* ביקורות", re.I)
+REVIEW_CLASS_RE = re.compile(
+    r"testimonial|star-?rating|rating-?stars|stars-?rating|rpi-stars|wp-google-|grw-|trustindex|ti-widget"
+    r"|elfsight|eapps-google|yotpo|jdgm|judgeme|stamped-|trustpilot|google-?reviews?|reviews?-?widget"
+    r"|reviews?-?slider", re.I)
+REVIEW_EMBED_RE = re.compile(
+    r"trustindex\.io|elfsight|trustpilot|embedsocial|sociablekit|reviewsonmywebsite|featurable|yotpo"
+    r"|judge\.me|stamped\.io|birdeye|widget\.reviews\.io|facebook\.com/plugins/.*review", re.I)
+
+# --- FAQ
+FAQ_HEADING_RE = re.compile(
+    r"\bfaqs?\b|frequently asked|common questions|questions\s*(?:and|&)\s*answers|\bq\s?&\s?a\b"
+    r"|שאלות\s+נפוצות|שאלות\s*(?:ו|&)\s*תשובות|ש[\"״]ת", re.I)
+FAQ_URL_RE = re.compile(r"faq|questions|q-?and-?a|שאלות", re.I)
+FAQ_NOT_A_QUESTION_RE = re.compile(
+    r"newsletter|subscribe|sign up|mailing list|get (?:our )?updates|stay (?:updated|in touch)"
+    r"|^(?:have |got |any )?(?:more )?questions\s*\?$|need help\s*\?$|ready to\b"
+    r"|ניוזלטר|דיוור|הרשמ|להירשם|להתעדכן|עדכונים|רוצים לקבל|השאירו פרטים|השאר פרטים|יש לכם שאלות"
+    r"|צריכים עזרה|צריכים הכוונה|זקוקים להכוונה|רוצים לשמוע עוד", re.I)
+QUESTION_TAGS = ["h2", "h3", "h4", "h5", "h6", "summary", "dt", "button", "strong", "b"]
+QUESTION_CLASS_RE = re.compile(r"question|faq|accordion|toggle|tab-title", re.I)
+HEADING_TAGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
+
+# --- bot checks, blocks and placeholders
+CHALLENGE_TITLE_RE = re.compile(
+    r"^\s*(?:just a moment|attention required|checking your browser|please wait|one moment, please"
+    r"|making sure you(?:'|’)?re not a bot|oh noes|access denied|verify(?:ing)? (?:that )?you are (?:a )?human"
+    r"|are you a robot|security check|ddos-guard|pardon our interruption|request rejected|bot verification"
+    r"|human verification|you have been blocked)", re.I)
+CHALLENGE_MARKERS = [
+    ("Anubis", re.compile(r"anubis_challenge|anubis_version|/\.within\.website/|Protected by <a[^>]*>Anubis", re.I)),
+    ("Cloudflare", re.compile(r"cf-browser-verification|_cf_chl_opt|cf_chl_|cf-error-details|cf-challenge"
+                              r"|Cloudflare Ray ID", re.I)),
+    ("Sucuri", re.compile(r"Sucuri WebSite Firewall|sucuri\.net/privacy-policy", re.I)),
+    ("Imperva", re.compile(r"_Incapsula_Resource|Incapsula incident ID", re.I)),
+    ("SiteGround", re.compile(r"sgcaptcha", re.I)),
+    ("DDoS-Guard", re.compile(r"ddos-guard", re.I)),
+    ("Imunify360", re.compile(r"imunify360", re.I)),
+    ("Wordfence", re.compile(r"generated by Wordfence|Wordfence.{0,80}blocked", re.I)),
+    ("Akamai", re.compile(r"errors\.edgesuite\.net|Reference&#32;&#35;", re.I)),
+]
+CHALLENGE_TEXT_RE = re.compile(
+    r"not a bot|verify you are human|checking (?:if the site connection is secure|your browser)"
+    r"|enable javascript and cookies to continue|access denied|you have been blocked|request blocked", re.I)
+PLACEHOLDER_RE = re.compile(
+    r"launching soon|coming soon|under construction|(?:site|website) is (?:currently )?under maintenance"
+    r"|maintenance mode|we'?ll be back soon|this domain (?:is|may be) for sale|domain parking|future home of"
+    r"|האתר (?:נמצא )?ב(?:בנייה|בניה|שיפוצים|תחזוקה)|אתר בבנייה|אתר בבניה|האתר יעלה בקרוב|בקרוב באוויר"
+    r"|עובדים על האתר", re.I)
 
 
 # --------------------------------------------------------------------------- data
+
+class AuditError(Exception):
+    """The audit can't start, e.g. the URL isn't a web address."""
+
 
 @dataclass
 class Page:
     url: str
     status: int
-    headers: dict
+    headers: CaseInsensitiveDict
     soup: BeautifulSoup
     text: str
-    elapsed: float
+    html: str = ""
+    content_type: str = ""
+    elapsed: float = 0.0
+    fetched_as: str = ""          # "" = our normal visit, else the crawler we simulated
+
+    @property
+    def words(self) -> int:
+        return len(self.text.split())
+
+    @property
+    def title(self) -> str:
+        t = self.soup.title
+        return re.sub(r"\s+", " ", t.get_text(" ", strip=True)) if t else ""
+
+
+@dataclass
+class Fetched:
+    """One HTTP response (or the error instead of one)."""
+    url: str
+    final_url: str = ""
+    status: int | None = None
+    headers: CaseInsensitiveDict = field(default_factory=CaseInsensitiveDict)
+    body: bytes = b""
+    content_type: str = ""
+    error: str = ""               # plain-language network / SSL error
+    error_kind: str = ""          # ssl | timeout | connection | redirects | invalid | other
+    skipped: str = ""             # why the body wasn't downloaded (not HTML)
+    elapsed: float = 0.0
+    truncated: bool = False
+
+
+@dataclass
+class FetchIssue:
+    url: str
+    problem: str                  # plain language
+    status: int | None = None
+    source: str = ""              # "menu link", "sitemap", "homepage"
+    label: str = ""               # the link text, if any
+
+
+@dataclass
+class TextFile:
+    url: str
+    status: int | None = None
+    text: str = ""
+    error: str = ""
+    content_type: str = ""
+
+
+@dataclass
+class SitemapInfo:
+    declared: list = field(default_factory=list)     # Sitemap: lines in robots.txt
+    tried: list = field(default_factory=list)        # [{"url", "status", "problem"}]
+    url: str = ""                                    # the working sitemap, if any
+    ok: bool = False
+    loc_count: int = 0
+    other_hosts: list = field(default_factory=list)  # hosts in <loc> that aren't this site
+    page_urls: list = field(default_factory=list)    # same-site page URLs listed
+
+
+@dataclass
+class CrawlerView:
+    bot: str
+    purpose: str
+    ua: str
+    status: int | None = None
+    final_url: str = ""
+    error: str = ""
+    page: Page | None = None
+
+
+@dataclass
+class SiteSnapshot:
+    """Everything crawl() downloaded. run_checks() reads only this, so it needs no network."""
+    requested_url: str
+    home: Page | None = None              # the homepage we audit (may be an error / bot-check page)
+    home_error: str = ""                  # why there's no homepage at all (network / SSL error)
+    normal_home: Page | None = None       # the homepage as our normal visit saw it
+    normal_error: str = ""
+    audited_as: str = ""                  # "" or the crawler whose (fuller) view we audited
+    pages: list = field(default_factory=list)          # usable pages, homepage first
+    crawler_views: list = field(default_factory=list)  # [CrawlerView]
+    robots: TextFile | None = None
+    sitemap: SitemapInfo = field(default_factory=SitemapInfo)
+    llms_found: bool | None = None
+    fetch_errors: list = field(default_factory=list)   # [FetchIssue]
+    broken_links: list = field(default_factory=list)   # [FetchIssue] (4xx)
+    links_followed: int = 0
+    notes: list = field(default_factory=list)
 
 
 @dataclass
 class Check:
     id: str
     title: str            # plain-language name of the thing being checked
-    status: str           # "pass" | "warn" | "fail" | "info"
+    status: str           # "pass" | "warn" | "fail" | "info" | "unknown" (couldn't check; not scored)
     weight: int           # importance for the score; 0 = informational only
     found: str            # what we actually saw
     why: str = ""         # why it matters to AI assistants
@@ -133,66 +533,644 @@ class AuditResult:
     scanned_at: str
     pages: list = field(default_factory=list)
     crawlers: list = field(default_factory=list)
+    crawler_views: list = field(default_factory=list)
+    problems: list = field(default_factory=list)     # pages we couldn't check / broken links
+    problem: dict | None = None                      # site-wide problem: {"kind", "message"}
+    audited_as: str = ""
+    notes: list = field(default_factory=list)
     checks: list = field(default_factory=list)
-    score: int = 0
+    score: int | None = 0
+
+
+# ------------------------------------------------------------------- URL helpers
+
+def host_of(url: str) -> str:
+    try:
+        h = urlsplit(url).hostname or ""
+    except ValueError:
+        return ""
+    return h.lower().removeprefix("www.")
+
+
+def same_site(a: str, b: str) -> bool:
+    ha, hb = host_of(a), host_of(b)
+    return bool(ha) and ha == hb
+
+
+def origin(url: str) -> str:
+    p = urlsplit(url)
+    return f"{p.scheme}://{p.netloc}"
+
+
+def clean_link(base_url: str, href: str) -> str | None:
+    """Absolute http(s) URL without fragment or query, or None for mailto:, broken hrefs etc."""
+    href = (href or "").strip()
+    if not href or href.startswith(("#", "mailto:", "tel:", "javascript:", "sms:", "whatsapp:", "data:")):
+        return None
+    try:
+        url = urldefrag(urljoin(base_url, href))[0]
+        p = urlsplit(url)
+        p.port  # noqa: B018 - raises ValueError for a bad port
+    except ValueError:
+        return None
+    if p.scheme not in ("http", "https") or not p.hostname:
+        return None
+    return urlunsplit((p.scheme, p.netloc, p.path or "/", "", ""))
+
+
+def url_key(url: str) -> str:
+    """Identity of a page for de-duplication: no www, scheme, query, case or trailing slash."""
+    try:
+        p = urlsplit(url)
+    except ValueError:
+        return url
+    path = unquote(p.path).rstrip("/").lower() or "/"
+    return host_of(url) + path
+
+
+def normalize_start_url(url: str) -> tuple[str, bool]:
+    """('https://example.com/', bare) where bare means the user typed no scheme."""
+    url = (url or "").strip()
+    if not url:
+        raise AuditError("No website address given.")
+    bare = not re.match(r"^[a-z][a-z0-9+.-]*://", url, re.I)
+    if bare:
+        url = "https://" + url
+    try:
+        p = urlsplit(url)
+        p.port  # noqa: B018
+    except ValueError as exc:
+        raise AuditError(f"'{url}' isn't a valid web address ({exc}).") from exc
+    if p.scheme.lower() not in ("http", "https"):
+        raise AuditError(f"'{url}' isn't a web address (it should start with http:// or https://).")
+    if not p.hostname or "." not in p.hostname and p.hostname != "localhost":
+        raise AuditError(f"'{url}' isn't a valid web address.")
+    return urlunsplit((p.scheme.lower(), p.netloc, p.path or "/", p.query, "")), bare
 
 
 # ------------------------------------------------------------------------ fetching
 
-def fetch_page(session: requests.Session, url: str) -> tuple[Page | None, str | None]:
+def _error_text(exc: Exception) -> tuple[str, str]:
+    if isinstance(exc, requests.exceptions.SSLError):
+        return "ssl", "the site's security certificate (SSL) didn't work"
+    if isinstance(exc, requests.exceptions.Timeout):
+        return "timeout", f"the site didn't answer within {TIMEOUT} seconds"
+    if isinstance(exc, requests.exceptions.TooManyRedirects):
+        return "redirects", "the address redirects in a loop"
+    if isinstance(exc, requests.exceptions.ConnectionError):
+        return "connection", "we couldn't connect (the address may not exist or the server is down)"
+    if isinstance(exc, (requests.exceptions.InvalidURL, requests.exceptions.MissingSchema, ValueError)):
+        return "invalid", "the link address is malformed"
+    return "other", f"{type(exc).__name__}: {exc}"
+
+
+def _looks_html_type(ctype: str) -> bool:
+    c = ctype.lower()
+    return not c or "html" in c
+
+
+def http_get(session, url: str, ua: str = USER_AGENT, html_only: bool = False,
+             max_bytes: int = MAX_BYTES) -> Fetched:
+    """GET with redirects, streaming and a size cap. Never raises for network problems."""
+    out = Fetched(url=url)
     start = time.time()
+    headers = {"User-Agent": ua, "Accept-Language": ACCEPT_LANGUAGE}
     try:
-        r = session.get(url, timeout=TIMEOUT, allow_redirects=True)
-    except requests.RequestException as exc:
-        return None, f"{type(exc).__name__}: {exc}"
-    ctype = r.headers.get("Content-Type", "")
-    if "html" not in ctype.lower():
-        return None, f"not an HTML page ({ctype or 'unknown type'})"
-    # Parse raw bytes so BeautifulSoup reads the page's own <meta charset> (servers often omit it).
-    raw = r.content if "charset" not in ctype.lower() else r.text
-    soup = BeautifulSoup(raw, "html.parser")
-    text_soup = BeautifulSoup(raw, "html.parser")
-    for tag in text_soup(["script", "style", "noscript", "template", "svg", "iframe"]):
-        tag.decompose()
-    text = re.sub(r"\s+", " ", text_soup.get_text(" ", strip=True))
-    return Page(r.url, r.status_code, dict(r.headers), soup, text, time.time() - start), None
-
-
-def get_text_file(session: requests.Session, url: str) -> tuple[int | None, str]:
-    """Fetch robots.txt / sitemap / llms.txt. Returns (status, body) and ignores HTML 'soft 404s'."""
+        r = session.get(url, headers=headers, timeout=TIMEOUT, allow_redirects=True, stream=True)
+    except Exception as exc:  # noqa: BLE001 - any network failure becomes a reported problem
+        out.error_kind, out.error = _error_text(exc)
+        return out
     try:
-        r = session.get(url, timeout=TIMEOUT)
-    except requests.RequestException:
-        return None, ""
-    if r.status_code != 200 or "text/html" in r.headers.get("Content-Type", "").lower():
-        return r.status_code, ""
-    return r.status_code, r.text
+        out.final_url = r.url or url
+        out.status = r.status_code
+        out.headers = CaseInsensitiveDict(r.headers or {})
+        out.content_type = out.headers.get("Content-Type", "")
+        if html_only and not _looks_html_type(out.content_type):
+            out.skipped = f"not a web page ({out.content_type})"
+            return out
+        chunks, total = [], 0
+        for chunk in r.iter_content(65536):
+            if not chunk:
+                continue
+            chunks.append(chunk)
+            total += len(chunk)
+            if total >= max_bytes:
+                out.truncated = True
+                break
+        out.body = b"".join(chunks)[:max_bytes]
+    except Exception as exc:  # noqa: BLE001
+        out.error_kind, out.error = _error_text(exc)
+    finally:
+        out.elapsed = time.time() - start
+        try:
+            r.close()
+        except Exception:  # noqa: BLE001
+            pass
+    return out
 
 
-def same_site(a: str, b: str) -> bool:
-    host = lambda u: urlparse(u).netloc.lower().removeprefix("www.")
-    return host(a) == host(b)
+def decode_html(body: bytes, content_type: str = "") -> str:
+    m = re.search(r"charset=[\"']?([\w.:-]+)", content_type or "", re.I)
+    text = None
+    if m:
+        try:
+            text = body.decode(m.group(1), errors="replace")
+        except LookupError:
+            text = None
+    if text is None:
+        text = UnicodeDammit(body, is_html=True).unicode_markup
+        if text is None:
+            text = body.decode("utf-8", errors="replace")
+    return text.replace("\x00", "")
 
 
-def pick_internal_links(page: Page, limit: int) -> list[str]:
-    scored: dict[str, int] = {}
-    for a in page.soup.find_all("a", href=True):
-        href = a["href"].strip()
-        if href.startswith(("mailto:", "tel:", "javascript:", "#")):
+_SKIP_TEXT_TAGS = {"script", "style", "noscript", "template", "svg", "iframe", "title", "object", "canvas"}
+
+
+def visible_text(soup: BeautifulSoup) -> str:
+    """Text a reader (or a crawler that doesn't run JavaScript) sees, as one line."""
+    out: list[str] = []
+    stack = list(reversed(soup.contents))
+    while stack:
+        node = stack.pop()
+        if isinstance(node, Tag):
+            if node.name not in _SKIP_TEXT_TAGS:
+                stack.extend(reversed(node.contents))
+        elif type(node) is NavigableString:     # skips comments, doctype, script/style strings
+            s = node.strip()
+            if s:
+                out.append(s)
+    return re.sub(r"\s+", " ", " ".join(out)).strip()
+
+
+def parse_page(url: str, status: int, headers, body: bytes, content_type: str = "",
+               elapsed: float = 0.0, fetched_as: str = "") -> Page:
+    """Pure: turn a response into a Page (decodes the page's own charset, drops NUL characters)."""
+    markup = decode_html(body, content_type)
+    soup = BeautifulSoup(markup, "html.parser")
+    return Page(url=url, status=status, headers=CaseInsensitiveDict(headers or {}), soup=soup,
+                text=visible_text(soup), html=markup, content_type=content_type, elapsed=elapsed,
+                fetched_as=fetched_as)
+
+
+def _page_from(f: Fetched, fetched_as: str = "") -> Page | None:
+    if f.error or f.skipped or f.status is None:
+        return None
+    return parse_page(f.final_url, f.status, f.headers, f.body, f.content_type, f.elapsed, fetched_as)
+
+
+def fetch_text_file(session, url: str) -> TextFile:
+    f = http_get(session, url)
+    tf = TextFile(url=url, status=f.status, error=f.error, content_type=f.content_type)
+    if not f.error:
+        tf.text = f.body.decode("utf-8", errors="replace").lstrip("\ufeff").replace("\x00", "")
+    return tf
+
+
+# ---------------------------------------------------------- page classification
+
+def detect_challenge(page: Page) -> str | None:
+    """'Anubis', 'Cloudflare', ... or 'bot check' when the page is a bot check / block page."""
+    vendor = next((name for name, rx in CHALLENGE_MARKERS if rx.search(page.html)), None)
+    if CHALLENGE_TITLE_RE.search(page.title):
+        return vendor or "bot check"
+    if vendor and page.words < 300:
+        return vendor
+    if page.words < 120 and CHALLENGE_TEXT_RE.search(page.text):
+        return vendor or "bot check"
+    return None
+
+
+def detect_placeholder(page: Page) -> str | None:
+    """The placeholder phrase ('Launching Soon', 'האתר בבנייה') when the page is a parked/placeholder page."""
+    m = PLACEHOLDER_RE.search(page.title)
+    if m and page.words < 400:
+        return m.group()
+    if page.words < 250:
+        m = PLACEHOLDER_RE.search(page.text)
+        if m:
+            return m.group()
+    return None
+
+
+def firewall_vendor(headers) -> str:
+    h = CaseInsensitiveDict(headers or {})
+    server = h.get("Server", "").lower()
+    if "cloudflare" in server or "CF-Ray" in h:
+        return "Cloudflare"
+    if "X-Sucuri-ID" in h or "sucuri" in server:
+        return "Sucuri"
+    if "X-Iinfo" in h or "incap" in h.get("Set-Cookie", "").lower():
+        return "Imperva"
+    if "akamai" in server:
+        return "Akamai"
+    if "X-Amz-Cf-Id" in h:
+        return "Amazon CloudFront"
+    return ""
+
+
+def find_noindex(page: Page) -> str | None:
+    """The tag or header that hides the page from search engines ('noindex' or 'none'), if any."""
+    names = {"robots", "googlebot", "bingbot"} | {b.lower() for b in SEARCH_CRAWLERS}
+    for tag in page.soup.find_all("meta", attrs={"name": True}):
+        name = str(tag.get("name", "")).strip().lower()
+        content = str(tag.get("content") or "")
+        if name in names and {"noindex", "none"} & set(re.split(r"[\s,]+", content.lower())):
+            return f'<meta name="{name}" content="{content}">'
+    hdr = page.headers.get("X-Robots-Tag", "")
+    if hdr and {"noindex", "none"} & set(re.split(r"[\s,:]+", hdr.lower())):
+        return f"X-Robots-Tag: {hdr}"
+    return None
+
+
+# --------------------------------------------------------------------- robots.txt
+
+@dataclass
+class RobotsGroup:
+    agents: list
+    rules: list            # [(allow: bool, pattern: str)]
+
+
+def parse_robots(text: str) -> tuple[list[RobotsGroup], list[str]]:
+    """RFC 9309 parser. Returns (groups, sitemap URLs). Tolerates a BOM, CR line ends and comments."""
+    groups: list[RobotsGroup] = []
+    sitemaps: list[str] = []
+    current: RobotsGroup | None = None
+    in_agent_run = False
+    for line in re.split(r"\r\n|\r|\n", (text or "").lstrip("\ufeff")):
+        line = line.split("#", 1)[0].strip()
+        if ":" not in line:
             continue
-        url = urldefrag(urljoin(page.url, href))[0]
-        if not url.startswith(("http://", "https://")) or not same_site(url, page.url):
+        key, _, value = line.partition(":")
+        key = re.sub(r"[\s_]", "-", key.strip().lower())
+        value = value.strip()
+        if key in ("user-agent", "useragent"):
+            if current is None or not in_agent_run:
+                current = RobotsGroup([], [])
+                groups.append(current)
+            current.agents.append(value)
+            in_agent_run = True
+        elif key in ("allow", "disallow", "dissallow", "dissalow", "disalow"):
+            if current is not None:
+                current.rules.append((key == "allow", value))
+            in_agent_run = False
+        elif key in ("sitemap", "site-map"):
+            if value:
+                sitemaps.append(value)
+    return groups, sitemaps
+
+
+def _agent_token(s: str) -> str:
+    m = re.match(r"[A-Za-z_-]+", s.strip())
+    return m.group().lower() if m else s.strip().lower()
+
+
+def robots_rules_for(groups: list[RobotsGroup], agent: str) -> list:
+    """Rules of every group naming this crawler's product token exactly (case-insensitive);
+    otherwise the '*' groups. 'Applebot' does not match 'Applebot-Extended', nor 'Google' 'Googlebot'."""
+    token = agent.lower()
+    matched = [g for g in groups if any(a.strip() != "*" and _agent_token(a) == token for a in g.agents)]
+    if not matched:
+        matched = [g for g in groups if any(a.strip() == "*" for a in g.agents)]
+    return [r for g in matched for r in g.rules]
+
+
+def _encode_path(s: str) -> str:
+    s = quote(s, safe="/?=&%:@!$'()*+,;-._~[]")
+    return re.sub(r"%[0-9a-f]{2}", lambda m: m.group().upper(), s)
+
+
+def _pattern_matches(pattern: str, path: str) -> bool:
+    anchored = pattern.endswith("$")
+    body = _encode_path(pattern[:-1] if anchored else pattern)
+    rx = "".join(".*" if ch == "*" else re.escape(ch) for ch in body)
+    return re.match(rx + ("$" if anchored else ""), path, re.S) is not None
+
+
+def robots_allows(rules: list, url_or_path: str) -> bool:
+    """RFC 9309 matching: '*' wildcards, '$' end anchor, longest match wins, Allow wins a tie."""
+    if url_or_path.startswith(("http://", "https://")):
+        p = urlsplit(url_or_path)
+        path = (p.path or "/") + (f"?{p.query}" if p.query else "")
+    else:
+        path = url_or_path or "/"
+    path = _encode_path(path)
+    best: tuple[int, bool] | None = None
+    for allow, pattern in rules:
+        if not pattern or not _pattern_matches(pattern, path):
             continue
-        if re.search(r"\.(pdf|jpe?g|png|gif|webp|svg|zip|docx?|xlsx?)$", urlparse(url).path, re.I):
+        n = len(_encode_path(pattern))
+        if best is None or n > best[0] or (n == best[0] and allow):
+            best = (n, allow)
+    return True if best is None else best[1]
+
+
+def robots_state(robots: TextFile | None) -> str:
+    """'ok' (rules apply), 'missing' (4xx: no restrictions), 'server_error' (5xx: crawlers treat the
+    whole site as disallowed) or 'unknown' (we couldn't fetch it)."""
+    if robots is None or robots.error or robots.status is None:
+        return "unknown"
+    if 200 <= robots.status < 300:
+        return "ok"
+    if 400 <= robots.status < 500:
+        return "missing"
+    if robots.status >= 500:
+        return "server_error"
+    return "unknown"
+
+
+# ------------------------------------------------------------------------ sitemap
+
+LOC_RE = re.compile(r"<(?:\w+:)?loc>\s*(?:<!\[CDATA\[)?\s*(.*?)\s*(?:\]\]>)?\s*</(?:\w+:)?loc>", re.I | re.S)
+
+
+def analyze_sitemap(body: bytes) -> tuple[str, list[str]]:
+    """('urlset' | 'sitemapindex' | '', locs). Judged by the body, not the Content-Type."""
+    if body[:2] == b"\x1f\x8b":
+        try:
+            body = gzip.decompress(body)
+        except OSError:
+            return "", []
+    text = body.decode("utf-8", errors="replace").lstrip("\ufeff \r\n\t")
+    m = re.search(r"<(?:\w+:)?(urlset|sitemapindex)\b", text[:5000], re.I)
+    if not m:
+        return "", []
+    return m.group(1).lower(), [html.unescape(x) for x in LOC_RE.findall(text)]
+
+
+def inspect_sitemap(session, base: str, declared: list[str]) -> SitemapInfo:
+    info = SitemapInfo(declared=list(declared))
+    defaults = [base + "/sitemap.xml", base + "/sitemap_index.xml"]
+    candidates = list(dict.fromkeys(declared[:3]))
+    tried_defaults = False
+    i = 0
+    while i < len(candidates) or not tried_defaults:
+        if i >= len(candidates):
+            candidates += [d for d in defaults if d not in candidates]
+            tried_defaults = True
+            if i >= len(candidates):
+                break
+        url = candidates[i]
+        i += 1
+        f = http_get(session, url)
+        entry = {"url": url, "status": f.status, "problem": ""}
+        info.tried.append(entry)
+        if f.error:
+            entry["problem"] = f"doesn't load: {f.error}"
             continue
-        label = (a.get_text(" ", strip=True) + " " + unquote(urlparse(url).path)).lower()
-        score = sum(1 for w in PRIORITY_WORDS if w in label)
-        if score and url.rstrip("/") != page.url.rstrip("/"):
-            scored[url] = max(scored.get(url, 0), score)
-    return [u for u, _ in sorted(scored.items(), key=lambda kv: -kv[1])][:limit]
+        if f.status != 200:
+            entry["problem"] = f"returns HTTP {f.status}"
+            continue
+        kind, locs = analyze_sitemap(f.body)
+        if not kind:
+            entry["problem"] = "isn't an XML sitemap"
+            continue
+        if not locs:
+            entry["problem"] = "lists no pages"
+            continue
+        same = [u for u in locs if same_site(u, base)]
+        other = sorted({host_of(u) for u in locs if not same_site(u, base)} - {""})
+        if len(same) < len(locs) / 2:
+            entry["problem"] = f"lists pages on another domain ({', '.join(other[:3])})"
+            info.other_hosts = sorted(set(info.other_hosts) | set(other))
+            continue
+        info.ok, info.url, info.loc_count = True, url, len(locs)
+        if kind == "urlset":
+            info.page_urls = same[:200]
+        else:   # sitemap index: read one child sitemap (pages first) to fill the page budget
+            child = next((u for u in same if re.search(r"page", u, re.I)), same[0])
+            cf = http_get(session, child)
+            if not cf.error and cf.status == 200:
+                ck, clocs = analyze_sitemap(cf.body)
+                if ck == "urlset":
+                    info.page_urls = [u for u in clocs if same_site(u, base)][:200]
+        break
+    return info
+
+
+# ------------------------------------------------------------- key-page selection
+
+def _link_types(label: str) -> set[str]:
+    low = label.lower()
+    return {t for t, words in KEY_PAGE_TYPES.items() if any(w in low for w in words)}
+
+
+def _usable_link(url: str, home_url: str) -> bool:
+    if not same_site(url, home_url) or url_key(url) == url_key(home_url):
+        return False
+    path = unquote(urlsplit(url).path)
+    return not (FILE_EXT_RE.search(path) or EXCLUDE_PAGE_RE.search(path))
+
+
+def pick_key_pages(home: Page, limit: int, sitemap_urls: Iterable[str] = ()) -> list[tuple[str, str, str]]:
+    """Up to `limit` (url, link text, source) to visit: one page per useful type first (contact,
+    about, services, FAQ ...), then other matching links, then pages listed in the sitemap.
+    Duplicate variants (www, trailing slash, ?utm=...) count once; terms/privacy/accessibility are skipped."""
+    if limit <= 0:
+        return []
+    cands: dict[str, list] = {}      # key -> [url, text, types]
+    for a in home.soup.find_all("a", href=True):
+        url = clean_link(home.url, a["href"])
+        if not url or not _usable_link(url, home.url):
+            continue
+        text = a.get_text(" ", strip=True)
+        if EXCLUDE_PAGE_RE.search(text):
+            continue
+        types = _link_types(text + " " + unquote(urlsplit(url).path).replace("-", " "))
+        entry = cands.setdefault(url_key(url), [url, text, set()])
+        entry[2] |= types
+        if not entry[1]:
+            entry[1] = text
+    chosen: list[tuple[str, str, str]] = []
+    taken: set[str] = set()
+
+    def take(key: str, url: str, text: str, source: str) -> None:
+        if key not in taken and len(chosen) < limit:
+            taken.add(key)
+            chosen.append((url, text, source))
+
+    for t in KEY_PAGE_TYPES:
+        for key, (url, text, types) in cands.items():
+            if t in types and key not in taken:
+                take(key, url, text, "menu link")
+                break
+    for key, (url, text, types) in sorted(cands.items(), key=lambda kv: -len(kv[1][2])):
+        if types:
+            take(key, url, text, "menu link")
+    sm = []
+    for u in sitemap_urls:
+        u = clean_link(home.url, u)
+        if u and _usable_link(u, home.url) and url_key(u) not in taken:
+            sm.append(u)
+    sm = list(dict.fromkeys(sm))
+    sm.sort(key=lambda u: (-len(_link_types(unquote(urlsplit(u).path).replace("-", " "))),
+                           urlsplit(u).path.rstrip("/").count("/")))
+    for u in sm:
+        take(url_key(u), u, "", "sitemap")
+    return chosen
+
+
+# --------------------------------------------------------------------- the crawl
+
+def _explain_status(status: int, page: Page | None, headers) -> str:
+    vendor = (detect_challenge(page) if page else None) or firewall_vendor(headers)
+    by = f" ({vendor})" if vendor and vendor != "bot check" else ""
+    if status in (401, 403, 429):
+        return (f"the site refused the visit with HTTP {status}{by}. A firewall or bot protection is "
+                "probably turning away automated visitors")
+    if status == 404:
+        return "the page wasn't found (HTTP 404)"
+    if status >= 500:
+        return f"the server returned an error (HTTP {status}){by}"
+    return f"the site returned HTTP {status}{by}"
+
+
+def _fetch_crawler_views(session, url: str) -> list[CrawlerView]:
+    views = []
+    for bot, purpose in SIMULATED_CRAWLERS.items():
+        ua = crawler_ua(bot)
+        f = http_get(session, url, ua=ua, html_only=True)
+        v = CrawlerView(bot=bot, purpose=purpose, ua=ua, status=f.status, final_url=f.final_url,
+                        error=f.error or f.skipped)
+        v.page = _page_from(f, fetched_as=bot)
+        views.append(v)
+    return views
+
+
+def _structure(p: Page) -> tuple[int, int, int]:
+    return (p.words, len(p.soup.find_all("script", attrs={"type": re.compile(r"ld\+json", re.I)})),
+            len(p.soup.find_all(["h1", "h2", "h3"])))
+
+
+def _usable(p: Page | None) -> bool:
+    return p is not None and p.status < 400 and not detect_challenge(p)
+
+
+def is_richer(view: Page, normal: Page) -> bool:
+    """True when a crawler view clearly carries more content than the normal visit (e.g. Wix serves
+    bots a server-rendered page with the FAQ text and JSON-LD that browsers get via JavaScript)."""
+    if not (_usable(view) and _usable(normal)):
+        return False
+    if '"isInSEO":true' in view.html and '"isInSEO":false' in normal.html:
+        return True
+    vw, vld, vh = _structure(view)
+    nw, nld, nh = _structure(normal)
+    return vw >= nw * 1.2 + 30 or vld > nld or vh >= nh + 3
+
+
+def crawl(url: str, max_pages: int = DEFAULT_MAX_PAGES, session=None) -> SiteSnapshot:
+    """All network I/O: homepage (normal visit and each simulated AI crawler), robots.txt, sitemap,
+    up to max_pages-1 key pages and llms.txt. Problems are recorded, never raised."""
+    start_url, bare = normalize_start_url(url)
+    max_pages = max(1, int(max_pages))
+    if session is None:
+        session = requests.Session()
+    snap = SiteSnapshot(requested_url=start_url)
+
+    # 1. homepage, normal visit (fall back to http:// for a bare domain when https fails)
+    f = http_get(session, start_url, html_only=True)
+    if f.error and bare and start_url.startswith("https://"):
+        alt = "http://" + start_url[len("https://"):]
+        f2 = http_get(session, alt, html_only=True)
+        if not f2.error:
+            snap.notes.append(f"{start_url} didn't work ({f.error}), so we checked {alt} instead.")
+            f = f2
+    site_url = f.final_url or start_url
+    if f.error:
+        snap.normal_error = f"We couldn't load {start_url}: {f.error}."
+    elif f.skipped:
+        snap.normal_error = f"{start_url} isn't a web page ({f.content_type})."
+    else:
+        snap.normal_home = _page_from(f)
+        if snap.normal_home and snap.normal_home.status >= 400:
+            snap.normal_error = f"Your homepage: {_explain_status(f.status, snap.normal_home, f.headers)}."
+    if f.final_url and not same_site(f.final_url, start_url):
+        snap.notes.append(f"{start_url} redirects to {f.final_url}, so we checked that site.")
+    base = origin(site_url)
+
+    # 2. robots.txt and sitemap
+    snap.robots = fetch_text_file(session, base + "/robots.txt")
+    declared = parse_robots(snap.robots.text)[1] if robots_state(snap.robots) == "ok" else []
+    snap.sitemap = inspect_sitemap(session, base, declared)
+
+    # 3. the homepage as AI crawlers get it (honest UA), unless the site doesn't answer at all
+    if not f.error:
+        snap.crawler_views = _fetch_crawler_views(session, site_url)
+
+    # 4. choose which homepage to audit
+    home = snap.normal_home
+    if not _usable(home):
+        alt_view = next((v for v in snap.crawler_views if _usable(v.page)), None)
+        if alt_view:
+            home, snap.audited_as = alt_view.page, alt_view.bot
+            snap.notes.append(f"Our normal visit was turned away, but a visit as {alt_view.bot} worked, "
+                              "so we checked that version.")
+    else:
+        richer = next((v for v in snap.crawler_views if v.page and is_richer(v.page, home)), None)
+        if richer:
+            home, snap.audited_as = richer.page, richer.bot
+            snap.notes.append(f"AI crawlers get a fuller version of your site than browsers do, so we "
+                              f"checked the pages as {richer.bot} sees them.")
+    snap.home = home
+    if home is None:
+        snap.home_error = snap.normal_error or "We couldn't load the homepage."
+    if not _usable(home):
+        snap.llms_found = None
+        return snap
+    snap.pages = [home]
+
+    # 5. key pages
+    ua = crawler_ua(snap.audited_as) if snap.audited_as else USER_AGENT
+    seen = {url_key(home.url)}
+    for link, text, source in pick_key_pages(home, max_pages - 1, snap.sitemap.page_urls):
+        snap.links_followed += 1
+        lf = http_get(session, link, ua=ua, html_only=True)
+        if lf.error:
+            snap.fetch_errors.append(FetchIssue(link, f"couldn't load: {lf.error}", None, source, text))
+            continue
+        if lf.final_url and not same_site(lf.final_url, home.url):
+            snap.fetch_errors.append(FetchIssue(
+                link, f"redirects to another site ({host_of(lf.final_url)}), so we didn't count it as yours",
+                lf.status, source, text))
+            continue
+        if lf.status is not None and 400 <= lf.status < 500:
+            snap.broken_links.append(FetchIssue(link, f"returns HTTP {lf.status}"
+                                                + (" (page not found)" if lf.status in (404, 410) else ""),
+                                                lf.status, source, text))
+            continue
+        if lf.status is not None and lf.status >= 500:
+            snap.fetch_errors.append(FetchIssue(link, f"server error (HTTP {lf.status})", lf.status, source, text))
+            continue
+        if lf.skipped:
+            snap.fetch_errors.append(FetchIssue(link, lf.skipped, lf.status, source, text))
+            continue
+        key = url_key(lf.final_url)
+        if key in seen:
+            continue
+        page = _page_from(lf, fetched_as=snap.audited_as)
+        if page is None:
+            continue
+        if detect_challenge(page):
+            snap.fetch_errors.append(FetchIssue(link, "showed a bot-check page instead of content",
+                                                lf.status, source, text))
+            continue
+        seen.add(key)
+        snap.pages.append(page)
+
+    # 6. llms.txt (experimental)
+    lt = fetch_text_file(session, base + "/llms.txt")
+    snap.llms_found = (lt.status == 200 and bool(lt.text.strip())
+                       and not lt.text.lstrip().lower().startswith(("<!doctype", "<html")))
+    return snap
 
 
 # ------------------------------------------------------------------ structured data
+
+def schema_types(item: dict) -> list[str]:
+    t = item.get("@type") if isinstance(item, dict) else None
+    vals = [t] if isinstance(t, str) else (t if isinstance(t, list) else [])
+    return [re.split(r"[/:#]", x.strip())[-1] for x in vals if isinstance(x, str) and x.strip()]
+
 
 def flatten_schema(data) -> list[dict]:
     out = []
@@ -200,7 +1178,7 @@ def flatten_schema(data) -> list[dict]:
         for d in data:
             out.extend(flatten_schema(d))
     elif isinstance(data, dict):
-        if "@type" in data:
+        if schema_types(data):
             out.append(data)
         for v in data.values():
             if isinstance(v, (dict, list)):
@@ -208,16 +1186,62 @@ def flatten_schema(data) -> list[dict]:
     return out
 
 
-def schema_types(item: dict) -> list[str]:
-    t = item.get("@type", [])
-    return [x.split("/")[-1] for x in ([t] if isinstance(t, str) else t) if isinstance(x, str)]
-
-
 def is_local_business(t: str) -> bool:
-    return t in LOCAL_BUSINESS_TYPES or t.endswith(("Store", "Business", "Service", "Shop", "Contractor"))
+    return t in LOCAL_BUSINESS_TYPES
 
 
-def collect_schema(pages: list[Page]) -> tuple[list[dict], set[str], int]:
+def _load_jsonld(raw: str):
+    raw = raw.strip()
+    raw = re.sub(r"^(?:<!--|//\s*<!\[CDATA\[|<!\[CDATA\[)", "", raw).strip()
+    raw = re.sub(r"(?:-->|//\s*\]\]>|\]\]>)$", "", raw).strip().rstrip(";")
+    return json.loads(raw, strict=False)
+
+
+def _microdata_value(el: Tag):
+    if el.has_attr("itemscope"):
+        return _microdata_item(el)
+    for attr in ("content", "href", "src", "datetime", "value"):
+        if el.has_attr(attr):
+            return str(el[attr]).strip()
+    return el.get_text(" ", strip=True)
+
+
+def _microdata_item(scope: Tag) -> dict:
+    types = [t.rstrip("/").split("/")[-1] for t in str(scope.get("itemtype", "")).split()]
+    item: dict = {"@type": types[0] if len(types) == 1 else types}
+    stack = list(scope.find_all(True, recursive=False))
+    while stack:
+        el = stack.pop(0)
+        if el.has_attr("itemprop"):
+            val = _microdata_value(el)
+            for prop in str(el["itemprop"]).split():
+                if prop in item:
+                    item[prop] = (item[prop] if isinstance(item[prop], list) else [item[prop]]) + [val]
+                else:
+                    item[prop] = val
+            if el.has_attr("itemscope"):
+                continue
+        if not el.has_attr("itemscope"):
+            stack.extend(el.find_all(True, recursive=False))
+    return item
+
+
+def microdata_items(soup: BeautifulSoup) -> list[dict]:
+    """Top-level schema.org microdata items as JSON-LD-like dicts (nested items become nested dicts)."""
+    return [_microdata_item(el) for el in soup.find_all(attrs={"itemscope": True, "itemtype": True})
+            if not el.has_attr("itemprop")]
+
+
+@dataclass
+class SchemaData:
+    items: list
+    types: set
+    invalid: int
+    biz_items: list
+    merged: dict
+
+
+def collect_schema(pages: list[Page]) -> SchemaData:
     items, types, invalid = [], set(), 0
     for p in pages:
         for tag in p.soup.find_all("script", attrs={"type": re.compile(r"ld\+json", re.I)}):
@@ -225,260 +1249,760 @@ def collect_schema(pages: list[Page]) -> tuple[list[dict], set[str], int]:
             if not raw:
                 continue
             try:
-                found = flatten_schema(json.loads(raw))
-            except json.JSONDecodeError:
+                found = flatten_schema(_load_jsonld(raw))
+            except (json.JSONDecodeError, ValueError, RecursionError):
                 invalid += 1
                 continue
             items.extend(found)
-            for it in found:
-                types.update(schema_types(it))
-        for el in p.soup.find_all(attrs={"itemtype": True}):  # microdata
-            types.update(x.rstrip("/").split("/")[-1] for x in str(el["itemtype"]).split())
-    return items, types, invalid
+        items.extend(flatten_schema(microdata_items(p.soup)))
+    for it in items:
+        types.update(schema_types(it))
+    biz = [it for it in items if any(is_local_business(t) for t in schema_types(it))]
+    merged: dict = {}
+    for it in biz:
+        for k, v in it.items():
+            if v not in (None, "", [], {}) and k not in merged:
+                merged[k] = v
+    return SchemaData(items, types, invalid, biz, merged)
 
 
 def guess_business_name(home: Page) -> str:
     og = home.soup.find("meta", property="og:site_name")
     if og and og.get("content"):
-        return og["content"].strip()
-    title = home.soup.title.get_text(strip=True) if home.soup.title else ""
+        return str(og["content"]).strip()
+    title = home.title
     return re.split(r"\s+[|\-–—:]\s+", title)[0] if title else ""
+
+
+# ------------------------------------------------------------------------- context
+
+@dataclass
+class Context:
+    """Everything the checks share, computed once from a SiteSnapshot."""
+    snap: SiteSnapshot
+    home: Page | None
+    pages: list
+    problem: dict | None             # {"kind": unreachable|blocked|challenge|placeholder, "message"}
+    all_text: str
+    schema: SchemaData
+    robots_state: str
+    robots_groups: list
+    crawler_access: list             # [{"bot", "purpose", "kind", "allowed": True/False/None, "note"}]
+    tel_links: list
+    whatsapp_links: list
+    text_phones: list
+
+
+def site_problem(snap: SiteSnapshot) -> dict | None:
+    home = snap.home
+    if home is None:
+        return {"kind": "unreachable", "message": snap.home_error or "We couldn't load the homepage."}
+    challenge = detect_challenge(home)
+    if home.status >= 400:
+        return {"kind": "blocked", "message": snap.normal_error
+                or f"Your homepage: {_explain_status(home.status, home, home.headers)}."}
+    if challenge:
+        who = f" ({challenge})" if challenge != "bot check" else ""
+        return {"kind": "challenge",
+                "message": f"Your homepage shows a bot-check page{who} titled '{home.title or 'untitled'}' "
+                           "instead of your content. We don't try to get past bot checks, and AI crawlers "
+                           "generally can't either."}
+    ph = detect_placeholder(home)
+    if ph:
+        return {"kind": "placeholder",
+                "message": f"Your homepage is a placeholder page ('{ph}'), not a real website yet."}
+    return None
+
+
+def build_context(snap: SiteSnapshot) -> Context:
+    problem = site_problem(snap)
+    pages = snap.pages if problem is None or problem["kind"] == "placeholder" else []
+    rstate = robots_state(snap.robots)
+    groups = parse_robots(snap.robots.text)[0] if rstate == "ok" else []
+    page_urls = [p.url for p in pages[1:]]
+    home_url = snap.home.url if snap.home else snap.requested_url
+    access = []
+    for bot, purpose in {**SEARCH_CRAWLERS, **TRAINING_CRAWLERS}.items():
+        kind = "search" if bot in SEARCH_CRAWLERS else "training"
+        note = ""
+        if rstate == "ok":
+            rules = robots_rules_for(groups, bot)
+            allowed: bool | None = robots_allows(rules, home_url)
+            blocked_pages = [u for u in page_urls if not robots_allows(rules, u)]
+            if allowed and blocked_pages:
+                note = f"blocked from {len(blocked_pages)} of the key pages we checked"
+        elif rstate == "missing":
+            allowed = True
+        elif rstate == "server_error":
+            allowed = False
+            note = "robots.txt returns a server error"
+        else:
+            allowed = None
+        access.append({"bot": bot, "purpose": purpose, "kind": kind, "allowed": allowed, "note": note})
+    tel = list(dict.fromkeys(a["href"][4:].strip() for p in pages for a in p.soup.find_all("a", href=True)
+                             if str(a["href"]).lower().startswith("tel:")))
+    wa = list(dict.fromkeys(str(a["href"]) for p in pages for a in p.soup.find_all("a", href=True)
+                            if WHATSAPP_RE.search(str(a["href"]).strip())))
+    all_text = " ".join(p.text for p in pages)
+    return Context(snap=snap, home=snap.home, pages=pages, problem=problem, all_text=all_text,
+                   schema=collect_schema(pages), robots_state=rstate, robots_groups=groups,
+                   crawler_access=access, tel_links=tel, whatsapp_links=wa, text_phones=find_phones(all_text))
 
 
 # ------------------------------------------------------------------------- checks
 
-def run_checks(session, home: Page, pages: list[Page], base: str, result: AuditResult) -> list[Check]:
-    checks: list[Check] = []
-    all_text = " ".join(p.text for p in pages)
-    items, types, invalid_schema = collect_schema(pages)
-    biz_items = [it for it in items if any(is_local_business(t) for t in schema_types(it))]
+TITLES = {
+    "crawlers": "AI and search tools are allowed to read your site",
+    "training": "AI training crawlers",
+    "crawler_view": "AI crawlers see the same site your visitors do",
+    "content": "Your homepage text is readable by AI tools",
+    "schema": "Your business details are labeled for machines",
+    "phone": "Your phone number is easy to find",
+    "address": "Your address and service area are clear",
+    "hours": "Your opening hours are listed",
+    "services": "Your services are spelled out",
+    "prices": "Prices or price ranges are shown",
+    "faq": "You answer common customer questions",
+    "reviews": "Customer reviews are visible",
+    "meta": "Your page title and summary describe the business",
+    "headings": "Your homepage is organized with headings",
+    "https": "Your site is secure (HTTPS)",
+    "sitemap": "Search tools can find all your pages",
+    "mobile": "Your site works on phones",
+    "links": "Your menu links work",
+    "llms": "llms.txt file",
+}
+# Importance for the score. A business-type profile can pass its own dict to run_checks().
+WEIGHTS = {
+    "crawlers": 10, "crawler_view": 8, "content": 9, "schema": 8, "phone": 7, "address": 7, "hours": 7,
+    "services": 6, "faq": 6, "reviews": 5, "meta": 5, "prices": 4, "https": 4, "headings": 3,
+    "sitemap": 3, "links": 3, "mobile": 2, "training": 0, "llms": 0,
+}
 
-    # 1. Can AI search crawlers get in?
-    status, robots_txt = get_text_file(session, urljoin(base, "/robots.txt"))
-    rp = robotparser.RobotFileParser()
-    rp.parse(robots_txt.splitlines())
-    blocked_search = []
-    for bot, purpose in {**SEARCH_CRAWLERS, **TRAINING_CRAWLERS}.items():
-        allowed = rp.can_fetch(bot, home.url)
-        kind = "search" if bot in SEARCH_CRAWLERS else "training"
-        result.crawlers.append({"bot": bot, "purpose": purpose, "kind": kind, "allowed": allowed})
-        if kind == "search" and not allowed:
-            blocked_search.append(bot)
-    meta_robots = home.soup.find("meta", attrs={"name": re.compile("^robots$", re.I)})
-    noindex = "noindex" in ((meta_robots.get("content", "") if meta_robots else "")
-                            + home.headers.get("X-Robots-Tag", "")).lower()
-    if noindex:
-        checks.append(Check("crawlers", "AI and search tools are allowed to read your site", "fail", 10,
-            "Your homepage has a 'noindex' tag, which tells search engines not to list it.",
-            "If search engines can't list your site, AI assistants that rely on them won't find you either.",
-            "Remove the 'noindex' setting. In most website builders it's an option like "
-            "'Hide this page from search engines'."))
-    elif blocked_search:
-        bad = "Googlebot" in blocked_search or len(blocked_search) >= 3
-        checks.append(Check("crawlers", "AI and search tools are allowed to read your site",
-            "fail" if bad else "warn", 10,
-            f"Your robots.txt file blocks: {', '.join(blocked_search)}.",
-            "Blocked tools can't read your pages, so they can't recommend or link to you.",
-            "Edit robots.txt so these crawlers are allowed. Ask whoever manages your site; "
-            "it's usually a one-line change per crawler."))
+
+def _check(cid: str, status: str, found: str, why: str = "", fix: str = "", snippet: str = "") -> Check:
+    return Check(cid, TITLES[cid], status, 0, found, why, fix, snippet)
+
+
+def _human_list(items: list[str]) -> str:
+    items = [i for i in items if i]
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1] if items else ""
+
+
+def check_crawlers(ctx: Context) -> Check:
+    why = "Blocked tools can't read your pages, so they can't recommend or link to you."
+    if ctx.home is not None and (ctx.problem is None or ctx.problem["kind"] == "placeholder"):
+        noindex = find_noindex(ctx.home)
+        if noindex:
+            return _check("crawlers", "fail",
+                          f"Your homepage tells search engines not to list it ({noindex}).",
+                          "If search engines can't list your site, AI assistants that rely on them won't find you either.",
+                          "Remove the 'noindex' setting. In most website builders it's an option like "
+                          "'Hide this page from search engines'.")
+    if ctx.robots_state == "server_error":
+        return _check("crawlers", "fail",
+                      f"Your robots.txt file returns a server error (HTTP {ctx.snap.robots.status}). Crawlers "
+                      "treat that as 'keep out of the whole site' until it works again.", why,
+                      "Ask whoever hosts your site to fix robots.txt so it loads (or returns 'not found').")
+    if ctx.robots_state == "unknown":
+        err = ctx.snap.robots.error if ctx.snap.robots else ""
+        return _check("crawlers", "unknown",
+                      f"We couldn't load your robots.txt file ({err or 'no answer'}), so we can't tell which "
+                      "crawlers it allows. Crawlers that can't load it usually stay away.", why,
+                      "Check that yoursite/robots.txt opens in a browser.")
+    search = [c for c in ctx.crawler_access if c["kind"] == "search"]
+    blocked = [c["bot"] for c in search if c["allowed"] is False]
+    partly = [c["bot"] for c in search if c["allowed"] and c["note"]]
+    hidden = [p.url for p in ctx.pages[1:] if find_noindex(p)]
+    if blocked:
+        bad = "Googlebot" in blocked or len(blocked) >= 3
+        return _check("crawlers", "fail" if bad else "warn",
+                      f"Your robots.txt file blocks: {', '.join(blocked)}.", why,
+                      "Edit robots.txt so these crawlers are allowed. Ask whoever manages your site; "
+                      "it's usually a one-line change per crawler.")
+    if partly or hidden:
+        bits = []
+        if partly:
+            bits.append(f"robots.txt blocks {', '.join(partly)} from some of your key pages")
+        if hidden:
+            bits.append(f"{len(hidden)} key page(s) are marked 'noindex' ({', '.join(hidden[:3])})")
+        return _check("crawlers", "warn", _human_list(bits).capitalize() + ".", why,
+                      "Allow AI and search crawlers to read your contact, services and FAQ pages.")
+    status = ctx.snap.robots.status if ctx.snap.robots else None
+    if ctx.robots_state == "ok":
+        found = "robots.txt allows the main AI search crawlers."
+    elif status in (401, 403):
+        found = (f"Your robots.txt file is blocked too (HTTP {status}). Crawlers treat that as 'no restrictions', "
+                 "so robots.txt itself isn't stopping them.")
     else:
-        checks.append(Check("crawlers", "AI and search tools are allowed to read your site", "pass", 10,
-            "robots.txt allows the main AI search crawlers." if robots_txt else
-            "No robots.txt restrictions found, so crawlers are allowed."))
+        found = "There's no robots.txt file, so crawlers are allowed everywhere."
+    return _check("crawlers", "pass", found)
 
-    blocked_training = [c["bot"] for c in result.crawlers if c["kind"] == "training" and not c["allowed"]]
-    checks.append(Check("training", "AI training crawlers", "info", 0,
-        f"Blocked: {', '.join(blocked_training)}." if blocked_training else "All AI training crawlers are allowed.",
-        fix="This is a business choice. Blocking training crawlers doesn't stop AI search tools from citing you."))
 
-    # 2. Is the content readable without running JavaScript?
-    words = len(home.text.split())
+def check_training(ctx: Context) -> Check:
+    blocked = [c["bot"] for c in ctx.crawler_access if c["kind"] == "training" and c["allowed"] is False]
+    unknown = all(c["allowed"] is None for c in ctx.crawler_access)
+    found = ("We couldn't read robots.txt." if unknown else
+             f"Blocked: {', '.join(blocked)}." if blocked else "All AI training crawlers are allowed.")
+    return _check("training", "info", found,
+                  fix="This is a business choice. Blocking training crawlers doesn't stop AI search tools from citing you.")
+
+
+def _block_reason(p: Page) -> tuple[str, str] | None:
+    """(who blocks, what the crawler got) when a crawler view is an error or bot-check page."""
+    challenge = detect_challenge(p)
+    if p.status < 400 and not challenge:
+        return None
+    what = (f"a bot-check / block page ('{p.title or 'untitled'}'"
+            + (f", {challenge}" if challenge != "bot check" else "") + ")" if challenge else f"HTTP {p.status}")
+    vendor = firewall_vendor(p.headers)
+    return "your firewall or bot protection" + (f" ({vendor})" if vendor and not challenge else ""), what
+
+
+def _blocked_summary(items: list[tuple[CrawlerView, str]]) -> str:
+    """One sentence per distinct block reason, naming every crawler that got it."""
+    groups: dict[tuple[str, str], list[CrawlerView]] = {}
+    out = []
+    for v, sentence in items:
+        reason = _block_reason(v.page) if v.page else None
+        if reason:
+            groups.setdefault(reason, []).append(v)
+        else:                       # e.g. a placeholder served only to crawlers
+            out.append(sentence)
+    for (by, what), vs in groups.items():
+        out.insert(0, f"It looks like {by} blocks {_human_list([v.purpose for v in vs])}: visiting as "
+                      f"{_human_list([v.bot for v in vs])} got {what}.")
+    return " ".join(out)
+
+
+def describe_view(view: CrawlerView, normal: Page | None) -> tuple[str, str]:
+    """(verdict, plain-language sentence) comparing one crawler view with the normal visit.
+    Verdicts: same, richer, poorer, different, blocked, placeholder, error."""
+    who = f"{view.purpose} ({view.bot})"
+    p = view.page
+    if p is None:
+        return "error", f"Visiting as {view.bot} failed: {view.error or 'no answer'}."
+    block = _block_reason(p)
+    if block:
+        by, what = block
+        return "blocked", f"It looks like {by} blocks {who}: visiting as {view.bot} got {what}."
+    if normal is None or not _usable(normal):
+        return "same", f"{who} gets your real homepage ({p.words} words)."
+    ph, nph = detect_placeholder(p), detect_placeholder(normal)
+    if ph and not nph:
+        return "placeholder", f"{who} gets a placeholder page ('{ph}') instead of your homepage."
+    if is_richer(p, normal):
+        if '"isInSEO":true' in p.html and p.words <= normal.words * 1.2 + 30:
+            return "richer", (f"{who} gets a server-rendered version of your site (the one your website builder "
+                              "makes for search engines), with content that browsers only get through JavaScript. "
+                              "That's fine; we checked that version.")
+        return "richer", (f"{who} gets a fuller version of your homepage ({p.words} words vs {normal.words} "
+                          "for browsers). That's fine; we checked that version.")
+    if p.words < normal.words * 0.6 and normal.words - p.words > 50:
+        return "poorer", (f"{who} gets a much shorter version of your homepage ({p.words} words vs "
+                          f"{normal.words} for browsers).")
+    if p.title and normal.title and p.title.strip().lower() != normal.title.strip().lower():
+        return "different", (f"{who} gets a different version of the page (title '{p.title}' instead of "
+                             f"'{normal.title}').")
+    return "same", f"{who} sees the same homepage your visitors do."
+
+
+def check_crawler_view(ctx: Context) -> Check:
+    views = ctx.snap.crawler_views
+    if not views:
+        return _check("crawler_view", "unknown", "We couldn't load the homepage, so we couldn't compare what "
+                      "AI crawlers get.")
+    normal = ctx.snap.normal_home
+    verdicts = [(v, *describe_view(v, normal)) for v in views]
+    blocked = [(v, s) for v, verdict, s in verdicts if verdict in ("blocked", "placeholder")]
+    worse = [(v, s) for v, verdict, s in verdicts if verdict in ("poorer", "different")]
+    richer = [(v, s) for v, verdict, s in verdicts if verdict == "richer"]
+    errors = [v for v, verdict, _ in verdicts if verdict == "error"]
+    why = ("AI assistants only know what their crawlers can read. If a firewall turns their crawler away, "
+           "or serves it a different page, they can't describe or recommend you correctly.")
+    search_blocked = [(v, s) for v, s in blocked if v.bot not in TRAINING_CRAWLERS]
+    if blocked and not search_blocked:
+        ok = [v.purpose for v, verdict, _ in verdicts if verdict not in ("blocked", "placeholder", "error")]
+        return _check("crawler_view", "pass",
+                      (f"{_human_list(ok)} get{'s' if len(ok) == 1 else ''} your real homepage. " if ok else "")
+                      + _blocked_summary(blocked)
+                      + " ClaudeBot mainly collects training data, so this looks like a 'block AI training bots' "
+                        "setting. That's a business choice and doesn't stop AI search tools from citing you; just "
+                        "make sure Claude-SearchBot and Claude-User aren't blocked too.")
+    if blocked:
+        names = _human_list([v.purpose for v, _ in search_blocked])
+        allowed_by_robots = all(c["allowed"] for c in ctx.crawler_access
+                                if c["bot"] in {v.bot for v, _ in blocked} and c["allowed"] is not None)
+        extra = (" robots.txt allows them, so this comes from your firewall or hosting, not robots.txt."
+                 if allowed_by_robots and ctx.robots_state in ("ok", "missing") else "")
+        return _check("crawler_view", "fail",
+                      _blocked_summary(blocked) + extra
+                      + " (We visit honestly as 'GEO-Audit-POC simulating <crawler>'; a firewall that checks "
+                        "crawler IP addresses may treat the real crawler differently.)",
+                      why,
+                      f"Your firewall probably blocks {names}. In your firewall or bot-protection settings "
+                      "(Cloudflare, Wordfence, Anubis, your host's 'bot protection'), allow verified AI search "
+                      "crawlers such as OAI-SearchBot, Claude-SearchBot and PerplexityBot.")
+    if worse:
+        return _check("crawler_view", "warn", " ".join(s for _, s in worse), why,
+                      "AI crawlers get a different version of the page. Ask your developer or website builder "
+                      "to serve crawlers the same content as visitors.")
+    if errors and len(errors) == len(views):
+        return _check("crawler_view", "unknown",
+                      "Our visits as AI crawlers failed: " + "; ".join(f"{v.bot}: {v.error}" for v in errors) + ".")
+    if richer:
+        return _check("crawler_view", "pass", richer[0][1])
+    return _check("crawler_view", "pass", "The ChatGPT search, Claude and Perplexity crawlers get the same homepage "
+                  "your visitors do.")
+
+
+def check_content(ctx: Context) -> Check:
+    home = ctx.home
+    kind = ctx.problem["kind"] if ctx.problem else ""
+    if kind == "unreachable":
+        return _check("content", "unknown", f"Not checked: {ctx.problem['message']}")
+    if kind in ("blocked", "challenge"):
+        # We only get here when no simulated AI crawler got a real page either.
+        return _check("content", "fail",
+                      "AI crawlers can't read any text on your homepage: they get "
+                      + ("a bot-check page." if kind == "challenge" else f"an error page (HTTP {home.status}).")
+                      + " Our normal visit got the same.",
+                      "If AI tools can't read your pages, they can't describe or recommend your business.",
+                      "Let AI search crawlers through your firewall or bot protection (see 'AI crawlers see the same "
+                      "site your visitors do' in this report).")
+    if kind == "placeholder":
+        return _check("content", "fail", ctx.problem["message"],
+                      "AI tools can only describe what's on your site. A placeholder page tells them nothing.",
+                      "Publish your real website (even one page saying what you do, where, and how to reach you).")
+    words = home.words
     scripts = len(home.soup.find_all("script"))
     if words >= 150:
-        checks.append(Check("content", "Your homepage text is readable by AI tools", "pass", 9,
-            f"{words} words of readable text on the homepage."))
-    else:
-        checks.append(Check("content", "Your homepage text is readable by AI tools",
-            "warn" if words >= 60 else "fail", 9,
-            f"Only {words} words of readable text on the homepage ({scripts} scripts on the page).",
-            "Many AI crawlers don't run JavaScript. If your text only appears after scripts run, "
-            "or there's very little of it, AI tools have almost nothing to work with.",
-            "Add a few clear paragraphs to the homepage: what you do, who you serve, and where you are. "
-            "If your site builder loads text with JavaScript, ask your developer about server-side rendering."))
+        return _check("content", "pass", f"{words} words of readable text on the homepage.")
+    return _check("content", "warn" if words >= 60 else "fail",
+                  f"Only {words} words of readable text on the homepage ({scripts} scripts on the page).",
+                  "Many AI crawlers don't run JavaScript. If your text only appears after scripts run, "
+                  "or there's very little of it, AI tools have almost nothing to work with.",
+                  "Add a few clear paragraphs to the homepage: what you do, who you serve, and where you are. "
+                  "If your site builder loads text with JavaScript, ask your developer about server-side rendering.")
 
-    # 3. Business details in machine-readable form (schema.org)
+
+def _has_address_value(v) -> bool:
+    if isinstance(v, list):
+        return any(_has_address_value(x) for x in v)
+    if isinstance(v, dict):
+        return any(str(x).strip() for k, x in v.items() if not k.startswith("@") and x)
+    return bool(str(v or "").strip())
+
+
+def check_schema(ctx: Context) -> Check:
+    sd = ctx.schema
     needed = {"name": "name", "address": "address", "telephone": "phone",
               "openingHours|openingHoursSpecification": "opening hours"}
-    snippet = build_schema_snippet(home, pages, biz_items)
-    invalid_note = f" {invalid_schema} block(s) of structured data have errors." if invalid_schema else ""
-    if biz_items:
-        merged = {k: v for it in biz_items for k, v in it.items()}
-        missing = [label for keys, label in needed.items() if not any(merged.get(k) for k in keys.split("|"))]
-        types_found = sorted({t for it in biz_items for t in schema_types(it)})
-        checks.append(Check("schema", "Your business details are labeled for machines",
-            "warn" if (missing or invalid_schema) else "pass", 8,
-            f"Found {', '.join(types_found)} data." + (f" Missing: {', '.join(missing)}." if missing else "") + invalid_note,
-            "Labeled data lets AI tools read your name, address, phone and hours without guessing.",
-            ("Fill in the missing fields in your business data. A starter snippet is included in the HTML report."
-             if missing else "Fix the errors in your structured data. Google's Rich Results Test shows what's wrong."),
-            snippet if missing else ""))
-    else:
-        generic = "Organization" in types
-        checks.append(Check("schema", "Your business details are labeled for machines", "warn" if generic else "fail", 8,
-            ("Only generic 'Organization' data found, not local business data." if generic
-             else "No business data found (schema.org LocalBusiness).") + invalid_note,
-            "Labeled data lets AI tools read your name, address, phone and hours without guessing.",
-            "Add local business data to your homepage (a starter snippet is in the HTML report). WordPress SEO plugins, "
-            "Wix and Squarespace also have settings for local business info.", snippet))
+    snippet = build_schema_snippet(ctx)
+    invalid_note = f" {sd.invalid} block(s) of structured data have errors." if sd.invalid else ""
+    why = "Labeled data lets AI tools read your name, address, phone and hours without guessing."
+    if sd.biz_items:
+        missing = [label for keys, label in needed.items()
+                   if not any(_has_address_value(sd.merged.get(k)) for k in keys.split("|"))]
+        types_found = sorted({t for it in sd.biz_items for t in schema_types(it)})
+        return _check("schema", "warn" if (missing or sd.invalid) else "pass",
+                      f"Found {', '.join(types_found)} data." + (f" Missing: {', '.join(missing)}." if missing else "")
+                      + invalid_note, why,
+                      ("Fill in the missing fields in your business data. A starter snippet is included in the "
+                       "HTML report." if missing else
+                       "Fix the errors in your structured data. Google's Rich Results Test shows what's wrong."),
+                      snippet if missing else "")
+    generic = bool({"Organization", "Corporation", "OnlineBusiness", "OnlineStore"} & sd.types)
+    return _check("schema", "warn" if generic else "fail",
+                  ("Only generic 'Organization' data found, not local business data." if generic
+                   else "No business data found (schema.org LocalBusiness).") + invalid_note, why,
+                  "Add local business data to your homepage (a starter snippet is in the HTML report). "
+                  "WordPress SEO plugins, Wix and Squarespace also have settings for local business info.", snippet)
 
-    # 4. Phone number
-    tel_links = {a["href"] for p in pages for a in p.soup.select('a[href^="tel:"]')}
-    phone_text = PHONE_RE.search(all_text)
-    if tel_links or any(it.get("telephone") for it in biz_items):
-        checks.append(Check("phone", "Your phone number is easy to find", "pass", 7,
-            "Phone number found" + (" as a tap-to-call link." if tel_links else " in your business data.")))
-    elif phone_text:
-        checks.append(Check("phone", "Your phone number is easy to find", "pass", 7,
-            f"Phone number found in the text ({phone_text.group().strip()})."))
-    else:
-        checks.append(Check("phone", "Your phone number is easy to find", "fail", 7,
-            "No phone number found on the pages we scanned.",
-            "AI assistants often answer 'how do I contact them?' People also trust businesses they can call.",
-            "Put your phone number in the header or footer of every page, as a tap-to-call link."))
 
-    # 5. Address
-    has_address = (any(isinstance(it.get("address"), (dict, str)) and it.get("address") for it in biz_items)
-                   or any(p.soup.find("address") for p in pages)
-                   or any(MAPS_RE.search(str(p.soup)) for p in pages)
-                   or STREET_RE.search(all_text))
-    checks.append(Check("address", "Your address and service area are clear", "pass" if has_address else "warn", 7,
-        "Address or map link found." if has_address else "We couldn't detect a street address or map link.",
-        "Questions like 'print shop near me' are about location. AI tools need to know where you are.",
-        "Show your full address on the contact page and footer, and embed a map. "
-        "If you serve customers at their location, list the towns or areas you cover."))
+def check_phone(ctx: Context) -> Check:
+    schema_tel = ctx.schema.merged.get("telephone")
+    if ctx.tel_links:
+        return _check("phone", "pass", f"Phone number found as a tap-to-call link ({ctx.tel_links[0]}).")
+    if ctx.whatsapp_links:
+        extra = f" and in the text ({ctx.text_phones[0]})" if ctx.text_phones else ""
+        return _check("phone", "pass", f"WhatsApp link found{extra}.")
+    if ctx.text_phones:
+        return _check("phone", "pass", f"Phone number found in the text ({ctx.text_phones[0]}).")
+    if schema_tel:
+        return _check("phone", "warn", f"Phone number found only in hidden business data ({schema_tel}).",
+                      "People and AI tools look for a visible number.",
+                      "Show your phone number on the page too, as a tap-to-call link.")
+    return _check("phone", "fail", "No phone number found on the pages we scanned.",
+                  "AI assistants often answer 'how do I contact them?' People also trust businesses they can call.",
+                  "Put your phone number in the header or footer of every page, as a tap-to-call link.")
 
-    # 6. Opening hours
-    has_hours = any(it.get("openingHours") or it.get("openingHoursSpecification") for it in biz_items) or HOURS_RE.search(all_text)
-    checks.append(Check("hours", "Your opening hours are listed", "pass" if has_hours else "fail", 7,
-        "Opening hours found." if has_hours else "No opening hours found on the pages we scanned.",
-        "'Is it open now?' and 'open on Saturday?' are common questions AI tools try to answer.",
-        "List your hours for each day on the contact page or footer, e.g. 'Mon-Fri 9:00-18:00, Sat 10:00-14:00'. "
-        "Keep them identical to your Google Business Profile."))
 
-    # 7. Services
-    service_pages = [p.url for p in pages if SERVICE_RE.search(unquote(urlparse(p.url).path).replace("-", " "))]
-    service_headings = [h.get_text(" ", strip=True) for p in pages for h in p.soup.find_all(["h1", "h2", "h3"])
-                        if SERVICE_RE.search(h.get_text(" ", strip=True))]
-    if service_pages or service_headings:
-        checks.append(Check("services", "Your services are spelled out", "pass", 6,
-            f"Services described on {len(service_pages)} page(s)." if service_pages else "Services or products section found."))
-    else:
-        checks.append(Check("services", "Your services are spelled out", "fail", 6,
-            "No clear services or products section found.",
-            "AI tools match businesses to specific requests, like 'same-day poster printing'. "
-            "If a service isn't written down, you won't be matched to it.",
-            "Create a services page listing each service in plain words, with a sentence or two on each."))
+def map_links(pages: list[Page]) -> list[str]:
+    out = []
+    for p in pages:
+        for a in p.soup.find_all("a", href=True):
+            if MAPS_RE.search(str(a["href"]).strip()):
+                out.append(str(a["href"]))
+        for fr in p.soup.find_all("iframe"):
+            src = str(fr.get("src") or fr.get("data-src") or "")
+            if MAPS_RE.search(src):
+                out.append(src)
+    return out
 
-    # 8. Prices
-    prices = PRICE_RE.findall(all_text)
-    checks.append(Check("prices", "Prices or price ranges are shown", "pass" if len(prices) >= 3 else "warn", 4,
-        f"{len(prices)} price(s) found." if prices else "No prices found.",
-        "People often ask AI tools 'how much does it cost to...'. Businesses with visible prices "
-        "are easier to recommend for those questions.",
-        "Add starting prices or ranges for your main services, e.g. 'B&W copies from $0.10 per page'."))
 
-    # 9. FAQ / question-style content
-    questions = {el.get_text(" ", strip=True) for p in pages
-                 for el in p.soup.find_all(["h2", "h3", "h4", "h5", "summary", "dt", "button", "strong"])
-                 if el.get_text(strip=True).endswith("?")}
-    if "FAQPage" in types or len(questions) >= 3:
-        checks.append(Check("faq", "You answer common customer questions", "pass", 6,
-            f"{len(questions)} question-style headings found" + (" plus FAQ data." if "FAQPage" in types else ".")))
-    else:
-        checks.append(Check("faq", "You answer common customer questions", "warn" if questions else "fail", 6,
-            f"Only {len(questions)} question-style heading(s) found." if questions else "No FAQ or question-style content found.",
-            "AI assistants answer questions. Pages written as clear questions and answers are the easiest for them to quote.",
-            "Add an FAQ page with 5-10 real questions customers ask, each answered in 2-3 sentences. "
-            "For example: 'Can I print from my phone?', 'How fast can you print 100 flyers?'"))
+def check_address(ctx: Context) -> Check:
+    found = []
+    if _has_address_value(ctx.schema.merged.get("address")):
+        found.append("in your business data")
+    if any(len(a.get_text(" ", strip=True).split()) >= 2 for p in ctx.pages for a in p.soup.find_all("address")):
+        found.append("in an address block")
+    if map_links(ctx.pages):
+        found.append("as a map link")
+    m = STREET_RE.search(ctx.all_text)
+    if m:
+        found.append(f"in the text ({m.group().strip()[:60]})")
+    return _check("address", "pass" if found else "warn",
+                  ("Address found " + _human_list(found) + ".") if found
+                  else "We couldn't detect a street address or map link.",
+                  "Questions like 'print shop near me' are about location. AI tools need to know where you are.",
+                  "Show your full address on the contact page and footer, and embed a map. "
+                  "If you serve customers at their location, list the towns or areas you cover.")
 
-    # 10. Reviews
-    has_review_data = any(it.get("aggregateRating") or it.get("review") for it in items) or {"Review", "AggregateRating"} & types
-    has_review_text = REVIEW_RE.search(all_text)
-    checks.append(Check("reviews", "Customer reviews are visible", "pass" if (has_review_data or has_review_text) else "warn", 5,
-        "Review data found." if has_review_data else ("Reviews or testimonials mentioned on the site." if has_review_text
-                                                      else "No reviews or testimonials found on the site."),
-        "AI tools lean on what customers say when deciding who to recommend.",
-        "Ask happy customers for Google reviews, and show a few short testimonials on your homepage."))
 
-    # 11. Title and description
-    title = home.soup.title.get_text(strip=True) if home.soup.title else ""
-    desc_tag = home.soup.find("meta", attrs={"name": re.compile("^description$", re.I)})
-    desc = (desc_tag.get("content") or "").strip() if desc_tag else ""
-    if title and desc and len(desc) >= 50:
-        checks.append(Check("meta", "Your page title and summary describe the business", "pass", 5,
-            f"Title: “{title[:70]}”"))
-    else:
-        missing = [n for n, v in (("page title", title), ("summary (meta description)", len(desc) >= 50)) if not v]
-        checks.append(Check("meta", "Your page title and summary describe the business", "warn", 5,
-            f"Missing or too short: {', '.join(missing)}.",
-            "The title and summary are often the first thing a search or AI tool reads about a page.",
-            f"Use a title like '{guess_business_name(home) or 'Your Business'} | What you do in Your Town', "
-            "and a one- or two-sentence summary of what you offer and where."))
+def _schema_hours(merged: dict) -> str:
+    v = merged.get("openingHours") or merged.get("openingHoursSpecification")
+    if not v:
+        return ""
+    if isinstance(v, list) and all(isinstance(x, str) for x in v):
+        return ", ".join(v)
+    if isinstance(v, str):
+        return v
+    return "opening hours data"
 
-    # 12. Heading structure
-    h1, h2 = len(home.soup.find_all("h1")), len(home.soup.find_all("h2"))
-    ok = h1 == 1 and h2 >= 2
-    checks.append(Check("headings", "Your homepage is organized with headings", "pass" if ok else "warn", 3,
-        f"{h1} main heading(s) and {h2} section heading(s) on the homepage.",
-        "Headings help AI tools understand what each part of the page is about.",
-        "Use one main heading saying what you do and where, then a heading for each section (services, prices, location)."))
 
-    # 13. HTTPS
-    https = urlparse(home.url).scheme == "https"
-    checks.append(Check("https", "Your site is secure (HTTPS)", "pass" if https else "fail", 4,
-        "The site loads over HTTPS." if https else "The site loads over plain HTTP.",
-        "Search engines and AI tools prefer secure sites, and browsers warn visitors about insecure ones.",
-        "Turn on HTTPS (an SSL certificate). Most hosts and website builders offer it free."))
+def check_hours(ctx: Context) -> Check:
+    visible = find_hours(ctx.all_text)
+    hidden = _schema_hours(ctx.schema.merged)
+    why = "'Is it open now?' and 'open on Saturday?' are common questions AI tools try to answer."
+    fix = ("List your hours for each day on the contact page or footer, e.g. 'Mon-Fri 9:00-18:00, Sat 10:00-14:00'. "
+           "Keep them identical to your Google Business Profile.")
+    if visible:
+        return _check("hours", "pass", f"Opening hours found ({visible[:60]}).")
+    if hidden:
+        default = bool(re.search(r"(?:mo|monday)[^0-9]*(?:su|sunday)[^0-9]*09:00\s*-\s*17:00", hidden, re.I))
+        return _check("hours", "warn",
+                      f"Hours appear only in hidden business data ({hidden[:80]}), not on the page."
+                      + (" This looks like a plugin's default value, so it may be wrong." if default else ""),
+                      why, "Check that the hours in your SEO plugin are right, and " + fix[0].lower() + fix[1:])
+    return _check("hours", "fail", "No opening hours found on the pages we scanned.", why, fix)
 
-    # 14. Sitemap
-    sitemaps = re.findall(r"(?im)^\s*sitemap:\s*(\S+)", robots_txt)
-    if not sitemaps:
-        for path in ("/sitemap.xml", "/sitemap_index.xml"):
-            if get_text_file(session, urljoin(base, path))[1].lstrip().startswith("<"):
-                sitemaps.append(urljoin(base, path))
+
+def check_services(ctx: Context) -> Check:
+    service_pages = [p.url for p in ctx.pages if is_service_path(p.url)]
+    headings = [t for p in ctx.pages for h in p.soup.find_all(["h1", "h2", "h3", "h4"])
+                # a section title, not a sentence; not a newsletter / form prompt
+                if len((t := h.get_text(" ", strip=True)).split()) <= 6 and is_service_label(t)
+                and not FAQ_NOT_A_QUESTION_RE.search(t) and not _skip_question(h)]
+    if service_pages or headings:
+        return _check("services", "pass",
+                      f"Services described on {len(service_pages)} page(s)." if service_pages
+                      else f"Services or products section found ('{headings[0][:60]}').")
+    return _check("services", "fail", "No clear services or products section found.",
+                  "AI tools match businesses to specific requests, like 'same-day poster printing'. "
+                  "If a service isn't written down, you won't be matched to it.",
+                  "Create a services page listing each service in plain words, with a sentence or two on each.")
+
+
+def check_prices(ctx: Context) -> Check:
+    prices = find_prices(ctx.all_text)
+    has_range = has_price_range(ctx.all_text)
+    ok = len(prices) >= 3 or has_range
+    shown = ", ".join(prices[:5])
+    found = (f"{len(prices)} different price(s) found ({shown})" + (", including a price range." if has_range else ".")
+             if prices else "No prices found.")
+    return _check("prices", "pass" if ok else "warn", found,
+                  "People often ask AI tools 'how much does it cost to...'. Businesses with visible prices "
+                  "are easier to recommend for those questions.",
+                  "Add starting prices or ranges for your main services, e.g. 'B&W copies from $0.10 per page'.")
+
+
+def _is_question_text(t: str) -> bool:
+    t = t.strip().strip("\"'״׳ ")
+    return 3 <= len(t) <= 250 and t.endswith(("?", "؟")) and not FAQ_NOT_A_QUESTION_RE.search(t)
+
+
+def _skip_question(el: Tag) -> bool:
+    return any(par.name in ("form", "label", "legend", "nav", "footer", "select", "option")
+               for par in [el, *el.parents] if isinstance(par, Tag))
+
+
+def _answer_words(q: Tag, limit: int = 15, max_nodes: int = 600) -> int:
+    inside = {id(d) for d in q.descendants}
+    words = 0
+    for n, el in enumerate(q.next_elements):
+        if n > max_nodes:
+            break
+        if id(el) in inside:
+            continue
+        if isinstance(el, Tag):
+            if el.name in HEADING_TAGS or el.name in ("summary", "dt", "form", "footer", "nav"):
                 break
-    checks.append(Check("sitemap", "Search tools can find all your pages", "pass" if sitemaps else "warn", 3,
-        f"Sitemap found: {sitemaps[0]}" if sitemaps else "No sitemap found.",
-        "A sitemap lists every page so crawlers don't miss any.",
-        "Turn on the sitemap feature in your website builder or SEO plugin, and add it to Google Search Console."))
-
-    # 15. Mobile-friendly
-    viewport = home.soup.find("meta", attrs={"name": re.compile("^viewport$", re.I)})
-    checks.append(Check("mobile", "Your site works on phones", "pass" if viewport else "warn", 2,
-        "Mobile viewport setting found." if viewport else "No mobile viewport setting found.",
-        "Most local searches happen on phones, and search tools favor mobile-friendly pages.",
-        "Use a mobile-friendly (responsive) theme or template."))
-
-    # 16. llms.txt (experimental, not scored)
-    llms = get_text_file(session, urljoin(base, "/llms.txt"))[1]
-    checks.append(Check("llms", "llms.txt file", "info", 0,
-        "llms.txt found." if llms else "No llms.txt file.",
-        fix="An experimental standard. There's no clear evidence yet that AI tools use it, so it's optional."))
-    return checks
+            if el.name in ("button", "strong", "b") and _is_question_text(el.get_text(" ", strip=True)):
+                break
+            continue
+        if type(el) is NavigableString and not any(isinstance(p, Tag) and p.name in _SKIP_TEXT_TAGS
+                                                   for p in el.parents):
+            words += len(el.split())
+            if words >= limit:
+                break
+    return words
 
 
-def build_schema_snippet(home: Page, pages: list[Page], biz_items: list[dict]) -> str:
+def faq_pairs(page: Page) -> list[str]:
+    """Questions on the page that are followed by a real answer (15+ words)."""
+    cands = list(page.soup.find_all(QUESTION_TAGS))
+    cands += [el for el in page.soup.find_all(class_=QUESTION_CLASS_RE) if el.name not in QUESTION_TAGS]
+    out: dict[str, None] = {}
+    for el in cands:
+        t = re.sub(r"\s+", " ", el.get_text(" ", strip=True))
+        if t in out or not _is_question_text(t) or _skip_question(el):
+            continue
+        if _answer_words(el) >= 15:
+            out[t] = None
+    return list(out)
+
+
+def is_faq_page(page: Page) -> bool:
+    path = unquote(urlsplit(page.url).path)
+    heads = [page.title] + [h.get_text(" ", strip=True) for h in page.soup.find_all(["h1", "h2"])]
+    return bool(FAQ_URL_RE.search(path)) or any(FAQ_HEADING_RE.search(h) for h in heads)
+
+
+def check_faq(ctx: Context) -> Check:
+    why = "AI assistants answer questions. Pages written as clear questions and answers are the easiest for them to quote."
+    fix = ("Add an FAQ page with 5-10 real questions customers ask, each answered in 2-3 sentences. "
+           "For example: 'Can I print from my phone?', 'How fast can you print 100 flyers?'")
+    if "FAQPage" in ctx.schema.types:
+        n = sum(len(it.get("mainEntity") or []) if isinstance(it.get("mainEntity"), list) else 1
+                for it in ctx.schema.items if "FAQPage" in schema_types(it))
+        return _check("faq", "pass", f"FAQ data found ({n} question(s) labeled for machines).")
+    per_page = {p.url: faq_pairs(p) for p in ctx.pages}
+    # A question repeated on most pages is template text (a call to action), not an FAQ.
+    seen_on: dict[str, int] = {}
+    for qs in per_page.values():
+        for q in qs:
+            seen_on[q] = seen_on.get(q, 0) + 1
+    boiler = {q for q, n in seen_on.items() if n >= 3 and n > len(ctx.pages) / 2}
+    per_page = {u: [q for q in qs if q not in boiler] for u, qs in per_page.items()}
+    pairs = list(dict.fromkeys(q for qs in per_page.values() for q in qs))
+    faq_pages = [p for p in ctx.pages if is_faq_page(p)]
+    best_url, best = max(per_page.items(), key=lambda kv: len(kv[1]), default=("", []))
+    if len(best) >= 3 or any(len(per_page[p.url]) >= 2 for p in faq_pages):
+        where = next((p.url for p in faq_pages if len(per_page[p.url]) >= 2), best_url)
+        return _check("faq", "pass", f"{len(pairs)} questions with answers found (for example on {where}).")
+    if faq_pages:
+        return _check("faq", "warn",
+                      f"You have an FAQ page ({faq_pages[0].url}), but we couldn't read its questions and answers "
+                      "in the page code. They may only appear after JavaScript runs, which many AI crawlers don't do.",
+                      why, "Make sure the questions and answers are in the page itself (not loaded by a script or "
+                      "inside an embedded widget), and add FAQ structured data (FAQPage).")
+    if pairs:
+        spread = sum(1 for qs in per_page.values() if qs)
+        return _check("faq", "warn",
+                      f"Only {len(pairs)} question(s) with an answer found ('{pairs[0][:60]}')"
+                      + (f", spread over {spread} pages rather than grouped as an FAQ." if spread > 1 else "."),
+                      why, fix)
+    return _check("faq", "fail", "No FAQ or question-and-answer content found.", why, fix)
+
+
+def check_reviews(ctx: Context) -> Check:
+    sd = ctx.schema
+    evidence = ""
+    if any(it.get("aggregateRating") or it.get("review") for it in sd.items) or {"Review", "AggregateRating"} & sd.types:
+        evidence = "Review data found."
+    if not evidence:
+        for p in ctx.pages:
+            h = next((h.get_text(" ", strip=True) for h in p.soup.find_all(["h1", "h2", "h3", "h4"])
+                      if REVIEW_HEADING_RE.search(h.get_text(" ", strip=True))), None)
+            if h:
+                evidence = f"Reviews or testimonials section found ('{h[:60]}')."
+                break
+    if not evidence:
+        m = REVIEW_TEXT_RE.search(ctx.all_text)
+        if m:
+            evidence = f"Ratings shown on the site ('{m.group()}')."
+    if not evidence:
+        for p in ctx.pages:
+            if p.soup.find(class_=REVIEW_CLASS_RE) or any(
+                    REVIEW_EMBED_RE.search(str(t.get("src") or "")) for t in p.soup.find_all(["script", "iframe"])):
+                evidence = "A reviews or rating widget is on the site."
+                break
+    return _check("reviews", "pass" if evidence else "warn", evidence or "No reviews or testimonials found on the site.",
+                  "AI tools lean on what customers say when deciding who to recommend.",
+                  "Ask happy customers for Google reviews, and show a few short testimonials on your homepage.")
+
+
+def check_meta(ctx: Context) -> Check:
+    home = ctx.home
+    title = home.title
+    desc_tag = home.soup.find("meta", attrs={"name": re.compile("^description$", re.I)})
+    desc = str(desc_tag.get("content") or "").strip() if desc_tag else ""
+    if title and len(desc) >= 50:
+        return _check("meta", "pass", f"Title: “{title[:70]}”")
+    missing = [n for n, v in (("page title", title), ("summary (meta description)", len(desc) >= 50)) if not v]
+    return _check("meta", "warn", f"Missing or too short: {', '.join(missing)}.",
+                  "The title and summary are often the first thing a search or AI tool reads about a page.",
+                  f"Use a title like '{guess_business_name(home) or 'Your Business'} | What you do in Your Town', "
+                  "and a one- or two-sentence summary of what you offer and where.")
+
+
+def check_headings(ctx: Context) -> Check:
+    h1, h2 = len(ctx.home.soup.find_all("h1")), len(ctx.home.soup.find_all("h2"))
+    return _check("headings", "pass" if h1 == 1 and h2 >= 2 else "warn",
+                  f"{h1} main heading(s) and {h2} section heading(s) on the homepage.",
+                  "Headings help AI tools understand what each part of the page is about.",
+                  "Use one main heading saying what you do and where, then a heading for each section "
+                  "(services, prices, location).")
+
+
+def check_https(ctx: Context) -> Check:
+    url = ctx.home.url if ctx.home else ""
+    if not url:
+        ssl = "SSL" in ctx.snap.home_error or "security certificate" in ctx.snap.home_error
+        if ssl:
+            return _check("https", "fail", "The site's security certificate (SSL) doesn't work.",
+                          "Browsers and AI crawlers refuse or warn about sites with broken certificates.",
+                          "Renew or fix the SSL certificate. Most hosts and website builders offer it free.")
+        return _check("https", "unknown", "We couldn't load the site, so we couldn't check HTTPS.")
+    https = urlsplit(url).scheme == "https"
+    return _check("https", "pass" if https else "fail",
+                  "The site loads over HTTPS." if https else "The site loads over plain HTTP.",
+                  "Search engines and AI tools prefer secure sites, and browsers warn visitors about insecure ones.",
+                  "Turn on HTTPS (an SSL certificate). Most hosts and website builders offer it free.")
+
+
+def check_sitemap(ctx: Context) -> Check:
+    sm = ctx.snap.sitemap
+    why = "A sitemap lists every page so crawlers don't miss any."
+    fix = "Turn on the sitemap feature in your website builder or SEO plugin, and add it to Google Search Console."
+    declared_bad = [t for t in sm.tried if t["url"] in sm.declared and t["problem"]]
+    if sm.ok and not declared_bad:
+        return _check("sitemap", "pass", f"Sitemap found: {sm.url} ({sm.loc_count} entries).")
+    problems = [f"{t['url']} {t['problem']}" for t in sm.tried if t["problem"]]
+    if sm.ok:
+        return _check("sitemap", "warn",
+                      f"Your robots.txt points to a sitemap that has a problem ({'; '.join(problems[:2])}). "
+                      f"{sm.url} works.", why,
+                      "Update the 'Sitemap:' line in robots.txt to the sitemap that works.")
+    if not sm.tried:
+        return _check("sitemap", "unknown", "We couldn't check for a sitemap.")
+    site = ctx.home.url if ctx.home else ctx.snap.requested_url
+    if problems and all("doesn't load" in t["problem"] and host_of(t["url"]) == host_of(site) for t in sm.tried):
+        return _check("sitemap", "unknown", "We couldn't load your sitemap: " + "; ".join(problems[:2]) + ".")
+    found = ("No working sitemap found: " + "; ".join(problems[:3]) + "."
+             if any(t["status"] == 200 or t["url"] in sm.declared for t in sm.tried) else "No sitemap found.")
+    return _check("sitemap", "warn", found, why,
+                  fix + (" Make sure it lists pages on this domain." if sm.other_hosts else ""))
+
+
+def check_mobile(ctx: Context) -> Check:
+    viewport = ctx.home.soup.find("meta", attrs={"name": re.compile("^viewport$", re.I)})
+    return _check("mobile", "pass" if viewport else "warn",
+                  "Mobile viewport setting found." if viewport else "No mobile viewport setting found.",
+                  "Most local searches happen on phones, and search tools favor mobile-friendly pages.",
+                  "Use a mobile-friendly (responsive) theme or template.")
+
+
+def check_links(ctx: Context) -> Check:
+    broken = ctx.snap.broken_links
+    if broken:
+        items = [f"'{b.label}' ({b.url}) {b.problem}" if b.label else f"{b.url} {b.problem}" for b in broken]
+        return _check("links", "warn", "Broken: " + "; ".join(items[:4]) + ".",
+                      "Crawlers follow your menu to learn about you. A link to a missing page is a dead end, and "
+                      "the page it should lead to (often About or Reviews) never gets read.",
+                      "Fix or remove these links in your site menu.")
+    if not ctx.snap.links_followed:
+        return _check("links", "info", "We didn't follow any links from the homepage.")
+    return _check("links", "pass", f"All {ctx.snap.links_followed} links we followed work.")
+
+
+def check_llms(ctx: Context) -> Check:
+    return _check("llms", "info",
+                  "llms.txt found." if ctx.snap.llms_found else "No llms.txt file.",
+                  fix="An experimental standard. There's no clear evidence yet that AI tools use it, so it's optional.")
+
+
+@dataclass(frozen=True)
+class CheckSpec:
+    id: str
+    func: Callable[[Context], Check]
+    needs_content: bool = True     # needs readable pages; otherwise 'unknown' when we couldn't read the site
+
+
+CHECKS = [
+    CheckSpec("crawlers", check_crawlers, needs_content=False),
+    CheckSpec("training", check_training, needs_content=False),
+    CheckSpec("crawler_view", check_crawler_view, needs_content=False),
+    CheckSpec("content", check_content, needs_content=False),
+    CheckSpec("schema", check_schema),
+    CheckSpec("phone", check_phone),
+    CheckSpec("address", check_address),
+    CheckSpec("hours", check_hours),
+    CheckSpec("services", check_services),
+    CheckSpec("prices", check_prices),
+    CheckSpec("faq", check_faq),
+    CheckSpec("reviews", check_reviews),
+    CheckSpec("meta", check_meta),
+    CheckSpec("headings", check_headings),
+    CheckSpec("https", check_https, needs_content=False),
+    CheckSpec("sitemap", check_sitemap, needs_content=False),
+    CheckSpec("mobile", check_mobile),
+    CheckSpec("links", check_links),
+    CheckSpec("llms", check_llms, needs_content=False),
+]
+
+
+def run_checks(snapshot: SiteSnapshot, checks: list[CheckSpec] | None = None,
+               weights: dict | None = None, ctx: Context | None = None) -> list[Check]:
+    """Pure: run every check on the snapshot. `weights` overrides WEIGHTS (e.g. per business type)."""
+    ctx = ctx or build_context(snapshot)
+    weights = {**WEIGHTS, **(weights or {})}
+    readable = ctx.home is not None and (ctx.problem is None or ctx.problem["kind"] == "placeholder")
+    out = []
+    for spec in checks or CHECKS:
+        if spec.needs_content and not readable:
+            reason = ctx.problem["message"] if ctx.problem else "We couldn't read the site."
+            c = _check(spec.id, "unknown", f"Not checked: {reason}")
+        else:
+            c = spec.func(ctx)
+        c.weight = 0 if c.status == "info" else weights.get(c.id, 0)
+        out.append(c)
+    return out
+
+
+POINTS = {"pass": 1.0, "warn": 0.5, "fail": 0.0}
+
+
+def score(checks: list[Check]) -> int | None:
+    """0-100 from the weighted pass/warn/fail checks. 'unknown' and 'info' don't count. None if nothing counted."""
+    scored = [c for c in checks if c.weight and c.status in POINTS]
+    total = sum(c.weight for c in scored)
+    return round(100 * sum(POINTS[c.status] * c.weight for c in scored) / total) if total else None
+
+
+def build_schema_snippet(ctx: Context) -> str:
     """A starter LocalBusiness JSON-LD block, pre-filled with whatever we detected."""
-    all_text = " ".join(p.text for p in pages)
-    merged = {k: v for it in biz_items for k, v in it.items()}
-    tel = next((a["href"][4:] for p in pages for a in p.soup.select('a[href^="tel:"]')), None)
-    phone = merged.get("telephone") or tel or (m.group().strip() if (m := PHONE_RE.search(all_text)) else None)
-    street = STREET_RE.search(all_text)
+    merged = ctx.schema.merged
+    phone = merged.get("telephone") or (ctx.tel_links[0] if ctx.tel_links else None) or \
+        (ctx.text_phones[0] if ctx.text_phones else None)
+    street = STREET_RE.search(ctx.all_text)
+    home = ctx.home
     data = {
         "@context": "https://schema.org",
         "@type": "LocalBusiness  (or a more specific type, e.g. Store, ProfessionalService)",
-        "name": merged.get("name") or guess_business_name(home) or "FILL IN: business name",
-        "url": home.url,
+        "name": merged.get("name") or (guess_business_name(home) if home else "") or "FILL IN: business name",
+        "url": home.url if home else ctx.snap.requested_url,
         "telephone": phone or "FILL IN: phone",
         "address": merged.get("address") or {
             "@type": "PostalAddress",
@@ -495,76 +2019,97 @@ def build_schema_snippet(home: Page, pages: list[Page], biz_items: list[dict]) -
 
 # -------------------------------------------------------------------------- audit
 
-def audit(url: str, max_pages: int = 6) -> AuditResult:
-    if not url.startswith(("http://", "https://")):
-        url = "https://" + url
-    session = requests.Session()
-    session.headers.update({"User-Agent": USER_AGENT, "Accept-Language": "en"})
+def _view_summary(v: CrawlerView, normal: Page | None) -> dict:
+    verdict, sentence = describe_view(v, normal)
+    p = v.page
+    return {"bot": v.bot, "purpose": v.purpose, "user_agent": v.ua, "status": v.status, "error": v.error,
+            "title": p.title if p else "", "words": p.words if p else None, "verdict": verdict, "summary": sentence}
 
-    home, err = fetch_page(session, url)
-    if home is None:
-        raise SystemExit(f"Couldn't load {url}: {err}")
-    if home.status >= 400:
-        raise SystemExit(f"{url} returned HTTP {home.status}")
 
-    base = f"{urlparse(home.url).scheme}://{urlparse(home.url).netloc}"
-    pages = [home]
-    for link in pick_internal_links(home, max_pages - 1):
-        page, _ = fetch_page(session, link)
-        if page and page.status < 400 and page.url not in {p.url for p in pages}:
-            pages.append(page)
-
-    result = AuditResult(url=home.url, domain=urlparse(home.url).netloc.removeprefix("www."),
-                         scanned_at=dt.datetime.now().strftime("%B %d, %Y"))
-    result.pages = [{"url": p.url, "status": p.status, "seconds": round(p.elapsed, 2),
-                     "words": len(p.text.split())} for p in pages]
-    result.checks = run_checks(session, home, pages, base, result)
-    scored = [c for c in result.checks if c.weight]
-    points = {"pass": 1.0, "warn": 0.5, "fail": 0.0}
-    result.score = round(100 * sum(points[c.status] * c.weight for c in scored) / sum(c.weight for c in scored))
+def audit(url: str, session=None, now: dt.datetime | None = None, max_pages: int = DEFAULT_MAX_PAGES) -> AuditResult:
+    """Crawl the site and run every check. Raises AuditError only for an unusable URL; sites that
+    block us, time out or have SSL errors still get a result that explains what happened."""
+    snap = crawl(url, max_pages=max_pages, session=session)
+    ctx = build_context(snap)
+    checks = run_checks(snap, ctx=ctx)
+    site_url = snap.home.url if snap.home else snap.requested_url
+    result = AuditResult(url=site_url, domain=host_of(site_url) or site_url,
+                         scanned_at=(now or dt.datetime.now()).strftime("%B %d, %Y"))
+    result.pages = [{"url": p.url, "status": p.status, "seconds": round(p.elapsed, 2), "words": p.words,
+                     "fetched_as": p.fetched_as} for p in snap.pages]
+    result.crawlers = ctx.crawler_access
+    result.crawler_views = [_view_summary(v, snap.normal_home) for v in snap.crawler_views]
+    result.problems = [{"url": i.url, "problem": i.problem, "status": i.status, "source": i.source, "label": i.label}
+                       for i in snap.broken_links + snap.fetch_errors]
+    result.problem = ctx.problem
+    result.audited_as = snap.audited_as
+    result.notes = list(snap.notes)
+    result.checks = checks
+    result.score = score(checks)
     return result
 
 
 # ------------------------------------------------------------------------- output
 
-STATUS_WORDS = {"pass": "Found", "warn": "Partly there", "fail": "Missing", "info": "For information"}
+STATUS_WORDS = {"pass": "Found", "warn": "Partly there", "fail": "Missing", "info": "For information",
+                "unknown": "Couldn't check"}
 STATUS_RANK = {"fail": 0, "warn": 1, "pass": 2}
 
 
 def to_fix(result: AuditResult) -> list[Check]:
     """Non-passing checks, most important first (missing before partly there, then by weight)."""
-    return sorted([c for c in result.checks if c.weight and c.status != "pass"],
-                  key=lambda c: (-c.weight, STATUS_RANK[c.status]))
+    return sorted([c for c in result.checks if c.weight and c.status in ("fail", "warn")],
+                  key=lambda c: (STATUS_RANK[c.status], -c.weight))
+
+
+def _counts(result: AuditResult) -> tuple[list[Check], int]:
+    scored = [c for c in result.checks if c.weight and c.status in POINTS]
+    return scored, sum(c.status == "pass" for c in scored)
+
+
+def report_text(result: AuditResult, tty: bool = False) -> str:
+    style = (lambda code, s: f"\033[{code}m{s}\033[0m") if tty else (lambda code, s: s)
+    marks = {"pass": style("32", "✔"), "warn": style("33", "!"), "fail": style("31", "✘"), "unknown": "?"}
+    wrap = lambda label, s: textwrap.fill(s, 88, initial_indent=f"    {label}", subsequent_indent=" " * (4 + len(label)))
+    scored, found = _counts(result)
+    score_txt = f"Score: {result.score}/100" if result.score is not None else "No score (we couldn't read the site)"
+    lines = [f"\nGEO audit: {result.domain}  ({len(result.pages)} pages scanned, {result.scanned_at})"]
+    if result.problem:
+        lines.append(style("1", "Problem: ") + result.problem["message"])
+    for n in result.notes:
+        lines.append(wrap("Note: ", n))
+    lines.append(style("1", f"AI assistants can clearly find {found} of {len(scored)} things they look for. {score_txt}\n"))
+    todo = to_fix(result)
+    if todo:
+        lines.append(style("1", "Fix these first"))
+        for i, c in enumerate(todo, 1):
+            lines.append(f" {i:>2}. {marks[c.status]} {c.title}")
+            lines.append(wrap("Found: ", c.found))
+            lines.append(wrap("Fix:   ", c.fix))
+        lines.append("")
+    lines.append(style("1", "Already working"))
+    lines += [f"  {marks['pass']} {c.title}: {c.found}" for c in scored if c.status == "pass"]
+    unknown = [c for c in result.checks if c.status == "unknown"]
+    if unknown:
+        lines.append("\n" + style("1", "Couldn't check"))
+        lines += [f"  ? {c.title}: {c.found}" for c in unknown]
+    if result.problems:
+        lines.append("\n" + style("1", "Pages we couldn't check"))
+        lines += [f"  - {p['url']}: {p['problem']}" for p in result.problems]
+    for c in result.checks:
+        if c.status == "info":
+            lines.append(f"\n  i {c.title}: {c.found} {c.fix}")
+    return "\n".join(lines) + "\n"
 
 
 def print_report(result: AuditResult) -> None:
-    import textwrap
-    tty = sys.stdout.isatty()
-    style = lambda code, s: f"\033[{code}m{s}\033[0m" if tty else s
-    marks = {"pass": style("32", "✔"), "warn": style("33", "!"), "fail": style("31", "✘")}
-    wrap = lambda label, s: textwrap.fill(s, 88, initial_indent=f"    {label}", subsequent_indent=" " * (4 + len(label)))
-    scored = [c for c in result.checks if c.weight]
-    found = sum(c.status == "pass" for c in scored)
-
-    print(f"\nGEO audit: {result.domain}  ({len(result.pages)} pages scanned, {result.scanned_at})")
-    print(style("1", f"AI assistants can clearly find {found} of {len(scored)} things they look for. "
-                     f"Score: {result.score}/100\n"))
-    todo = to_fix(result)
-    if todo:
-        print(style("1", "Fix these first"))
-        for i, c in enumerate(todo, 1):
-            print(f" {i:>2}. {marks[c.status]} {c.title}")
-            print(wrap("Found: ", c.found))
-            print(wrap("Fix:   ", c.fix))
-        print()
-    print(style("1", "Already working"))
-    for c in scored:
-        if c.status == "pass":
-            print(f"  {marks['pass']} {c.title}: {c.found}")
-    for c in result.checks:
-        if c.status == "info":
-            print(f"\n  i {c.title}: {c.found} {c.fix}")
-    print()
+    out = sys.stdout
+    text = report_text(result, tty=bool(getattr(out, "isatty", lambda: False)()))
+    try:
+        print(text)
+    except UnicodeEncodeError:
+        enc = getattr(out, "encoding", None) or "ascii"
+        print(text.encode(enc, errors="replace").decode(enc, errors="replace"))
 
 
 def typo(s: str) -> str:
@@ -577,15 +2122,19 @@ def typo(s: str) -> str:
 HEBREW_RUN = re.compile(r"([\u0590-\u05FF][\u0590-\u05FF\s'׳״|.,:\-–]*[\u0590-\u05FF])")
 
 
+def e(s) -> str:
+    """Escape for HTML (quotes too) and wrap Hebrew fragments in <bdi> so they read correctly in English text."""
+    return HEBREW_RUN.sub(r"<bdi>\1</bdi>", html.escape(typo(str(s)), quote=True))
+
+
 def render_html(result: AuditResult) -> str:
-    # Wrap Hebrew fragments in <bdi> so they read correctly inside English sentences.
-    e = lambda s: HEBREW_RUN.sub(r"<bdi>\1</bdi>", html.escape(typo(str(s)), quote=False))
-    scored = [c for c in result.checks if c.weight]
+    scored, found = _counts(result)
     counts = {s: sum(c.status == s for c in scored) for s in ("pass", "warn", "fail")}
     bar_order = sorted(scored, key=lambda c: (-STATUS_RANK[c.status], -c.weight))
     segments = "".join(
         f'<span class="seg {c.status}" style="flex-grow:{c.weight}" title="{e(c.title)}: {STATUS_WORDS[c.status]}"></span>'
         for c in bar_order)
+    score_txt = f"Score {result.score} out of 100" if result.score is not None else "No score"
 
     fixes = []
     for c in to_fix(result):
@@ -602,15 +2151,31 @@ def render_html(result: AuditResult) -> str:
 
     working = "".join(f"<li><strong>{e(c.title)}.</strong> <span class=\"muted\">{e(c.found)}</span></li>"
                       for c in scored if c.status == "pass")
+    unknown = "".join(f"<li><strong>{e(c.title)}.</strong> <span class=\"muted\">{e(c.found)}</span></li>"
+                      for c in result.checks if c.status == "unknown")
     info = "".join(f"<p><strong>{e(c.title)}.</strong> {e(c.found)} {e(c.fix)}</p>"
                    for c in result.checks if c.status == "info")
+    access_word = {True: ("ok", "Allowed"), False: ("no", "Blocked"), None: ("", "Unknown")}
     crawler_rows = "".join(
         f"<tr><td>{e(c['bot'])}</td><td>{e(c['purpose'])}</td>"
-        f"<td class=\"{'ok' if c['allowed'] else 'no'}\">{'Allowed' if c['allowed'] else 'Blocked'}</td></tr>"
+        f"<td class=\"{access_word[c['allowed']][0]}\">{access_word[c['allowed']][1]}"
+        f"{(' (' + e(c['note']) + ')') if c.get('note') else ''}</td></tr>"
         for c in result.crawlers)
-    page_rows = "".join(f"<li><a href=\"{html.escape(p['url'])}\">{html.escape(p['url'])}</a> "
+    view_rows = "".join(
+        f"<tr><td>{e(v['bot'])}</td><td>{e(v['status'] if v['status'] is not None else '-')}</td>"
+        f"<td>{e(v['words'] if v['words'] is not None else '-')}</td><td>{e(v['summary'])}</td></tr>"
+        for v in result.crawler_views)
+    page_rows = "".join(f"<li><a href=\"{html.escape(p['url'], quote=True)}\">{html.escape(p['url'])}</a> "
                         f"<span class=\"muted\">{p['words']} words</span></li>" for p in result.pages)
-    found = counts["pass"]
+    problem_rows = "".join(f"<li>{html.escape(p['url'])} <span class=\"muted\">{e(p['problem'])}</span></li>"
+                           for p in result.problems)
+    lead = ("Your site isn’t live yet." if result.problem and result.problem["kind"] == "placeholder"
+            else "We couldn’t check everything.")
+    banner = (f'<div class="banner"><strong>{lead}</strong> {e(result.problem["message"])}</div>'
+              if result.problem else "")
+    notes = "".join(f'<p class="note">{e(n)}</p>' for n in result.notes)
+    title = (f"AI assistants can clearly find {found} of {len(scored)} things they look for on your website."
+             if scored else "We couldn’t read your website, so we couldn’t check what AI assistants find.")
 
     return f"""<!doctype html>
 <html lang="en">
@@ -645,6 +2210,9 @@ def render_html(result: AuditResult) -> str:
   .site {{ display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem 1rem; color: var(--muted); font-size: .95rem; }}
   h1 {{ font-size: clamp(1.75rem, 5.5vw, 2.5rem); line-height: 1.15; letter-spacing: -0.01em;
     margin: 1.25rem 0 1.75rem; max-width: 20ch; }}
+  .banner {{ background: var(--missing-soft); border: 2px solid var(--missing); border-radius: 10px;
+    padding: .9rem 1.1rem; margin: 0 0 1.5rem; }}
+  .note {{ color: var(--muted); font-size: .95rem; margin: 0 0 .75rem; }}
   .meter {{ display: flex; gap: 4px; height: 36px; }}
   .seg {{ border-radius: 4px; min-width: 8px; }}
   .seg.pass {{ background: var(--found); }}
@@ -670,6 +2238,7 @@ def render_html(result: AuditResult) -> str:
   ul.working {{ list-style: none; padding: 0; margin: 0; }}
   ul.working li {{ padding: .55rem 0 .55rem 1.9rem; border-top: 1px solid var(--line); position: relative; }}
   ul.working li::before {{ content: "✓"; position: absolute; left: .3rem; color: var(--found); font-weight: 700; }}
+  ul.working.unknown li::before {{ content: "?"; color: var(--muted); }}
   .muted, .small {{ color: var(--muted); }}
   .small {{ font-size: .9rem; }}
   details {{ margin-top: .75rem; }}
@@ -679,7 +2248,7 @@ def render_html(result: AuditResult) -> str:
     overflow-x: auto; font-size: .8rem; line-height: 1.45; }}
   .table-wrap {{ overflow-x: auto; }}
   table {{ border-collapse: collapse; width: 100%; font-size: .93rem; margin: .5rem 0 1.25rem; }}
-  th, td {{ text-align: left; padding: .45rem .6rem; border-bottom: 1px solid var(--line); }}
+  th, td {{ text-align: left; padding: .45rem .6rem; border-bottom: 1px solid var(--line); vertical-align: top; }}
   td.ok {{ color: var(--found); font-weight: 700; }}
   td.no {{ color: var(--missing); font-weight: 700; }}
   .tech {{ background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 1rem 1.25rem; margin-top: 3rem; }}
@@ -689,31 +2258,39 @@ def render_html(result: AuditResult) -> str:
 </head>
 <body>
 <main>
-  <div class="site"><span>{html.escape(result.domain)}</span><span>Checked {result.scanned_at}</span></div>
-  <h1>AI assistants can clearly find {found} of {len(scored)} things they look for on your website.</h1>
+  <div class="site"><span>{html.escape(result.domain)}</span><span>Checked {html.escape(result.scanned_at)}</span></div>
+  <h1>{title}</h1>
+  {banner}{notes}
   <div class="meter" role="img" aria-label="{found} found, {counts['warn']} partly there, {counts['fail']} missing. Wider blocks matter more.">{segments}</div>
   <div class="legend">
     <span><i class="seg pass"></i>{counts['pass']} found</span>
     <span><i class="seg warn"></i>{counts['warn']} partly there</span>
     <span><i class="seg fail"></i>{counts['fail']} missing</span>
-    <span class="score">Score {result.score} out of 100</span>
+    <span class="score">{score_txt}</span>
   </div>
 
   {'<h2>Fix these first</h2><ol class="fixes">' + ''.join(fixes) + '</ol>' if fixes else '<h2>Nothing urgent to fix</h2>'}
 
   <h2>Already working</h2>
   <ul class="working">{working or '<li>Nothing yet. Start with the first fix above.</li>'}</ul>
+  {'<h2>Couldn’t check</h2><ul class="working unknown">' + unknown + '</ul>' if unknown else ''}
+  {'<h2>Pages we couldn’t check</h2><ul class="working unknown">' + problem_rows + '</ul>' if problem_rows else ''}
 
   <details class="tech">
     <summary>Technical details</summary>
-    <h3 style="margin-top:1rem">AI crawler access</h3>
+    <h3 style="margin-top:1rem">AI crawler access (robots.txt)</h3>
     <div class="table-wrap"><table>
       <thead><tr><th>Crawler</th><th>Used for</th><th>Access</th></tr></thead>
       <tbody>{crawler_rows}</tbody>
     </table></div>
+    <h3>What AI crawlers get (homepage)</h3>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Simulated crawler</th><th>HTTP</th><th>Words</th><th>Result</th></tr></thead>
+      <tbody>{view_rows or '<tr><td colspan="4">Not checked.</td></tr>'}</tbody>
+    </table></div>
     {info}
     <h3>Pages scanned</h3>
-    <ul>{page_rows}</ul>
+    <ul>{page_rows or '<li>None.</li>'}</ul>
   </details>
 
   <footer>This report checks your website. It doesn’t yet check what AI assistants actually say about your business.</footer>
@@ -723,27 +2300,55 @@ def render_html(result: AuditResult) -> str:
 """
 
 
+def result_to_json(result: AuditResult) -> dict:
+    d = {k: v for k, v in result.__dict__.items() if k != "checks"}
+    d["checks"] = [c.__dict__ for c in result.checks]
+    return d
+
+
 # --------------------------------------------------------------------------- main
 
-def main() -> None:
+def _positive_int(s: str) -> int:
+    n = int(s)
+    if n < 1:
+        raise argparse.ArgumentTypeError("must be at least 1 (the homepage)")
+    return n
+
+
+def main(argv: list[str] | None = None, session=None) -> int:
+    # Windows consoles (cp1252) can't print ✔ or Hebrew; never let printing stop the report.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
     ap = argparse.ArgumentParser(description="Check how ready a business website is for AI assistants (GEO).")
     ap.add_argument("url", help="the business website, e.g. https://example.com")
-    ap.add_argument("--max-pages", type=int, default=6, help="pages to scan, including the homepage (default 6)")
+    ap.add_argument("--max-pages", type=_positive_int, default=DEFAULT_MAX_PAGES,
+                    help=f"pages to scan, including the homepage (default {DEFAULT_MAX_PAGES})")
     ap.add_argument("--html", default="geo_report.html", help="where to save the HTML report ('' to skip)")
     ap.add_argument("--json", default="", help="also save the raw results as JSON")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
-    result = audit(args.url, args.max_pages)
-    print_report(result)
+    try:
+        result = audit(args.url, session=session, max_pages=args.max_pages)
+    except AuditError as exc:
+        print(f"Can't audit: {exc}", file=sys.stderr)
+        return 2
+    saved = []
     if args.html:
         with open(args.html, "w", encoding="utf-8") as f:
             f.write(render_html(result))
-        print(f"HTML report saved to {args.html}")
+        saved.append(f"HTML report saved to {args.html}")
     if args.json:
         with open(args.json, "w", encoding="utf-8") as f:
-            json.dump(asdict(result), f, indent=2, ensure_ascii=False)
-        print(f"JSON results saved to {args.json}")
+            json.dump(result_to_json(result), f, indent=2, ensure_ascii=False)
+        saved.append(f"JSON results saved to {args.json}")
+    print_report(result)
+    for line in saved:
+        print(line)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

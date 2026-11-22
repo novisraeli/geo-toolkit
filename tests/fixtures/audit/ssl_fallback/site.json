@@ -1,0 +1,8 @@
+{
+  "_about": "HTTPS fails with an SSL error; plain http:// works. Used with a bare domain ('ssl-broken.test').",
+  "default": {"error": "ssl"},
+  "routes": {
+    "http://ssl-broken.test/": {"file": "home.html"},
+    "http://ssl-broken.test/robots.txt": {"status": 404, "body": "not found"}
+  }
+}

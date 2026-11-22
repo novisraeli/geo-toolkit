@@ -1,0 +1,14 @@
+{
+  "_about": "A Hebrew dental clinic with good data everywhere. Hebrew URL paths, an accessibility and privacy page that must be skipped, and a Cloudflare-managed robots.txt that blocks two training crawlers.",
+  "routes": {
+    "https://www.clinic.test/": {"file": "home.html"},
+    "https://www.clinic.test/טיפולים": {"file": "treatments.html"},
+    "https://www.clinic.test/שאלות-נפוצות": {"file": "faq.html"},
+    "https://www.clinic.test/צור-קשר": {"file": "contact.html"},
+    "https://www.clinic.test/הצהרת-נגישות": {"file": "contact.html"},
+    "https://www.clinic.test/privacy": {"file": "contact.html"},
+    "https://www.clinic.test/robots.txt": {"headers": {"Content-Type": "text/plain; charset=utf-8"}, "file": "robots.txt"},
+    "https://www.clinic.test/sitemap.xml": {"headers": {"Content-Type": "application/xml"}, "file": "sitemap.xml"},
+    "https://www.clinic.test/llms.txt": {"status": 404, "body": "<html><body>Not found</body></html>"}
+  }
+}

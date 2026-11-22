@@ -1,0 +1,15 @@
+{
+  "_about": "A door shop: SEO-plugin @graph with the plugin's default hours (nothing visible), a newsletter heading, a call-to-action question repeated on every page, single questions with answers spread over product pages, and a price range written as 'מ250 שח ועד ל7,500 שח'. robots.txt starts with a BOM.",
+  "routes": {
+    "https://www.doors.test/": {"file": "home.html"},
+    "https://www.doors.test/צרו-קשר/": {"file": "contact.html"},
+    "https://www.doors.test/דלתות-פנים/": {"file": "interior.html"},
+    "https://www.doors.test/דלתות-כניסה/": {"file": "entrance.html"},
+    "https://www.doors.test/robots.txt": {"headers": {"Content-Type": "text/plain"},
+      "body": "\ufeffUser-agent: *\nDisallow: /wp-admin/\nAllow: /wp-admin/admin-ajax.php\n\nSitemap: https://www.doors.test/sitemap_index.xml\n"},
+    "https://www.doors.test/sitemap_index.xml": {"headers": {"Content-Type": "application/xml"},
+      "body": "<?xml version=\"1.0\"?><sitemapindex xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><sitemap><loc>https://www.doors.test/page-sitemap.xml</loc></sitemap></sitemapindex>"},
+    "https://www.doors.test/page-sitemap.xml": {"headers": {"Content-Type": "application/xml"},
+      "body": "<?xml version=\"1.0\"?><urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><url><loc>https://www.doors.test/</loc></url><url><loc>https://www.doors.test/%D7%A6%D7%A8%D7%95-%D7%A7%D7%A9%D7%A8/</loc></url><url><loc>https://www.doors.test/%D7%93%D7%9C%D7%AA%D7%95%D7%AA-%D7%A4%D7%A0%D7%99%D7%9D/</loc></url><url><loc>https://www.doors.test/%D7%93%D7%9C%D7%AA%D7%95%D7%AA-%D7%9B%D7%A0%D7%99%D7%A1%D7%94/</loc></url></urlset>"}
+  }
+}

@@ -1,0 +1,957 @@
+"""Offline tests for geo_audit.py.
+
+Every network call goes through FakeSession, a dict-backed stand-in for requests.Session that serves
+the small synthetic sites in tests/fixtures/audit/<site>/site.json:
+
+    {"default": {...optional route for unknown URLs...},
+     "routes": {"https://example.test/": {"status": 200, "headers": {...}, "file": "home.html",
+                                         "bot": {...overrides when the UA simulates a crawler...}},
+                "https://example.test/old": {"status": 301, "location": "https://example.test/new"},
+                "https://example.test/robots.txt": {"body": "User-agent: *\\nAllow: /"},
+                "https://dead.test/": {"error": "ssl" | "timeout" | "connection"}}}
+
+Unknown URLs get a 404 HTML page unless the site has a "default" route.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import io
+import json
+import sys
+from pathlib import Path
+from urllib.parse import unquote, urljoin
+
+import pytest
+import requests
+from requests.structures import CaseInsensitiveDict
+from requests.utils import requote_uri
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import geo_audit as G  # noqa: E402
+
+SITES = ROOT / "tests" / "fixtures" / "audit"
+NOW = dt.datetime(2026, 11, 22, 12, 0)
+
+
+# ------------------------------------------------------------------ fake network
+
+ERRORS = {
+    "ssl": requests.exceptions.SSLError,
+    "timeout": requests.exceptions.ConnectTimeout,
+    "connection": requests.exceptions.ConnectionError,
+}
+
+
+class FakeSession:
+    """requests.Session stand-in backed by a site.json route table. Records every call."""
+
+    def __init__(self, site: str | None = None, routes: dict | None = None, bot_variants: bool = True,
+                 overrides: dict | None = None):
+        self.dir = SITES / site if site else None
+        cfg = json.loads((self.dir / "site.json").read_text(encoding="utf-8")) if site else {}
+        table = {**cfg.get("routes", {}), **(routes or {}), **(overrides or {})}
+        self.routes = {requote_uri(k): v for k, v in table.items()}
+        self.default = cfg.get("default")
+        self.bot_variants = bot_variants
+        self.calls: list[tuple[str, str]] = []
+
+    def _route(self, url: str, ua: str) -> dict:
+        route = self.routes.get(requote_uri(url))
+        if route is None:
+            route = self.default or {"status": 404, "body": "<html><head><title>Not found</title></head>"
+                                                            "<body>Not found</body></html>"}
+        if self.bot_variants and "simulating" in ua and "bot" in route:
+            route = {**route, **route["bot"]}
+        for bot, variant in route.get("bots", {}).items():      # per-crawler variants
+            if f"simulating {bot}" in ua:
+                if {"file", "bytes", "body"} & set(variant):
+                    route = {k: v for k, v in route.items() if k not in ("file", "bytes", "body")}
+                route = {**route, **variant}
+        return route
+
+    def _response(self, url: str, route: dict) -> requests.Response:
+        r = requests.models.Response()
+        r.status_code = route.get("status", 200)
+        r.url = url
+        headers = {"Content-Type": "text/html; charset=utf-8"}
+        headers.update(route.get("headers", {}))
+        if "location" in route:
+            headers["Location"] = route["location"]
+        r.headers = CaseInsensitiveDict(headers)
+        if "file" in route:
+            body = (self.dir / route["file"]).read_bytes()
+        elif "bytes" in route:
+            body = route["bytes"]
+        else:
+            body = route.get("body", "").encode("utf-8")
+        r.raw = io.BytesIO(body)
+        r.encoding = requests.utils.get_encoding_from_headers(r.headers)
+        return r
+
+    def get(self, url, headers=None, timeout=None, allow_redirects=True, stream=False, **kwargs):
+        ua = (headers or {}).get("User-Agent", "")
+        self.calls.append((url, ua))
+        history = []
+        for _ in range(10):
+            route = self._route(url, ua)
+            if "error" in route:
+                raise ERRORS[route["error"]](f"fake {route['error']} error for {url}")
+            resp = self._response(url, route)
+            if allow_redirects and resp.status_code in (301, 302, 303, 307, 308):
+                history.append(resp)
+                url = urljoin(url, resp.headers["Location"])
+                continue
+            resp.history = history
+            return resp
+        raise requests.exceptions.TooManyRedirects(url)
+
+    def urls(self) -> list[str]:
+        return [u for u, _ in self.calls]
+
+
+def run(site: str, url: str | None = None, **kw) -> tuple[G.AuditResult, FakeSession]:
+    session = FakeSession(site, **{k: kw.pop(k) for k in ("routes", "bot_variants", "overrides") if k in kw})
+    if url is None:
+        url = next(iter(json.loads((SITES / site / "site.json").read_text(encoding="utf-8"))["routes"]))
+    return G.audit(url, session=session, now=NOW, **kw), session
+
+
+def statuses(result: G.AuditResult) -> dict[str, str]:
+    return {c.id: c.status for c in result.checks}
+
+
+def check(result: G.AuditResult, cid: str) -> G.Check:
+    return next(c for c in result.checks if c.id == cid)
+
+
+def page(html: str, url: str = "https://ex.test/", headers: dict | None = None, status: int = 200) -> G.Page:
+    return G.parse_page(url, status, headers or {"Content-Type": "text/html; charset=utf-8"},
+                        html.encode("utf-8"), "text/html; charset=utf-8")
+
+
+# --------------------------------------------------------------- text patterns
+
+HOURS_YES = [
+    "Mon-Fri 9am-5pm", "Monday - Friday: 9:00 - 18:00", "Sat 10am-2pm", "Mon-Fri 8.30-5", "Hours: 9:00-17:00",
+    "Open 24 hours", "יום ה 8.30 – 18.30", "8.30 – 18.30 :יום א", "שעות פתיחה יום א 8.30 – 19.00",
+    "א'-ה' 8-17", "א׳-ה׳ 8:30-18:30", "שעות הפעילות: 9:00-18:00", "שעות פעילות: א׳-ה׳ 9:00-17:00",
+    "ימים א-ה 9:00", "יום שישי 8:30 – 12.30", "ראשון-חמישי 09:00-18:00", "שני 9:00-17:00",
+]
+HOURS_NO = [
+    "לייעוץ 24/7 072-336-0962", "We're available 24/7", "Hours: 24/7 support",
+    "ניסיון של 20 שנים, הזמנות עד 14:00 נשלחות היום", "שני סוגי קלסרים במחיר מיוחד עד 12:00",
+    "Satisfaction guaranteed, order by 10:00", "Wedding packages from 9am", "monthly plans from 10 amazing",
+    "ג'ינס חדשים, מבצע עד 23:59", "משלוח תוך 3-5 ימי עסקים", "Since 2019-2020", "open 3-5 days a week",
+    "שני סוגים 10-20 ש\"ח", "שעות פתיחה: לשעות העדכניות בדקו את פרטי הסניף במפות", "חלה לבנה ₪16.00 שבת שלום",
+]
+
+
+@pytest.mark.parametrize("text", HOURS_YES)
+def test_hours_found(text):
+    assert G.find_hours(text), text
+
+
+@pytest.mark.parametrize("text", HOURS_NO)
+def test_hours_not_found(text):
+    assert G.find_hours(text) is None, G.find_hours(text)
+
+
+PRICES_YES = [
+    ("מ250 שח ועד ל7,500 שח", 2), ("250 ש''ח", 1), ('250 ש"ח', 1), ("250 ש״ח", 1), ("מ-50 ש'ח", 1),
+    ("₪250", 1), ("250 שקלים", 1), ("החל מ-99 ₪", 1), ("100 nis", 1), ("100 NIS", 1), ("$19.99", 1),
+    ("€5 and 5 EUR", 1), ("₪16.00 ₪16 ₪17.00", 2),
+]
+PRICES_NO = ["$25 OFF PLUMBING REPAIR", "50 ₪ הנחה לחברי מועדון", "20% off everything", "שחור 100", "100 שחורים",
+             "קופון 30 ₪"]
+
+
+@pytest.mark.parametrize("text,n", PRICES_YES)
+def test_prices_found(text, n):
+    assert len(G.find_prices(text)) == n, G.find_prices(text)
+
+
+@pytest.mark.parametrize("text", PRICES_NO)
+def test_prices_not_found(text):
+    assert G.find_prices(text) == []
+
+
+def test_price_range():
+    assert G.has_price_range("מ250 שח ועד ל7,500 שח")
+    assert G.has_price_range("Repairs $80-$150")
+    assert not G.has_price_range("₪250 and ₪300")
+
+
+PHONES_YES = [
+    "0541234567", "054-1234567", "054-123-4567", "054-123-45-67", "03-1234567", "(04) 123-4567",
+    "072-336-0962", "+972-54-123-4567", "+972 4 123 4567", "00972-3-1234567", "*2700 שירות לקוחות",
+    "שירות לקוחות 2700*", "1-700-70-70-70", "1-800-123-456", "(555) 201-3344", "+1 555-201-3344",
+    "+44 20 7946 0958",
+]
+PHONES_NO = [
+    "since 2019 2020 2021 awards", "גדלים 100 200 300 מ\"מ", "05 10 15 20 25", "כמות 100 500 1000 יחידות",
+    "Since 1998 1200 1500", "מק\"ט 0123456789", "Order #12345678",
+]
+
+
+@pytest.mark.parametrize("text", PHONES_YES)
+def test_phone_found(text):
+    assert G.find_phones(text), text
+
+
+@pytest.mark.parametrize("text", PHONES_NO)
+def test_phone_not_found(text):
+    assert G.find_phones(text) == [], G.find_phones(text)
+
+
+@pytest.mark.parametrize("href", ["https://wa.me/972501234567", "https://api.whatsapp.com/send?phone=972501234567",
+                                  "whatsapp://send?phone=972501234567"])
+def test_whatsapp_links(href):
+    assert G.WHATSAPP_RE.search(href)
+
+
+ADDRESS_YES = [
+    "הרצל 15, תל אביב", "כתובת: ההגנה 2, עכו", "ירמיהו 43, ירושלים", "רח׳ היצירה 5, רעננה", "רחוב הרצל 12",
+    "שדרות רוטשילד 1", "קיבוץ עין השלושה", "ירמיהו 43, סנטר 1, קומה ב' ירושלים",
+    "דרך מנחם בגין 144, מגדל מידטאון, תל אביב", "120 Main Street, Springfield", "4100 Industrial Parkway",
+    "55 Elm St.",
+]
+ADDRESS_NO = [
+    "ניתן להזמין דרך האתר 24 שעות ביממה", "5 star rated by Dr. Cohen", "Just 10 minutes drive from the beach",
+    "Office of 120 sq m", "Since 1998 we've led the way", "מושב בטיחות לילדים", 'מחיר 15, כולל מע"מ',
+]
+
+
+@pytest.mark.parametrize("text", ADDRESS_YES)
+def test_address_found(text):
+    assert G.STREET_RE.search(text), text
+
+
+@pytest.mark.parametrize("text", ADDRESS_NO)
+def test_address_not_found(text):
+    assert G.STREET_RE.search(text) is None, G.STREET_RE.search(text).group()
+
+
+@pytest.mark.parametrize("href,ok", [
+    ("https://maps.google.com/?cid=123", True), ("https://www.google.com/maps/place/Example", True),
+    ("https://maps.app.goo.gl/abc", True), ("https://waze.com/ul?ll=1,2", True), ("https://www.waze.com/he/live-map/x", True),
+    ("https://www.google.com/maps/contrib/11223344/reviews", False), ("https://www.waze.com/", False),
+])
+def test_map_links(href, ok):
+    assert bool(G.MAPS_RE.search(href)) is ok
+
+
+SERVICES_YES = ["Our Services", "Practice Areas", "Menu", "השירותים שלנו", "השרותים שלנו", "שירותינו", "מוצרינו",
+                "המוצרים שלנו", "תחומי עיסוק", "תחומי התמחות מנצחים בשבילך", "התמחות", "מחירון", "הטיפולים שלנו",
+                "שירותי הדפסה", "מוצרים ושירותים"]
+SERVICES_NO = ["תפריט ניווט", "Main menu", "Terms of Service", "terms of service", "service areas", "Service Areas",
+               "שירות לקוחות", "Pastry", "Customer service hours", "תפריט נגישות", "דלת הזזה לשירותים",
+               "שירותי לקוחות"]
+
+
+@pytest.mark.parametrize("text", SERVICES_YES)
+def test_services_label(text):
+    assert G.is_service_label(text)
+
+
+@pytest.mark.parametrize("text", SERVICES_NO)
+def test_not_services_label(text):
+    assert not G.is_service_label(text)
+
+
+@pytest.mark.parametrize("url,ok", [
+    ("https://ex.test/services/", True), ("https://ex.test/our-services", True), ("https://ex.test/menu", True),
+    ("https://ex.test/practice-areas/family", True), ("https://ex.test/שירותים", True),
+    ("https://ex.test/השירותים-שלנו/", True), ("https://ex.test/תחומי-עיסוק/", True), ("https://ex.test/products/x", True),
+    ("https://ex.test/service-areas", False), ("https://ex.test/terms-of-service", False),
+    ("https://ex.test/דלתות-פנים/דלת-הזזה-לשירותים/", False), ("https://ex.test/blog/how-to-choose-services", False),
+    ("https://ex.test/main-menu", False),
+])
+def test_service_path(url, ok):
+    assert G.is_service_path(url) is ok
+
+
+REVIEW_HEADINGS_YES = ["Testimonials", "What our customers say", "Customer Reviews", "המלצות", "המלצות לקוחות",
+                       "המלצות מטופלים", "לקוחות משתפים", "מה אומרים עלינו", "ביקורות"]
+REVIEW_HEADINGS_NO = ["חוות דעת משפטית בדיני משפחה", "חוות דעת שנייה לפני ניתוח", "המלצות לשימוש במוצר",
+                      "Our services"]
+
+
+@pytest.mark.parametrize("text", REVIEW_HEADINGS_YES)
+def test_review_heading(text):
+    assert G.REVIEW_HEADING_RE.search(text)
+
+
+@pytest.mark.parametrize("text", REVIEW_HEADINGS_NO)
+def test_not_review_heading(text):
+    assert not G.REVIEW_HEADING_RE.search(text)
+
+
+@pytest.mark.parametrize("text,ok", [
+    ("4.9 מבוסס על 40 ביקורות", True), ("Rated 4.8 out of 5", True), ("based on 120 reviews", True), ("★★★★★", True),
+    ("please review our Privacy Policy", False), ("We review every order", False), ("0 reviews", False),
+    ("חוות דעת משפטית", False), ("המלצות לשימוש במוצר", False),
+])
+def test_review_text(text, ok):
+    assert bool(G.REVIEW_TEXT_RE.search(text)) is ok
+
+
+@pytest.mark.parametrize("text,ok", [
+    ("האם אתם מקבלים ילדים?", True), ("How long does delivery take?", True),
+    ("רוצים להתעדכן בקטלוג שלנו?", False), ("Want to subscribe to our newsletter?", False),
+    ("Questions?", False), ("Have questions?", False), ("יש לכם שאלות?", False), ("זקוקים להכוונה?", False),
+    ("Welcome", False),
+])
+def test_question_text(text, ok):
+    assert G._is_question_text(text) is ok
+
+
+# ------------------------------------------------------------------ robots.txt
+
+def allowed(robots: str, bot: str, path: str = "/") -> bool:
+    groups, _ = G.parse_robots(robots)
+    return G.robots_allows(G.robots_rules_for(groups, bot), path)
+
+
+@pytest.mark.parametrize("robots,bot,path,ok", [
+    ("User-agent: *\nDisallow: /*\n", "Googlebot", "/", False),
+    ("User-agent: *\nDisallow: *\n", "Googlebot", "/", False),
+    ("User-agent: *\nDisallow: /\nAllow: /$\n", "GPTBot", "/", True),
+    ("User-agent: *\nDisallow: /\nAllow: /$\n", "GPTBot", "/about", False),
+    ("User-agent: *\nDisallow: /*.pdf$\n", "Googlebot", "/file.pdf", False),
+    ("User-agent: *\nDisallow: /*.pdf$\n", "Googlebot", "/file.pdf?x=1", True),
+    ("User-agent: *\nDisallow: /shop/\nAllow: /shop/catalog\n", "Googlebot", "/shop/catalog/a", True),
+    ("User-agent: *\nDisallow: /shop/\nAllow: /shop/catalog\n", "Googlebot", "/shop/cart", False),
+    ("User-agent: *\nDisallow: /page\nAllow: /page\n", "Googlebot", "/page", True),            # tie -> allow
+    ("User-agent: *\nDisallow: /wp-admin/\nAllow: /wp-admin/admin-ajax.php\n", "Googlebot", "/", True),
+    ("User-agent: *\nDisallow:\n", "Googlebot", "/", True),                                      # empty = allow
+    ("", "Googlebot", "/", True),
+    ("﻿User-agent: *\nDisallow: /\n", "Googlebot", "/", False),                              # BOM
+    ("User-agent: *\r\nDisallow: /\r\n", "Googlebot", "/", False),                                # CRLF
+    ("User-agent: *  # everyone\nDisallow: /private # comment\n", "Googlebot", "/private/x", False),
+    ("Disallow: /\nUser-agent: *\nAllow: /\n", "Googlebot", "/", True),                           # rule before any UA
+    ("User-agent: *\nDisallow: /%D7%A6%D7%95%D7%A8\n", "Googlebot", "/צור", False),              # encoded vs raw
+    ("User-agent: *\nDisallow: /צור\n", "Googlebot", "/%D7%A6%D7%95%D7%A8-%D7%A7%D7%A9%D7%A8", False),
+])
+def test_robots_matching(robots, bot, path, ok):
+    assert allowed(robots, bot, path) is ok
+
+
+@pytest.mark.parametrize("robots,bot,ok", [
+    ("User-agent: Applebot\nDisallow: /\n\nUser-agent: *\nAllow: /\n", "Applebot-Extended", True),
+    ("User-agent: Applebot-Extended\nDisallow: /\n\nUser-agent: *\nAllow: /\n", "Applebot", True),
+    ("User-agent: Applebot-Extended\nDisallow: /\n", "Applebot-Extended", False),
+    ("User-agent: Google\nDisallow: /\n\nUser-agent: *\nAllow: /\n", "Googlebot", True),
+    ("user-agent:  claude-searchbot\ndisallow: /\n", "Claude-SearchBot", False),
+    ("User-agent: Googlebot/2.1\nDisallow: /\n", "Googlebot", False),
+    ("User-agent: GPTBot\nUser-agent: OAI-SearchBot\nDisallow: /*\n\nUser-agent: *\nAllow: /\n", "OAI-SearchBot", False),
+    ("User-agent: GPTBot\nUser-agent: OAI-SearchBot\nDisallow: /*\n\nUser-agent: *\nAllow: /\n", "ChatGPT-User", True),
+    # a specific group replaces '*' entirely, even if it allows less specifically
+    ("User-agent: *\nDisallow: /\n\nUser-agent: Googlebot\nAllow: /\n", "Googlebot", True),
+    ("User-agent: *\nDisallow: /\n\nUser-agent: Googlebot\nAllow: /\n", "Bingbot", False),
+    # two groups for the same bot are merged
+    ("User-agent: CCBot\nDisallow: /a\n\nUser-agent: CCBot\nDisallow: /\n", "CCBot", False),
+])
+def test_robots_user_agent_matching(robots, bot, ok):
+    assert allowed(robots, bot) is ok
+
+
+def test_robots_sitemaps_parsed():
+    _, sitemaps = G.parse_robots("User-agent: *\nAllow: /\nSitemap: https://ex.test/a.xml\nsitemap:https://ex.test/b.xml")
+    assert sitemaps == ["https://ex.test/a.xml", "https://ex.test/b.xml"]
+
+
+@pytest.mark.parametrize("status,error,state", [
+    (200, "", "ok"), (404, "", "missing"), (403, "", "missing"), (500, "", "server_error"), (503, "", "server_error"),
+    (None, "timeout", "unknown"),
+])
+def test_robots_state(status, error, state):
+    assert G.robots_state(G.TextFile("https://ex.test/robots.txt", status=status, error=error)) == state
+
+
+def _robots_run(route: dict) -> G.AuditResult:
+    return run("hebrew_clinic", overrides={"https://www.clinic.test/robots.txt": route})[0]
+
+
+def test_robots_5xx_is_full_disallow():
+    r = _robots_run({"status": 503, "headers": {"Content-Type": "text/plain"}, "body": "busy"})
+    c = check(r, "crawlers")
+    assert c.status == "fail" and "server error" in c.found
+    assert all(x["allowed"] is False for x in r.crawlers)
+
+
+def test_robots_timeout_is_unknown_not_allowed():
+    r = _robots_run({"error": "timeout"})
+    assert check(r, "crawlers").status == "unknown"
+    assert all(x["allowed"] is None for x in r.crawlers)
+
+
+def test_robots_served_as_html_is_still_read():
+    r = _robots_run({"headers": {"Content-Type": "text/html"}, "body": "User-agent: *\nDisallow: /\n"})
+    assert check(r, "crawlers").status == "fail"
+
+
+def test_robots_with_bom_is_read():
+    r = _robots_run({"headers": {"Content-Type": "text/plain"}, "body": "﻿User-agent: *\nDisallow: /\n"})
+    assert check(r, "crawlers").status == "fail"
+
+
+def test_robots_html_soft_404_means_no_rules():
+    r = _robots_run({"headers": {"Content-Type": "text/html"}, "body": "<html><body>Page not found</body></html>"})
+    assert check(r, "crawlers").status == "pass"
+
+
+def test_robots_homepage_only_allowed_is_a_warning():
+    r = _robots_run({"headers": {"Content-Type": "text/plain"}, "body": "User-agent: *\nDisallow: /\nAllow: /$\n"})
+    c = check(r, "crawlers")
+    assert c.status == "warn" and "some of your key pages" in c.found
+
+
+# ------------------------------------------------------------------- noindex
+
+@pytest.mark.parametrize("html,headers,hit", [
+    ('<meta name="robots" content="noindex">', {}, True),
+    ('<meta name="robots" content="none">', {}, True),
+    ('<meta name="googlebot" content="noindex, nofollow">', {}, True),
+    ('<meta name="ROBOTS" content="NOINDEX">', {}, True),
+    ('<meta name="robots" content="index, follow">', {}, False),
+    ('<meta name="description" content="noindex">', {}, False),
+    ("", {"x-robots-tag": "noindex"}, True),
+    ("", {"X-Robots-Tag": "googlebot: noindex"}, True),
+    ("", {"x-robots-tag": "max-snippet:-1"}, False),
+])
+def test_noindex(html, headers, hit):
+    p = page(f"<html><head>{html}</head><body>x</body></html>", headers=headers)
+    assert bool(G.find_noindex(p)) is hit
+
+
+def test_lowercase_x_robots_tag_end_to_end():
+    r = run("hebrew_clinic", overrides={"https://www.clinic.test/": {
+        "file": "home.html", "headers": {"Content-Type": "text/html; charset=utf-8", "x-robots-tag": "noindex"}}})[0]
+    c = check(r, "crawlers")
+    assert c.status == "fail" and "X-Robots-Tag" in c.found
+
+
+# -------------------------------------------------------------------- schema
+
+def schema_of(html: str) -> G.SchemaData:
+    return G.collect_schema([page(f"<html><head>{html}</head><body></body></html>")])
+
+
+def ld(obj_or_text) -> str:
+    text = obj_or_text if isinstance(obj_or_text, str) else json.dumps(obj_or_text, ensure_ascii=False)
+    return f'<script type="application/ld+json">{text}</script>'
+
+
+def test_schema_graph_and_type_list():
+    sd = schema_of(ld({"@context": "https://schema.org", "@graph": [
+        {"@type": ["HomeAndConstructionBusiness", "Organization"], "name": "A", "telephone": "03-1234567"},
+        {"@type": "WebSite", "name": "A"}]}))
+    assert {"HomeAndConstructionBusiness", "Organization", "WebSite"} <= sd.types
+    assert sd.merged["telephone"] == "03-1234567"
+
+
+def test_schema_array_at_top_level():
+    sd = schema_of(ld([{"@type": "Dentist", "name": "A"}, {"@type": "BreadcrumbList"}]))
+    assert [schema for schema in sd.biz_items if schema["name"] == "A"]
+
+
+def test_schema_null_type_does_not_crash():
+    sd = schema_of(ld({"@type": None, "name": "x", "brand": {"@type": None}, "author": {"@type": [None, 3]}}))
+    assert sd.items == [] and sd.invalid == 0
+
+
+def test_schema_prefixed_types():
+    sd = schema_of(ld({"@type": "schema:LocalBusiness", "name": "A"}) + ld({"@type": "http://schema.org/Bakery"}))
+    assert {"LocalBusiness", "Bakery"} <= sd.types and len(sd.biz_items) == 2
+
+
+def test_schema_strict_false_and_comment_wrapper():
+    sd = schema_of(ld('{"@type": "LocalBusiness", "name": "Line one\nline two"}')
+                   + ld('<!--{"@type": "Store", "name": "B"}-->'))
+    assert sd.invalid == 0 and {"LocalBusiness", "Store"} <= sd.types
+
+
+def test_schema_invalid_block_counted():
+    assert schema_of(ld('{"@type": "LocalBusiness", "name": }')).invalid == 1
+
+
+def test_schema_list_address_counts():
+    sd = schema_of(ld({"@type": "LocalBusiness", "name": "A", "address": [
+        {"@type": "PostalAddress", "streetAddress": "הרצל 1", "addressLocality": "חיפה"}]}))
+    assert G._has_address_value(sd.merged["address"])
+    assert not G._has_address_value([{"@type": "PostalAddress"}])
+
+
+def test_microdata_local_business():
+    sd = G.collect_schema([page("""<html><body>
+      <div itemscope itemtype="https://schema.org/LocalBusiness">
+        <h1 itemprop="name">Example Print</h1>
+        <span itemprop="telephone">04-1234567</span>
+        <div itemprop="address" itemscope itemtype="https://schema.org/PostalAddress">
+          <span itemprop="streetAddress">הנביאים 5</span><span itemprop="addressLocality">חיפה</span></div>
+        <meta itemprop="openingHours" content="Su-Th 09:00-18:00">
+      </div></body></html>""")])
+    assert sd.biz_items and sd.merged["name"] == "Example Print"
+    assert sd.merged["telephone"] == "04-1234567"
+    assert sd.merged["address"]["streetAddress"] == "הנביאים 5"
+    assert sd.merged["openingHours"] == "Su-Th 09:00-18:00"
+    assert "PostalAddress" in sd.types
+
+
+@pytest.mark.parametrize("t,ok", [
+    ("LocalBusiness", True), ("MedicalClinic", True), ("Physician", True), ("Winery", True), ("Dentist", True),
+    ("HomeAndConstructionBusiness", True), ("Bakery", True), ("Attorney", True),
+    ("Service", False), ("TaxiService", False), ("FoodService", False), ("OnlineBusiness", False),
+    ("OnlineStore", False), ("Organization", False), ("WebSite", False), ("BroadcastService", False),
+])
+def test_is_local_business(t, ok):
+    assert G.is_local_business(t) is ok
+
+
+# ------------------------------------------------------------- pages and links
+
+def test_parse_page_drops_nul_and_hidden_text():
+    p = page("<html><head><title>T</title><style>.a{}</style></head><body><p>a\x00b</p>"
+             "<script>var hidden = 1</script><noscript>ns</noscript><!-- c --><p>visible</p></body></html>")
+    assert "\x00" not in p.text and p.text == "ab visible"
+
+
+def test_parse_page_uses_meta_charset_when_header_has_none():
+    html = '<html><head><meta charset="windows-1255"><title>שלום</title></head><body>שעות פעילות</body></html>'
+    p = G.parse_page("https://ex.test/", 200, {"Content-Type": "text/html"}, html.encode("cp1255"), "text/html")
+    assert p.title == "שלום" and "שעות פעילות" in p.text
+
+
+@pytest.mark.parametrize("href,expected", [
+    ("/contact", "https://ex.test/contact"),
+    ("contact?utm_source=x#top", "https://ex.test/contact"),
+    ("http://[ex.test/contact", None),
+    ("https://ex.test:99999/", None),
+    ("mailto:a@b.c", None), ("tel:031234567", None), ("javascript:void(0)", None), ("#top", None),
+    ("ftp://ex.test/file", None),
+])
+def test_clean_link(href, expected):
+    assert G.clean_link("https://ex.test/", href) == expected
+
+
+def test_url_key_variants_are_equal():
+    keys = {G.url_key(u) for u in ["https://www.ex.test/contact", "http://ex.test/contact/", "https://EX.test/Contact",
+                                   "https://ex.test/contact?utm_source=x", "https://ex.test/contact#form"]}
+    assert len(keys) == 1
+
+
+def test_pick_key_pages_types_exclusions_and_hebrew():
+    home = page("""<html><body>
+      <a href="/terms">Terms</a><a href="/privacy-policy">Privacy</a><a href="/הצהרת-נגישות">הצהרת נגישות</a>
+      <a href="/cart">Cart</a><a href="/brochure.pdf">Price list</a><a href="https://other.test/contact">Contact</a>
+      <a href="/a">צור קשר</a><a href="/b">אודותינו</a><a href="/c">השרותים שלנו</a><a href="/d">תחומי עיסוק</a>
+      <a href="/e">סניפים</a><a href="/f">המוצרים</a><a href="/g">Blog</a></body></html>""", url="https://www.ex.test/")
+    picked = G.pick_key_pages(home, 10)
+    paths = [u.split("ex.test")[1] for u, _, _ in picked]
+    assert set(paths) == {"/a", "/b", "/c", "/d", "/e", "/f"}
+    assert paths[:2] == ["/a", "/b"]     # contact first, then about
+    assert G.pick_key_pages(home, 0) == []
+    assert len(G.pick_key_pages(home, 2)) == 2
+
+
+def test_pick_key_pages_fills_from_sitemap():
+    home = page('<html><body><a href="/contact">Contact</a></body></html>', url="https://ex.test/")
+    picked = G.pick_key_pages(home, 3, ["https://ex.test/", "https://ex.test/blog/2020/post", "https://ex.test/faq",
+                                        "https://other.test/x", "https://ex.test/terms", "https://ex.test/team"])
+    assert [u for u, _, _ in picked] == ["https://ex.test/contact", "https://ex.test/faq", "https://ex.test/team"]
+    assert picked[1][2] == "sitemap"
+
+
+def test_http_get_skips_non_html_and_caps_size():
+    s = FakeSession(routes={
+        "https://ex.test/file.pdf": {"headers": {"Content-Type": "application/pdf"}, "bytes": b"%PDF-1.4" * 1000},
+        "https://ex.test/big": {"body": "<p>" + "x" * 5000 + "</p>"}})
+    f = G.http_get(s, "https://ex.test/file.pdf", html_only=True)
+    assert f.skipped and f.body == b""
+    f = G.http_get(s, "https://ex.test/big", max_bytes=1000)
+    assert f.truncated and len(f.body) == 1000
+    assert s.calls[0][1] == G.USER_AGENT
+
+
+def test_http_get_reports_errors_instead_of_raising():
+    s = FakeSession(routes={"https://ex.test/": {"error": "ssl"}, "https://t.test/": {"error": "timeout"}})
+    assert G.http_get(s, "https://ex.test/").error_kind == "ssl"
+    assert G.http_get(s, "https://t.test/").error_kind == "timeout"
+
+
+def test_crawler_user_agent_is_honest():
+    ua = G.crawler_ua("ClaudeBot")
+    assert "GEO-Audit-POC" in ua and "simulating ClaudeBot" in ua
+    assert not ua.startswith("Mozilla/5.0 AppleWebKit")
+
+
+@pytest.mark.parametrize("html,expected", [
+    ("<title>Just a moment...</title><body>Checking</body>", "bot check"),
+    ("<title>Attention Required! | Cloudflare</title><body>Cloudflare Ray ID: 1</body>", "Cloudflare"),
+    ("<title>Oh noes!</title><link href='/.within.website/x.css'><body>Access Denied</body>", "Anubis"),
+    ("<title>Home</title><body>Please verify you are human</body>", "bot check"),
+    ("<title>Home</title><body>We use reCAPTCHA on our contact form. " + "word " * 300 + "</body>", None),
+    ("<title>Anubis tours</title><body>" + "Egypt anubis " * 200 + "</body>", None),
+])
+def test_detect_challenge(html, expected):
+    assert G.detect_challenge(page(f"<html><head>{html}</html>")) == expected
+
+
+@pytest.mark.parametrize("html,hit", [
+    ("<title>example.com</title><body>Launching Soon</body>", True),
+    ("<title>Coming Soon</title><body>x</body>", True),
+    ("<title>בית</title><body>האתר בבנייה</body>", True),
+    ("<title>Cafe</title><body>New winter menu coming soon! " + "coffee " * 300 + "</body>", False),
+])
+def test_detect_placeholder(html, hit):
+    assert bool(G.detect_placeholder(page(f"<html><head>{html}</html>"))) is hit
+
+
+def test_faq_pairs_need_real_answers():
+    p = page("""<html><body>
+      <h2>מה נאפה לכם?</h2><h3>חלות</h3><h3>לחמים</h3>
+      <h2>Do you deliver?</h2><p>Yes, we deliver to the whole city every weekday morning, and on Fridays until noon too.</p>
+      <form><label>What is your question?</label><textarea></textarea></form>
+      <h4>Want to subscribe to our newsletter?</h4><p>Get our weekly news, recipes, discounts and new products right in your inbox now.</p>
+      <div class="faq-item"><button class="accordion">Can I pay by card?</button>
+        <div class="panel"><p>Yes. We accept all major cards, bank transfers and digital wallets at the counter and online.</p></div></div>
+    </body></html>""")
+    assert G.faq_pairs(p) == ["Do you deliver?", "Can I pay by card?"]
+
+
+# ------------------------------------------------------------- scoring, output
+
+def test_score_ignores_unknown_and_info():
+    checks = [G.Check("a", "A", "pass", 10, ""), G.Check("b", "B", "fail", 10, ""),
+              G.Check("c", "C", "unknown", 10, ""), G.Check("d", "D", "info", 0, "")]
+    assert G.score(checks) == 50
+    assert G.score([G.Check("c", "C", "unknown", 10, "")]) is None
+
+
+def test_to_fix_puts_missing_before_partly_there():
+    r = G.AuditResult("u", "d", "t", checks=[G.Check("a", "A", "warn", 10, ""), G.Check("b", "B", "fail", 3, ""),
+                                             G.Check("c", "C", "fail", 9, ""), G.Check("x", "X", "unknown", 10, "")])
+    assert [c.id for c in G.to_fix(r)] == ["c", "b", "a"]
+
+
+def test_html_escapes_quotes_and_markup():
+    r = G.AuditResult(url="https://ex.test/", domain="ex.test", scanned_at="today")
+    r.checks = [G.Check("meta", 'T"><script>', "warn", 5, 'Found <img src=x onerror=alert(1)> "q', "w", "f", "</script>")]
+    out = G.render_html(r)
+    assert "<img src" not in out and "<script>alert" not in out and 'T"><script>' not in out
+
+
+def test_weights_can_be_overridden_per_business_type():
+    snap = G.crawl("https://www.wix-like.test/", session=FakeSession("wix_like"))
+    default = {c.id: c.weight for c in G.run_checks(snap)}
+    b2b = {c.id: c.weight for c in G.run_checks(snap, weights={"hours": 0, "prices": 0})}
+    assert default["hours"] == 7 and b2b["hours"] == 0 and b2b["phone"] == default["phone"]
+
+
+def test_run_checks_is_pure_and_repeatable():
+    snap = G.crawl("https://www.clinic.test/", session=FakeSession("hebrew_clinic"))
+    first = [(c.id, c.status, c.found) for c in G.run_checks(snap)]
+    second = [(c.id, c.status, c.found) for c in G.run_checks(snap)]
+    assert first == second
+
+
+# ---------------------------------------------------------------- end to end
+
+def test_e2e_wix_like_crawler_view_is_richer():
+    r, s = run("wix_like")
+    st = statuses(r)
+    assert r.audited_as == "OAI-SearchBot"
+    assert st["crawler_view"] == "pass" and "fuller version" in check(r, "crawler_view").found
+    assert st["faq"] == "pass" and "FAQ data" in check(r, "faq").found
+    assert st["content"] == "pass" and st["phone"] == "pass" and st["address"] == "pass"
+    assert st["links"] == "warn" and "/about" in check(r, "links").found
+    assert st["sitemap"] == "pass"
+    # the crawler views identify themselves honestly
+    bot_uas = {ua for _, ua in s.calls if "simulating" in ua}
+    assert bot_uas == {G.crawler_ua(b) for b in G.SIMULATED_CRAWLERS}
+    # subpages were read the way AI crawlers get them
+    assert any(u.endswith("/faq") and "simulating OAI-SearchBot" in ua for u, ua in s.calls)
+
+
+def test_e2e_wix_like_without_server_rendering():
+    r, _ = run("wix_like", bot_variants=False)
+    st = statuses(r)
+    assert r.audited_as == ""
+    assert st["crawler_view"] == "pass"
+    assert st["faq"] == "warn" and "couldn't read its questions" in check(r, "faq").found
+    assert st["content"] == "fail"
+
+
+def test_e2e_bot_challenge():
+    r, s = run("bot_challenge")
+    st = statuses(r)
+    assert r.problem["kind"] == "challenge" and "Anubis" in r.problem["message"]
+    assert st["crawler_view"] == "fail"
+    found = check(r, "crawler_view").found
+    assert ("visiting as OAI-SearchBot, ClaudeBot and PerplexityBot got a bot-check / block page "
+            "('Oh noes!', Anubis)") in found         # one grouped sentence
+    assert found.count("It looks like") == 1
+    assert "robots.txt allows them" in found
+    assert st["crawlers"] == "pass"                  # the challenge page's noindex is not the site's
+    assert st["content"] == "fail" and "bot-check page" in check(r, "content").found
+    for cid in ("schema", "phone", "hours", "faq", "meta", "mobile"):
+        assert st[cid] == "unknown"
+    assert r.score is not None and r.score < 60
+    assert [u for u in s.urls() if u.endswith("/events")] == []   # no crawling behind the wall
+    html = G.render_html(r)
+    assert "We couldn’t check everything" in html and "Couldn’t check" in html
+
+
+def test_e2e_placeholder():
+    r, _ = run("placeholder")
+    st = statuses(r)
+    assert r.problem["kind"] == "placeholder" and "Launching Soon" in r.problem["message"]
+    assert "Your site isn’t live yet." in G.render_html(r)
+    assert st["content"] == "fail" and "placeholder" in check(r, "content").found
+    assert st["crawlers"] == "pass" and "no robots.txt" in check(r, "crawlers").found
+    assert st["sitemap"] == "warn"
+
+
+def test_e2e_subpage_redirecting_to_another_domain_is_not_counted():
+    r, _ = run("offsite_redirect")
+    st = statuses(r)
+    assert all("bigstore.test" not in p["url"] for p in r.pages)
+    assert st["phone"] == "fail" and st["schema"] == "fail" and st["hours"] == "fail" and st["services"] == "fail"
+    assert st["prices"] == "warn"
+    assert any("another site (bigstore.test)" in p["problem"] for p in r.problems)
+
+
+def test_e2e_hebrew_clinic_good_data():
+    r, s = run("hebrew_clinic")
+    st = statuses(r)
+    for cid in ("crawlers", "crawler_view", "content", "schema", "phone", "address", "hours", "services", "prices",
+                "faq", "reviews", "meta", "headings", "https", "sitemap", "mobile", "links"):
+        assert st[cid] == "pass", (cid, check(r, cid).found)
+    assert r.score == 100
+    assert check(r, "training").found == "Blocked: GPTBot, CCBot."
+    assert not any("נגישות" in u or "privacy" in u for u in s.urls())
+    assert len(r.pages) == 4 and r.problems == []
+    assert check(r, "llms").found == "No llms.txt file."
+
+
+def test_e2e_b2b_no_hours_or_prices():
+    r, _ = run("b2b_no_hours")
+    st = statuses(r)
+    assert st["hours"] == "fail"
+    assert st["prices"] == "warn" and check(r, "prices").found == "No prices found."
+    assert st["schema"] == "warn" and "generic" in check(r, "schema").found
+    assert st["services"] == "pass" and st["phone"] == "pass" and st["address"] == "pass"
+    assert st["faq"] == "fail" and st["reviews"] == "warn"
+    assert st["sitemap"] == "warn"
+    assert check(r, "phone").found.endswith("((555) 201-3344).")
+
+
+def test_e2e_broken_about_link_is_reported():
+    r, _ = run("broken_about")
+    st = statuses(r)
+    links = check(r, "links")
+    assert st["links"] == "warn"
+    assert "'אודותינו'" in links.found and "/reviews" in links.found and "page not found" in links.found
+    assert all("/about-us" not in p["url"] for p in r.pages)
+    assert {p["status"] for p in r.problems} == {404}
+    assert st["hours"] == "fail"                     # "לייעוץ 24/7" is not opening hours
+    assert st["services"] == "pass" and st["address"] == "pass"
+    assert st["reviews"] == "warn"                   # "חוות דעת משפטית" is not a review
+    assert st["faq"] == "fail"
+    assert st["sitemap"] == "pass"                   # sitemap index
+
+
+def test_e2e_duplicate_url_variants_are_fetched_once():
+    r, s = run("duplicate_urls")
+    contact_gets = [u for u, ua in s.calls if "contact" in u.lower() and "simulating" not in ua]
+    assert len(contact_gets) == 2                    # /contact and the /contact-us alias (same final URL)
+    keys = [G.url_key(p["url"]) for p in r.pages]
+    assert len(keys) == len(set(keys)) == 4          # home, contact, services, about
+    assert not any(u.endswith("/terms") for u in s.urls())
+    prices = check(r, "prices")
+    assert prices.status == "warn" and prices.found.startswith("2 different price(s)")
+
+
+def test_e2e_cloudflare_403_still_writes_a_report(tmp_path):
+    r, _ = run("cloudflare_403", url="https://www.blocked-plumbing.test/")
+    st = statuses(r)
+    assert r.problem["kind"] == "blocked" and "403" in r.problem["message"]
+    assert "Cloudflare" in r.problem["message"]
+    assert st["crawler_view"] == "fail"
+    assert st["content"] == "fail" and st["phone"] == "unknown"
+    assert "blocked too (HTTP 403)" in check(r, "crawlers").found
+    out = tmp_path / "r.html"
+    assert G.main(["https://www.blocked-plumbing.test/", "--html", str(out)], session=FakeSession("cloudflare_403")) == 0
+    assert "403" in out.read_text(encoding="utf-8")
+
+
+def test_e2e_ssl_error_falls_back_to_http_for_bare_domain():
+    r, s = run("ssl_fallback", url="ssl-broken.test")
+    assert s.calls[0][0] == "https://ssl-broken.test/" and s.calls[1][0] == "http://ssl-broken.test/"
+    assert any("didn't work" in n and "SSL" in n for n in r.notes)
+    st = statuses(r)
+    assert st["https"] == "fail" and st["hours"] == "pass" and st["phone"] == "pass"
+
+
+def test_e2e_ssl_error_with_explicit_https_is_reported_not_raised():
+    r, s = run("ssl_fallback", url="https://ssl-broken.test/")
+    assert r.problem["kind"] == "unreachable" and "SSL" in r.problem["message"]
+    assert r.score is None or isinstance(r.score, int)
+    assert check(r, "https").status == "fail"
+    assert all(not u.startswith("http://") for u in s.urls())
+
+
+def test_e2e_unreachable_site():
+    session = FakeSession(routes={}, overrides=None)
+    session.default = {"error": "connection"}
+    r = G.audit("https://gone.test/", session=session, now=NOW)
+    assert r.problem["kind"] == "unreachable"
+    assert r.score is None
+    assert {c.status for c in r.checks if c.weight} <= {"unknown"}
+    assert "No score" in G.render_html(r)
+
+
+def test_e2e_bakery_section_titles_and_dead_sitemap():
+    r, _ = run("bakery_sections")
+    st = statuses(r)
+    assert st["faq"] == "fail"                       # "מה נאפה לכם?" is a section title, not an FAQ
+    sm = check(r, "sitemap")
+    assert sm.status == "warn" and "old-bakery.test" in sm.found
+    assert st["prices"] == "pass" and check(r, "prices").found.startswith("4 different")
+    assert st["hours"] == "fail"
+    assert st["schema"] == "warn" and "opening hours" in check(r, "schema").found
+    assert st["address"] == "pass"
+
+
+def test_e2e_doors_shop_hidden_hours_newsletter_and_price_range():
+    r, _ = run("doors_shop")
+    st = statuses(r)
+    hours = check(r, "hours")
+    assert hours.status == "warn" and "hidden business data" in hours.found and "default" in hours.found
+    faq = check(r, "faq")
+    # the call-to-action repeated on every page is ignored; 3 real Q&As spread over 3 pages aren't an FAQ
+    assert faq.status == "warn" and faq.found.startswith("Only 3 question") and "spread over 3 pages" in faq.found
+    assert "מחפש/ת" not in faq.found and "להתעדכן" not in faq.found
+    assert st["services"] == "fail"                  # "רוצים להתעדכן בקטלוג שלנו?" is a newsletter prompt
+    prices = check(r, "prices")
+    assert prices.status == "pass" and "price range" in prices.found
+    assert st["schema"] == "warn" and "address" in check(r, "schema").found
+    assert st["sitemap"] == "pass"
+    assert len(r.pages) == 4                         # contact from the menu, product pages from the sitemap
+    assert sum("דלתות" in unquote(p["url"]) for p in r.pages) == 2
+
+
+def test_long_sentence_heading_is_not_a_services_section():
+    r, _ = run("doors_shop", overrides={"https://www.doors.test/דלתות-פנים/": {"bytes": (
+        "<html><body><h2>תמיד כדאי לבדוק את סוגי דלתות השירותים לפני שבוחרים דגם</h2><p>טקסט</p>"
+        "<h2>השירותים שלנו</h2></body></html>").encode("utf-8")}})
+    assert check(r, "services").found == "Services or products section found ('השירותים שלנו')."
+
+
+def test_faq_three_answers_on_one_page_pass():
+    r, _ = run("doors_shop", overrides={"https://www.doors.test/דלתות-פנים/": {"bytes": """<html><body>
+      <h2>Is delivery free?</h2><p>Yes, delivery is free anywhere in the country for every order above one door, always.</p>
+      <h2>Do you install?</h2><p>Yes, our own installers fit every door we sell, usually within a week of the order date.</p>
+      <h2>Is there a warranty?</h2><p>Every door has a five-year warranty on the frame and two years on hinges and locks.</p>
+      </body></html>""".encode("utf-8")}})
+    assert check(r, "faq").status == "pass"
+
+
+def test_firewall_blocking_only_the_training_crawler_is_not_a_failure():
+    r, _ = run("hebrew_clinic", overrides={"https://www.clinic.test/": {"file": "home.html", "bots": {
+        "ClaudeBot": {"status": 403, "body": "Forbidden", "headers": {"Server": "cloudflare"}}}}})
+    c = check(r, "crawler_view")
+    assert c.status == "pass" and "ClaudeBot" in c.found and "training" in c.found
+    assert "ChatGPT search and Perplexity get your real homepage" in c.found
+
+
+def test_firewall_blocking_a_search_crawler_fails():
+    r, _ = run("hebrew_clinic", overrides={"https://www.clinic.test/": {"file": "home.html", "bots": {
+        "OAI-SearchBot": {"status": 403, "body": "Forbidden", "headers": {"Server": "cloudflare"}}}}})
+    c = check(r, "crawler_view")
+    assert c.status == "fail" and "blocks ChatGPT search" in c.found and "(Cloudflare)" in c.found
+    assert "robots.txt allows them" in c.found
+
+
+def test_crawler_gets_shorter_or_different_page_warns():
+    r, _ = run("hebrew_clinic", overrides={"https://www.clinic.test/": {"file": "home.html", "bots": {
+        "PerplexityBot": {"bytes": "<html><head><title>Welcome</title></head><body><p>Hi</p></body></html>".encode()}}}})
+    c = check(r, "crawler_view")
+    assert c.status == "warn" and "much shorter version" in c.found
+
+
+def test_e2e_max_pages_one_fetches_only_the_homepage():
+    r, s = run("hebrew_clinic", max_pages=1)
+    assert len(r.pages) == 1
+    assert not any("%D7" in requote_uri(u) for u in s.urls())
+
+
+def test_json_output_is_serializable():
+    r, _ = run("wix_like")
+    data = json.loads(json.dumps(G.result_to_json(r), ensure_ascii=False))
+    assert data["audited_as"] == "OAI-SearchBot" and data["checks"][0]["id"] == "crawlers"
+    assert {v["verdict"] for v in data["crawler_views"]} == {"richer"}
+
+
+# ----------------------------------------------------------------------- CLI
+
+def test_cli_writes_report_with_cp1252_stdout(tmp_path, monkeypatch):
+    raw = io.BytesIO()
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(raw, encoding="cp1252", errors="strict"))
+    html_out, json_out = tmp_path / "r.html", tmp_path / "r.json"
+    rc = G.main(["https://www.clinic.test/", "--html", str(html_out), "--json", str(json_out)],
+                session=FakeSession("hebrew_clinic"))
+    sys.stdout.flush()
+    assert rc == 0
+    assert "מרפאת" in html_out.read_text(encoding="utf-8")
+    assert json.loads(json_out.read_text(encoding="utf-8"))["score"] == 100
+    assert "HTML report saved" in raw.getvalue().decode("utf-8")
+
+
+class Cp1252Console:
+    """A console that can't be reconfigured and rejects characters outside cp1252."""
+    encoding = "cp1252"
+
+    def __init__(self):
+        self.out = []
+
+    def write(self, s):
+        s.encode("cp1252")
+        self.out.append(s)
+        return len(s)
+
+    def flush(self):
+        pass
+
+    def isatty(self):
+        return False
+
+
+def test_cli_survives_console_that_cannot_print_hebrew(tmp_path, monkeypatch):
+    console = Cp1252Console()
+    monkeypatch.setattr(sys, "stdout", console)
+    html_out = tmp_path / "r.html"
+    rc = G.main(["https://www.clinic.test/", "--html", str(html_out)], session=FakeSession("hebrew_clinic"))
+    assert rc == 0 and html_out.exists()
+    assert "Score: 100/100" in "".join(console.out)
+
+
+def test_cli_bad_url_exits_with_message(capsys):
+    assert G.main(["ftp://nope", "--html", ""], session=FakeSession(routes={})) == 2
+    assert "Can't audit" in capsys.readouterr().err
+
+
+def test_cli_rejects_zero_max_pages():
+    with pytest.raises(SystemExit):
+        G.main(["https://ex.test/", "--max-pages", "0"], session=FakeSession(routes={}))
+
+
+def test_audit_error_for_bad_url():
+    with pytest.raises(G.AuditError):
+        G.audit("", session=FakeSession(routes={}))
+    with pytest.raises(G.AuditError):
+        G.audit("http://[bad", session=FakeSession(routes={}))
