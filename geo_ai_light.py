@@ -547,7 +547,20 @@ def run_light_check(business: dict, *, engines=DEFAULT_ENGINES, keys: dict | Non
     out = summarize_light(results, biz, used, lang)
     out.update({"ok": True, "refused": None, "reason": None, "retry_after_s": None, "demo": demo,
                 "questions": questions, "cost_estimate_usd": cost["typical"], "cost_estimate_high_usd": cost["high"]})
+    out["by_lang"] = {other: localize(out, other) for other in LANGS}
     return out
+
+
+def localize(result: dict, lang: str) -> dict:
+    """The words of a check in `lang`, re-rendered from its numbers: {"verdict_text", "insights"} for a
+    finished check, {"reason"} for a refused one. The website stores both languages (result["by_lang"]),
+    so a check asked for on the Hebrew page reads in English on the English page and vice versa."""
+    lang = lang if lang in TEXT else "en"
+    if result.get("refused"):
+        key = "refused_" + str(result["refused"])
+        return {"reason": text(lang, key, hours=_hours(result.get("retry_after_s"))) if key in TEXT[lang] else ""}
+    verdict = str((result.get("overall") or {}).get("verdict") or "no_data")
+    return {"verdict_text": text(lang, "verdict_" + verdict), "insights": build_insights(result, lang)}
 
 
 def _brand_known(rows: list[dict]) -> bool | None:

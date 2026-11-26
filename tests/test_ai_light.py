@@ -571,3 +571,12 @@ def test_b2b_is_asked_about_by_country_not_city():
 def test_demo_names_fall_back_to_a_generic_word():
     assert light.demo_names({"category": "hair salon"}, "en")[0] == "Hair Salon Plus"
     assert light.demo_names({"category": "יצרן קלסרים וציוד משרדי"}, "he")[0] == "שירותים פלוס"
+
+
+def test_result_carries_its_words_in_both_languages():
+    r = light.run_light_check(AUDITED, demo=True, lang="he")
+    assert r["by_lang"]["he"] == {"verdict_text": r["overall"]["verdict_text"], "insights": r["insights"]}
+    en = r["by_lang"]["en"]
+    assert en["verdict_text"] == light.TEXT["en"]["verdict_sometimes"]
+    assert en["insights"] and all(i.split(":")[0].isascii() for i in en["insights"])   # names may stay Hebrew
+    assert light.localize({"refused": "daily_limit", "retry_after_s": 3600}, "en")["reason"].endswith("about 1 hour.")

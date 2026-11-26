@@ -176,18 +176,19 @@ def ai_view(row: dict | None, lang: str) -> dict:
     if status != "done":
         return {"state": status, "recent": str(res.get("refused") or "").endswith("_recent")}
     overall = res.get("overall") or {}
+    words = (res.get("by_lang") or {}).get(lang) or {}       # both languages are stored; older rows: as asked
     rate = _num(overall.get("mention_rate"))
     per = res.get("per_engine") or {}
     engines = per.values() if isinstance(per, dict) else per
     return {"state": "done", "demo": bool(res.get("demo")),
             "rate": None if rate is None else round(rate * 100 if rate <= 1 else rate),
-            "verdict": str(overall.get("verdict_text") or ""),
+            "verdict": str(words.get("verdict_text") or overall.get("verdict_text") or ""),
             "engines": [{"label": str(e.get("label") or ""), "mentioned": e.get("mentioned_count", 0),
                          "asked": e.get("asked", 0)} for e in engines if isinstance(e, dict)],
             "competitors": [str(c.get("name")) for c in res.get("competitors_named") or [] if isinstance(c, dict)][:6],
             "sources": [{"domain": str(s.get("domain")), "own": bool(s.get("own"))}
                         for s in res.get("sources") or [] if isinstance(s, dict)][:8],
-            "insights": [str(i) for i in res.get("insights") or []][:6],
+            "insights": [str(i) for i in words.get("insights") or res.get("insights") or []][:6],
             "questions": [str(q.get("text") or q.get("prompt") or "") if isinstance(q, dict) else str(q)
                           for q in res.get("questions") or []][:4]}
 

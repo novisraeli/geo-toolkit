@@ -983,3 +983,20 @@ def test_speed_section_explains_a_missing_or_used_up_pagespeed_key():
     assert "daily limit" in speed_view(keyed, "en")["message"]
     assert speed_view({"pagespeed": {"available": True, "data": {"status": "unknown", "error": "timeout"}}},
                       "en")["message"] == ""
+
+
+def test_ai_result_follows_the_page_language(tmp_path):
+    """Asked for on the Hebrew page, read on the English one: verdict and insights switch language."""
+    import geo_ai_light
+    business = {"name": "מאפיית השקד", "domain": "demo-bakery.co.il", "category_he": "מאפייה", "category_en": "bakery",
+                "city": "רעננה", "country": "IL", "profile": "restaurant"}
+    real = geo_ai_light.run_light_check(business, demo=True, lang="he")
+    client, _ = make_client(tmp_path, engine=FakeEngine(ai_result=real), demo_site=True)
+    job_id = finished_job(client)
+    client.post("/api/ai-check", json={"job_id": job_id, "email": "a@b.co", "consent": True, "lang": "he"})
+    assert wait_ai(client, job_id)["status"] == "done"
+    he, en = client.get(f"/r/{job_id}").text, client.get(f"/en/r/{job_id}").text
+    assert real["overall"]["verdict_text"] in he and real["insights"][0].split(":")[0] in he
+    assert geo_ai_light.text("en", "verdict_" + real["overall"]["verdict"]) in en
+    assert real["by_lang"]["en"]["insights"][0].split(":")[0] in en
+    assert real["overall"]["verdict_text"] not in en
