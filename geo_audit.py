@@ -51,6 +51,8 @@ from bs4 import BeautifulSoup, NavigableString, Tag
 from bs4.dammit import UnicodeDammit
 from requests.structures import CaseInsensitiveDict
 
+import geo_fixes as F
+
 TOOL_NAME = "GEO-Audit-POC/0.1"
 USER_AGENT = f"Mozilla/5.0 (compatible; {TOOL_NAME})"
 ACCEPT_LANGUAGE = "he,en;q=0.8"
@@ -1765,7 +1767,7 @@ TITLES = {
 # Importance for the score. Each business-type profile (PROFILES) overrides some of these.
 WEIGHTS = {
     "crawlers": 10, "crawler_view": 8, "content": 9, "schema": 8, "phone": 7, "address": 7, "hours": 7,
-    "services": 6, "faq": 6, "reviews": 5, "meta": 5, "name_in_text": 5, "phone_consistency": 4, "prices": 4,
+    "services": 6, "faq": 6, "phone_consistency": 6, "reviews": 5, "meta": 5, "name_in_text": 5, "prices": 4,
     "https": 4, "headings": 3, "sitemap": 3, "links": 3, "mobile": 2, "training": 0, "llms": 0,
 }
 
@@ -2541,8 +2543,13 @@ def _skip_question(el: Tag) -> bool:
 
 
 def _answer_words(q: Tag, limit: int = 15, max_nodes: int = 600) -> int:
+    return len(_answer_text(q, limit, max_nodes).split())
+
+
+def _answer_text(q: Tag, limit: int = 15, max_nodes: int = 600) -> str:
+    """The text after a question, up to `limit` words or the next question / heading."""
     inside = {id(d) for d in q.descendants}
-    words = 0
+    words: list[str] = []
     for n, el in enumerate(q.next_elements):
         if n > max_nodes:
             break
@@ -2556,10 +2563,37 @@ def _answer_words(q: Tag, limit: int = 15, max_nodes: int = 600) -> int:
             continue
         if type(el) is NavigableString and not any(isinstance(p, Tag) and p.name in _SKIP_TEXT_TAGS
                                                    for p in el.parents):
-            words += len(el.split())
-            if words >= limit:
+            words += el.split()
+            if len(words) >= limit:
                 break
-    return words
+    return " ".join(words[:limit])
+
+
+def faq_qa(page: Page, max_words: int = 80) -> list[tuple[str, str]]:
+    """(question, answer text) for the questions faq_pairs() finds on the page."""
+    out = {}
+    for el in list(page.soup.find_all(QUESTION_TAGS)) + list(page.soup.find_all(class_=QUESTION_CLASS_RE)):
+        q = re.sub(r"\s+", " ", el.get_text(" ", strip=True))
+        if q in out or not _is_question_text(q) or _skip_question(el):
+            continue
+        answer = _answer_text(el, max_words)
+        if len(answer.split()) >= 15:
+            out[q] = answer
+    return list(out.items())
+
+
+def collect_faq(ctx: Context) -> list[tuple[str, str]]:
+    """The site's own questions and answers (template questions repeated on most pages left out)."""
+    def make():
+        per_page = {p.url: faq_qa(p) for p in ctx.pages}
+        seen: dict[str, int] = {}
+        for qa in per_page.values():
+            for q, _ in qa:
+                seen[q] = seen.get(q, 0) + 1
+        boiler = {q for q, n in seen.items() if n >= 3 and n > len(ctx.pages) / 2}
+        pairs = {q: a for qa in per_page.values() for q, a in qa if q not in boiler}
+        return list(pairs.items())
+    return _cached(ctx, "faq", make)
 
 
 def faq_pairs(page: Page) -> list[str]:
@@ -2646,18 +2680,43 @@ def check_reviews(ctx: Context) -> Check:
                   "Ask happy customers for Google reviews, and show a few short testimonials on your homepage.")
 
 
+TITLE_LIMIT, DESC_LIMIT = 65, 170     # a little over what search results show (about 60 and 155)
+
+
+def meta_problems(ctx: Context) -> list[str]:
+    """What's wrong with the homepage title and meta description, in plain words."""
+    title, desc = ctx.home.title.strip(), meta_content(ctx.home)
+    out = []
+    segs = [s for s in re.split(r"\s+[|\-–—:]\s+", title) if s.strip()]
+    if not title:
+        out.append("there's no page title")
+    elif all(GENERIC_NAME_RE.match(s.strip()) for s in segs):
+        out.append(f"the page title ('{title}') is generic")
+    else:
+        if len(title) > TITLE_LIMIT:
+            out.append(f"the page title is long ({len(title)} characters; about 60 show in search results)")
+        names = [n for n, _ in business_names(ctx).values()]
+        if names and not any(squash(n) in squash(title) for n in names):
+            out.append("the page title doesn't mention your business name")
+    if not desc:
+        out.append("there's no page description (meta description)")
+    elif len(desc) < 50:
+        out.append(f"the page description is very short ({len(desc)} characters)")
+    elif len(desc) > DESC_LIMIT:
+        out.append(f"the page description is long ({len(desc)} characters; about 155 show in search results)")
+    return out
+
+
 def check_meta(ctx: Context) -> Check:
-    home = ctx.home
-    title = home.title
-    desc_tag = home.soup.find("meta", attrs={"name": re.compile("^description$", re.I)})
-    desc = str(desc_tag.get("content") or "").strip() if desc_tag else ""
-    if title and len(desc) >= 50:
+    title = ctx.home.title
+    problems = meta_problems(ctx)
+    if not problems:
         return _check("meta", "pass", f"Title: “{title[:70]}”")
-    missing = [n for n, v in (("page title", title), ("summary (meta description)", len(desc) >= 50)) if not v]
-    return _check("meta", "warn", f"Missing or too short: {', '.join(missing)}.",
+    return _check("meta", "warn", _human_list(problems).capitalize() + ".",
                   "The title and summary are often the first thing a search or AI tool reads about a page.",
-                  f"Use a title like '{guess_business_name(home) or 'Your Business'} | What you do in Your Town', "
-                  "and a one- or two-sentence summary of what you offer and where.")
+                  f"Use a title like '{guess_business_name(ctx.home) or 'Your Business'} | What you do in Your Town' "
+                  "(up to about 60 characters), and a one- or two-sentence summary of what you offer and where "
+                  "(up to about 155). A suggestion is in the HTML report.")
 
 
 def check_headings(ctx: Context) -> Check:
@@ -2822,29 +2881,220 @@ def score(checks: list[Check]) -> int | None:
 
 
 def build_schema_snippet(ctx: Context) -> str:
-    """A starter LocalBusiness JSON-LD block, pre-filled with whatever we detected."""
-    merged = ctx.schema.merged
-    phone = merged.get("telephone") or (ctx.tel_links[0] if ctx.tel_links else None) or \
-        (ctx.text_phones[0] if ctx.text_phones else None)
-    street = STREET_RE.search(ctx.all_text)
-    home = ctx.home
-    data = {
-        "@context": "https://schema.org",
-        "@type": "LocalBusiness  (or a more specific type, e.g. Store, ProfessionalService)",
-        "name": merged.get("name") or (guess_business_name(home) if home else "") or "FILL IN: business name",
-        "url": home.url if home else ctx.snap.requested_url,
-        "telephone": phone or "FILL IN: phone",
-        "address": merged.get("address") or {
-            "@type": "PostalAddress",
-            "streetAddress": street.group() if street else "FILL IN",
-            "addressLocality": "FILL IN: city",
-            "postalCode": "FILL IN",
-            "addressCountry": "FILL IN: e.g. US",
-        },
-        "openingHours": merged.get("openingHours") or ["Mo-Fr 09:00-18:00  (FILL IN)", "Sa 10:00-14:00  (FILL IN)"],
-        "sameAs": ["FILL IN: your Google Business Profile, Facebook, Yelp links"],
-    }
-    return '<script type="application/ld+json">\n' + json.dumps(data, indent=2, ensure_ascii=False) + "\n</script>"
+    """Schema.org JSON-LD for the business (the profile's type), pre-filled with what we detected."""
+    return F.business_jsonld(extract_facts(ctx))
+
+
+# ------------------------------------------------------- facts for the fixes
+
+# Words that pick a more specific schema.org type within a profile, first match wins.
+SCHEMA_TYPE_WORDS = [
+    ("clinic", r"dental|dentist|שיניים|דנטל|אורתודונט", "Dentist"),
+    ("clinic", r"beauty salon|מכון יופי|קוסמטי", "BeautySalon"),
+    ("clinic", r"hair salon|מספרה", "HairSalon"),
+    ("clinic", r"physiotherap|פיזיותרפ", "Physiotherapy"),
+    ("clinic", r"veterinar|וטרינר", "VeterinaryCare"),
+    ("restaurant", r"bakery|מאפי|קונדיטור", "Bakery"),
+    ("restaurant", r"\bcafe\b|café|coffee shop|בית קפה|בית הקפה", "CafeOrCoffeeShop"),
+    ("professional_service", r"lawyer|attorney|law firm|עורך דין|עורכת דין|עורכי דין|עו[\"״]ד", "LegalService"),
+    ("professional_service", r"accountant|accounting|\bcpa\b|רואה חשבון|רואי חשבון|רו[\"״]ח", "AccountingService"),
+    ("professional_service", r"insurance|ביטוח", "InsuranceAgency"),
+    ("professional_service", r"notary|נוטריון", "Notary"),
+    ("home_service", r"plumb|אינסטלט", "Plumber"),
+    ("home_service", r"electrician|חשמלאי", "Electrician"),
+    ("home_service", r"locksmith|מנעולן", "Locksmith"),
+    ("home_service", r"roofing|roofer|איטום גגות", "RoofingContractor"),
+    ("home_service", r"hvac|air condition|מיזוג|מזגנ", "HVACBusiness"),
+    ("home_service", r"moving company|movers|הובלות", "MovingCompany"),
+    ("home_service", r"renovat|remodel|general contractor|שיפוצ|קבלן", "GeneralContractor"),
+]
+DEFAULT_SCHEMA_TYPE = {"general": "LocalBusiness", "local_shop": "Store", "restaurant": "Restaurant",
+                       "clinic": "MedicalClinic", "professional_service": "ProfessionalService",
+                       "home_service": "HomeAndConstructionBusiness", "b2b": "Organization"}
+GENERIC_BIZ_TYPES = {"LocalBusiness", "HomeAndConstructionBusiness", "ProfessionalService", "MedicalBusiness",
+                     "HealthAndBeautyBusiness", "FoodEstablishment", "FinancialService"}
+
+
+def choose_schema_type(ctx: Context) -> str:
+    """The schema.org type for the snippet: a specific type the site already uses for this profile,
+    else one picked from the site's words (Dentist, Bakery, LegalService, Plumber ...), else the
+    profile's default (Organization for B2B: schema.org has no 'Manufacturer' type)."""
+    pid = ctx.profile.id
+    used = sorted(t for t in ctx.schema.types if t in SCHEMA_PROFILES.get(pid, set()) and t not in GENERIC_BIZ_TYPES)
+    if used:
+        return used[0]
+    text = prominent_text(ctx) + " " + ctx.all_text[:5000]
+    for p, rx, typ in SCHEMA_TYPE_WORDS:
+        if p == pid and re.search(rx, text, re.I):
+            return typ
+    return DEFAULT_SCHEMA_TYPE.get(pid, "LocalBusiness")
+
+
+def _category(ctx: Context, lang: str, names: list[str]) -> str:
+    """What the business is, from the homepage title ('Name | Office supplies and binders'), if it says."""
+    segs = [s.strip() for s in re.split(r"\s+[|\-–—:]\s+", ctx.home.title) if s.strip()][1:]
+    for s in segs:
+        right_script = bool(HEB_LETTER_RE.search(s)) == (lang == "he")
+        if (right_script and len(s.split()) <= 6 and not GENERIC_NAME_RE.match(s) and not find_cities(s)
+                and not any(squash(n) and squash(n) in squash(s) for n in names)):
+            return s
+    return ""
+
+
+def _address_facts(ctx: Context, merged: dict) -> dict:
+    addr = merged.get("address")
+    addr = addr[0] if isinstance(addr, list) and addr else addr
+    if isinstance(addr, dict):
+        return {k: str(addr.get(src) or "").strip() for k, src in (
+            ("street", "streetAddress"), ("city", "addressLocality"), ("postal_code", "postalCode"),
+            ("country", "addressCountry"))}
+    m = STREET_RE.search(ctx.all_text)
+    if not m:
+        return {}
+    around = ctx.all_text[m.start(): m.end() + 40]
+    city = (find_cities(around) or [""])[0]
+    text = m.group().strip()
+    if re.match(r"קיבוץ|מושב", text):
+        return {"city": text, "address_text": text}
+    return {"street": re.sub(rf",?\s*{re.escape(city)}$", "", text).strip(" ,") if city else text,
+            "city": city, "address_text": text}
+
+
+def extract_facts(ctx: Context) -> F.BusinessFacts:
+    """What we know about the business, for the ready-to-paste fixes."""
+    def make():
+        lang = site_language(ctx)
+        names = business_names(ctx)
+        other = "en" if lang == "he" else "he"
+        primary = names.get(lang) or names.get(other)
+        name = primary[0] if primary else (guess_business_name(ctx.home) if ctx.home else "")
+        alt = names[other][0] if other in names and names[other][0] != name else ""
+        items, merged = business_items(ctx)
+        hits = collect_phone_hits(ctx)
+        counts: dict[str, int] = {}
+        for h in hits:
+            if h.channel in ("call", "text", "schema") and not h.problem:
+                counts[h.key] = counts.get(h.key, 0) + 1
+        main = max(counts, key=counts.get) if counts else ""
+        wa = next((h for h in hits if h.channel == "whatsapp" and not h.problem), None)
+        main_hit = next((h for h in hits if h.key == main), None) or wa
+        emails = [unquote(str(a["href"])[7:]).split("?")[0] for p in ctx.pages for a in p.soup.find_all("a", href=True)
+                  if str(a["href"]).lower().startswith("mailto:")] + EMAIL_RE.findall(ctx.all_text)
+        home = ctx.home
+        logo = merged.get("logo")
+        logo = logo.get("url", "") if isinstance(logo, dict) else logo if isinstance(logo, str) else ""
+        if not logo and home is not None:
+            img = next((i for i in home.soup.find_all("img") if is_logo(i) and i.get("src")), None)
+            logo = urljoin(home.url, str(img["src"])) if img else ""
+        same_as = [str(x) for x in (merged.get("sameAs") if isinstance(merged.get("sameAs"), list) else [])]
+        same_as += [str(a["href"]).split("?")[0] for a in (home.soup.find_all("a", href=True) if home else [])
+                    if SOCIAL_RE.search(str(a["href"])) and not re.search(r"share|intent|/plugins/", str(a["href"]))]
+        brands = []
+        for u in site_links(ctx):
+            m = re.search(r"/(?:brands?|מותגים)/([^/]+)/?$", unquote(urlsplit(u).path), re.I)
+            if m:
+                slug = m.group(1)
+                brands.append(slug if HEB_LETTER_RE.search(slug) else slug.replace("-", " ").title())
+        hours = merged.get("openingHours")
+        addr = _address_facts(ctx, merged)
+        key_main = main or (wa.key if wa else "")
+        country = addr.get("country") or ("IL" if lang == "he" or re.match(r"0|\*|1(?:599|700|800)", key_main)
+                                          else "US" if key_main.startswith("+1") else "")
+        labels = link_labels(ctx)
+        key_pages = [(labels.get(url_key(p.url)) or re.split(r"\s+[|\-–—]\s+", p.title)[0] or p.url, p.url)
+                     for p in ctx.pages[1:]]
+        menu = next((u for u in site_links(ctx) if re.search(r"menu|תפריט", unquote(urlsplit(u).path), re.I)), "")
+        return F.BusinessFacts(
+            lang=lang, profile=ctx.profile.id, schema_type=choose_schema_type(ctx), name=name, alt_name=alt,
+            url=home.url if home else ctx.snap.requested_url,
+            phone=main_hit.display if main_hit else "", phone_intl=intl_phone(main_hit.key) if main_hit else "",
+            whatsapp=f"https://wa.me/{re.sub(r'[^0-9]', '', intl_phone(wa.key))}" if wa else "",
+            email=next(iter(dict.fromkeys(emails)), ""), street=addr.get("street", ""), city=addr.get("city", ""),
+            postal_code=addr.get("postal_code", ""), country=country, address_text=addr.get("address_text", ""),
+            hours_seen=find_hours(ctx.all_text) or "",
+            opening_hours=hours if isinstance(hours, list) else [hours] if isinstance(hours, str) else [],
+            logo=logo, image=meta_content(home, prop="og:image") if home else "",
+            same_as=list(dict.fromkeys(same_as)), title=home.title if home else "",
+            description=meta_content(home) if home else "",
+            category=_category(ctx, lang, [n for n, _ in names.values()]) if home else "",
+            area_served=service_area_towns(ctx.all_text) or _schema_area(merged), brands=list(dict.fromkeys(brands)),
+            menu_url=menu, key_pages=key_pages, faq=collect_faq(ctx))
+    return _cached(ctx, "facts", make)
+
+
+def suggest_robots(ctx: Context) -> F.RobotsSuggestion:
+    """robots.txt that lets the AI search crawlers read the homepage and the key pages we scanned."""
+    sitemap = ctx.snap.sitemap.url if ctx.snap.sitemap.ok else ""
+    if ctx.robots_state == "server_error":
+        text = "User-agent: *\nAllow: /\n" + (f"\nSitemap: {sitemap}\n" if sitemap else "")
+        return F.RobotsSuggestion(text, ["A simple file that loads, instead of the server error."],
+                                  list(SEARCH_CRAWLERS))
+    existing = ctx.snap.robots.text if ctx.robots_state == "ok" else ""
+    paths = [urlsplit(p.url).path or "/" for p in ctx.pages[1:]]
+    return F.merge_robots(existing, list(SEARCH_CRAWLERS), paths, robots_allows, sitemap, list(TRAINING_CRAWLERS))
+
+
+def build_fixes(ctx: Context, checks: list[Check], platform: F.Platform) -> list[F.Fix]:
+    """One fix per non-passing scored check (plus optional extras), with a ready-to-paste snippet where
+    we can write one, ranked by impact x ease. Impact = the score points the fix is worth."""
+    facts = extract_facts(ctx)
+    lang = facts.lang
+    total = sum(c.weight for c in checks if c.weight and c.status in POINTS) or 1
+    where = lambda kind: F.where_to_put(platform, kind)  # noqa: E731
+    code = {"snippet_lang": "code"}
+    fixes = []
+    for c in checks:
+        if not c.weight or c.status not in ("fail", "warn"):
+            continue
+        fid, kw = c.id, {"where_to_put": where("content")}
+        if c.id == "crawlers":
+            if "noindex" in c.found or "not to list it" in c.found:
+                fid, kw = "noindex", {"where_to_put": where("noindex")}
+            else:
+                rs = suggest_robots(ctx)
+                kw = {"where_to_put": where("robots")}
+                if rs.unblocked:
+                    kw.update(code, snippet=rs.text, snippet_type="robots.txt",
+                              how=F.FIX_TEXT["crawlers"][1][2] + " What changes: " + " ".join(rs.changes)
+                              + " Training crawlers (GPTBot, ClaudeBot, Google-Extended, CCBot ...) are left as "
+                                "they are: whether AI companies may train on your site is your choice.")
+        elif c.id == "crawler_view":
+            kw = {"where_to_put": where("firewall")}
+        elif c.id == "content":
+            kw["effort"] = "medium" if c.status == "warn" else "hard"
+        elif c.id == "schema":
+            kw.update(code, snippet=F.business_jsonld(facts), snippet_type="json-ld", where_to_put=where("jsonld"))
+            if facts.schema_type == "Organization":
+                kw["how"] = (F.FIX_TEXT["schema"][1][2] + " schema.org has no separate 'Manufacturer' type: "
+                             "Organization with your brands and a sales contact is the standard way to describe one.")
+        elif c.id == "name_in_text":
+            kw.update(snippet=F.name_text(facts), snippet_type="text", snippet_lang=lang)
+        elif c.id == "phone_consistency" and c.status == "fail":
+            fid = "phone_malformed"
+        elif c.id == "services" and ctx.profile.products_count_as_services:
+            fid = "products"
+        elif c.id == "faq":
+            if "couldn't read its questions" in c.found:
+                fid = "faq_unreadable"
+            else:
+                kw.update(snippet=F.faq_suggestions_text(ctx.profile.id, lang), snippet_type="text",
+                          snippet_lang=lang, where_to_put=where("faq"))
+        elif c.id == "meta":
+            kw.update(snippet=F.title_meta_text(facts), snippet_type="meta", snippet_lang=lang,
+                      where_to_put=where("meta"))
+        elif c.id in ("https", "sitemap", "mobile", "links", "headings", "reviews", "prices"):
+            kw["where_to_put"] = ""
+        impact = 100 * c.weight * (1 - POINTS[c.status]) / total
+        fixes.append(F.make_fix(fid, c.id, impact, c.status, **kw))
+    faq = next((c for c in checks if c.id == "faq"), None)
+    pairs = collect_faq(ctx)
+    if faq and faq.status == "pass" and "FAQPage" not in ctx.schema.types and len(pairs) >= 2:
+        fixes.append(F.make_fix("faq_schema", "faq", 100 * faq.weight * 0.25 / total, "optional", **code,
+                                snippet=F.faq_jsonld(pairs), snippet_type="json-ld", where_to_put=where("jsonld")))
+    if ctx.snap.llms_found is False and ctx.home is not None and not ctx.problem:
+        fixes.append(F.make_fix("llms", "llms", 0, "optional", snippet=F.llms_txt(facts), snippet_type="llms.txt",
+                                snippet_lang=lang, where_to_put=where("llms")))
+    return F.rank_fixes(fixes)
 
 
 # -------------------------------------------------------------------------- audit
@@ -2882,6 +3132,15 @@ def audit(url: str, session=None, now: dt.datetime | None = None, max_pages: int
     result.profile = {"id": ctx.profile.id, "label": ctx.profile.label, "source": ctx.profile_source,
                       "reason": ctx.profile_reason}
     result.language = site_language(ctx)
+    pages = ctx.pages or ([snap.home] if snap.home else [])
+    platform = F.detect_platform([(p.html, p.headers) for p in pages])
+    result.platform = platform.__dict__.copy()
+    result.fixes = build_fixes(ctx, checks, platform)
+    by_check = {c.id: c for c in checks}
+    for fx in result.fixes:      # the check's own section in the report shows the same snippet
+        c = by_check.get(fx.check_id)
+        if c is not None and fx.snippet and c.status in ("fail", "warn"):
+            c.snippet = fx.snippet
     result.checks = checks
     result.score = score(checks)
     return result
@@ -3139,8 +3398,9 @@ def render_html(result: AuditResult) -> str:
 
 
 def result_to_json(result: AuditResult) -> dict:
-    d = {k: v for k, v in result.__dict__.items() if k != "checks"}
-    d["checks"] = [c.__dict__ for c in result.checks]
+    d = {k: v for k, v in result.__dict__.items() if k not in ("checks", "fixes")}
+    d["checks"] = [dict(c.__dict__) for c in result.checks]
+    d["fixes"] = [dict(f.__dict__) for f in result.fixes]
     return d
 
 
