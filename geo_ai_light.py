@@ -11,7 +11,8 @@ small-business owner: "do AI assistants mention or recommend me?"
                     ask=None, budget=None, email=None)     -> result dict (see run_light_check)
     Budget(db_path)                                          SQLite cost guard (daily, domain, email, dollars)
 
-Every engine call, parser and measurement comes from geo_visibility.py. Paid calls only happen
+Every engine call, parser, measurement and price comes from geo_visibility.py (run_all with
+progress=False, per_answer_cost, simple_names). Paid calls only happen
 when a key is set for an engine; with no key (or demo=True) the result is sample data marked
 "demo": true. Env: AI_CHECK_DAILY_LIMIT (default 20), AI_CHECK_DAILY_USD (default 2.00).
 """
@@ -340,10 +341,8 @@ NOT_KNOWN = re.compile(r"(?:could ?n[o']t|can ?n[o']t|cannot|was ?n[o']t able to
                        r"|not aware of|לא מצאתי|אין לי מידע|לא מכיר|לא הצלחתי למצוא|אין מידע", re.I)
 
 
-def per_answer_cost(engine: str, level: str = "typical") -> float:
-    p = gv.PRICE_ASSUMPTIONS[engine]
-    u = p[level]
-    return u["in"] * p["usd_per_m_in"] / 1e6 + u["out"] * p["usd_per_m_out"] / 1e6 + u["searches"] * p["usd_per_search"]
+per_answer_cost = gv.per_answer_cost       # dollars for one answer (kept here for older callers)
+simple_names = gv.simple_names             # the business names an answer lists (free --extract stand-in)
 
 
 def cheapest_engines(n: int = 2) -> list[str]:
@@ -355,43 +354,6 @@ def estimate_check_cost(questions: list[dict], engines) -> dict:
     """{"typical", "high"} dollars for one run of each question on each engine (gv.estimate_cost)."""
     est = gv.estimate_cost({"prompts": questions}, list(engines), 1, False)
     return {"typical": round(est["typical"], 4), "high": round(est["high"], 4)}
-
-
-def _lead_name(body: str) -> str:
-    """The name at the start of a list item: the bold part, else the text before ' - ' or ':'."""
-    body = body.strip()
-    bold = re.match(r"\*\*(.+?)\*\*|__(.+?)__", body)
-    lead = (bold.group(1) or bold.group(2)) if bold else re.split(r"\s+[-–—]\s+|:\s|\s\(|,\s", body, 1)[0]
-    lead = re.sub(r"\[\d{1,3}\]", "", lead).strip(" *_#.:-–—")
-    return lead if 1 < len(lead) <= 60 and len(lead.split()) <= 6 and "?" not in lead else ""
-
-
-def simple_names(text: str) -> list[str]:
-    """Free, local stand-in for --extract: the lead name of each top-level list item or table row.
-    Uses geo_visibility's list and table patterns; plain prose yields nothing."""
-    names, header = [], True
-    for line in gv.clean_text(text).splitlines():
-        s = line.strip()
-        if gv.SOURCES_HEADING.match(s):
-            break
-        if s.startswith("|"):
-            if gv.TABLE_SEP.match(s):
-                continue
-            cells = [c.strip() for c in s.strip("|").split("|")]
-            if header:          # first row of a table is its header
-                header = False
-                continue
-            name = next((_lead_name(c) for c in cells if c and not re.fullmatch(r"#?\d{1,3}\.?", c)), "")
-            if name:
-                names.append(name)
-            continue
-        header = True
-        m = gv.LIST_ITEM.match(line)
-        if m and not m["indent"]:
-            name = _lead_name(m["body"])
-            if name:
-                names.append(name)
-    return list(dict.fromkeys(names))
 
 
 def _business_cfg(business: dict) -> dict:
@@ -536,8 +498,8 @@ def run_light_check(business: dict, *, engines=DEFAULT_ENGINES, keys: dict | Non
     cfg = {"business": biz, "prompts": questions, "competitors": list(business.get("competitors") or []),
            "engines": {e: dict(gv.DEFAULT_ENGINES[e]) for e in used}}
     try:
-        results, _ = gv.run_all(cfg, keys, ask, runs=1, workers=WORKERS,
-                                extract=lambda question, answer, tag: simple_names(answer))
+        results, _ = gv.run_all(cfg, keys, ask, runs=1, workers=WORKERS, progress=False,
+                                extract=lambda question, answer, tag: gv.simple_names(answer))
     except BaseException:
         if check_id is not None:
             budget.finish(check_id, failed=True)

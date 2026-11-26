@@ -580,3 +580,9 @@ def test_result_carries_its_words_in_both_languages():
     assert en["verdict_text"] == light.TEXT["en"]["verdict_sometimes"]
     assert en["insights"] and all(i.split(":")[0].isascii() for i in en["insights"])   # names may stay Hebrew
     assert light.localize({"refused": "daily_limit", "retry_after_s": 3600}, "en")["reason"].endswith("about 1 hour.")
+
+
+def test_light_check_uses_geo_visibility_helpers_and_prints_nothing(capsys):
+    assert light.per_answer_cost is gv.per_answer_cost and light.simple_names is gv.simple_names
+    light.run_light_check(AUDITED, demo=True, lang="he")
+    assert capsys.readouterr().out == ""

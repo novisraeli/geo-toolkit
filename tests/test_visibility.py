@@ -818,3 +818,23 @@ def test_reports_are_saved_before_printing(monkeypatch, tmp_path):
                  "--jsonl", str(out["jsonl"])])
     assert all(p.exists() for p in out.values())
     assert len(json.loads(out["json"].read_text(encoding="utf-8"))["results"]) == 40
+
+
+def test_run_all_progress_can_be_switched_off(cfg, capsys):
+    gv.run_all(cfg, {"openai": "k"}, lambda job: {"text": "x", "citations": []}, 1)
+    assert "10/10 answers collected" in capsys.readouterr().out          # the CLI behaviour is unchanged
+    gv.run_all(cfg, {"openai": "k"}, lambda job: {"text": "x", "citations": []}, 1, progress=False)
+    assert capsys.readouterr().out == ""                                 # quiet for the web server's threads
+
+
+def test_per_answer_cost_is_public_and_feeds_the_estimate(cfg):
+    est = gv.estimate_cost(cfg, ["gemini", "openai"], 2, True)
+    n = len(cfg["prompts"]) * 2
+    assert est["rows"]["gemini"]["typical"] == pytest.approx(n * gv.per_answer_cost("gemini"))
+    assert est["rows"]["extract"]["high"] == pytest.approx(2 * n * gv.per_answer_cost("extract", "high"))
+    assert gv.per_answer_cost("openai", "high") > gv.per_answer_cost("openai") > 0
+
+
+def test_simple_names_lists_the_businesses_an_answer_names():
+    assert gv.simple_names("1. **OfficePro** - big\n2. Paper & Co: cheap\n\nSources:\n- yelp.com") == \
+        ["OfficePro", "Paper & Co"]

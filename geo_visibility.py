@@ -758,6 +758,43 @@ def list_rank(text: str, pats: list[re.Pattern]) -> int | None:
     return None
 
 
+def _lead_name(body: str) -> str:
+    """The name at the start of a list item: the bold part, else the text before ' - ' or ':'."""
+    body = body.strip()
+    bold = re.match(r"\*\*(.+?)\*\*|__(.+?)__", body)
+    lead = (bold.group(1) or bold.group(2)) if bold else re.split(r"\s+[-–—]\s+|:\s|\s\(|,\s", body, 1)[0]
+    lead = re.sub(r"\[\d{1,3}\]", "", lead).strip(" *_#.:-–—")
+    return lead if 1 < len(lead) <= 60 and len(lead.split()) <= 6 and "?" not in lead else ""
+
+
+def simple_names(text: str) -> list[str]:
+    """Free, local stand-in for --extract: the lead name of each top-level list item or table row.
+    Uses the same list and table patterns as list_rank; plain prose yields nothing."""
+    names, header = [], True
+    for line in clean_text(text).splitlines():
+        s = line.strip()
+        if SOURCES_HEADING.match(s):
+            break
+        if s.startswith("|"):
+            if TABLE_SEP.match(s):
+                continue
+            cells = [c.strip() for c in s.strip("|").split("|")]
+            if header:          # first row of a table is its header
+                header = False
+                continue
+            name = next((_lead_name(c) for c in cells if c and not re.fullmatch(r"#?\d{1,3}\.?", c)), "")
+            if name:
+                names.append(name)
+            continue
+        header = True
+        m = LIST_ITEM.match(line)
+        if m and not m["indent"]:
+            name = _lead_name(m["body"])
+            if name:
+                names.append(name)
+    return list(dict.fromkeys(names))
+
+
 def analyze_answer(ans: dict, prompt: dict, engine: str, run: int, biz: dict, pats: list[re.Pattern],
                    comp_pats: dict, named: list[str] | None) -> dict:
     """Everything measured about one answer."""
@@ -790,13 +827,14 @@ def error_row(prompt: dict, engine: str, run: int, error: str) -> dict:
 # -------------------------------------------------------------------------- run
 
 def run_all(cfg: dict, keys: dict[str, str], ask, runs: int, workers: int = 4, extract=None,
-            on_result=None) -> tuple[list[dict], dict]:
+            on_result=None, progress: bool = True) -> tuple[list[dict], dict]:
     """Ask every question `runs` times on every engine that has a key.
 
     keys:      engine -> API key; engines without a key are skipped.
     ask:       ask(job) -> answer dict; job holds engine, prompt, run, tag, info, key, country.
     extract:   optional extract(question, answer_text, tag) -> names, for --extract.
     on_result: called with each finished result row as it arrives (used to append to the JSONL file).
+    progress:  print 'n/N answers collected' (the CLI); False for servers and background threads.
     """
     biz, country = cfg["business"], cfg["business"].get("country", "")
     active = {n: dict(e) for n, e in cfg["engines"].items() if keys.get(n)}
@@ -843,8 +881,10 @@ def run_all(cfg: dict, keys: dict[str, str], ask, runs: int, workers: int = 4, e
             results.append(row)
             if on_result:
                 on_result(row)
-            print(f"\r  {i}/{len(jobs)} answers collected", end="", flush=True)
-    print()
+            if progress:
+                print(f"\r  {i}/{len(jobs)} answers collected", end="", flush=True)
+    if progress:
+        print()
     order = {(p["text"], e, r): i for i, (_, p, e, r) in enumerate(jobs)}
     results.sort(key=lambda x: order[(x["prompt"], x["engine"], x["run"])])
     return results, active
@@ -939,23 +979,27 @@ def recommend(s: dict, cfg: dict, active: dict) -> list[dict]:
     return recs
 
 
+def per_answer_cost(engine: str, level: str = "typical") -> float:
+    """Estimated dollars for one answer from `engine` (or "extract"), at level "typical" or "high",
+    from PRICE_ASSUMPTIONS: tokens in and out plus web searches."""
+    p = PRICE_ASSUMPTIONS[engine]
+    u = p[level]
+    return u["in"] * p["usd_per_m_in"] / 1e6 + u["out"] * p["usd_per_m_out"] / 1e6 + u["searches"] * p["usd_per_search"]
+
+
 def estimate_cost(cfg: dict, engines: list[str], runs: int, extract: bool) -> dict:
     """Rough dollar range for a run, from PRICE_ASSUMPTIONS. Returns per-row and total (typical, high)."""
-    def per_answer(p: dict, level: str) -> float:
-        u = p[level]
-        return u["in"] * p["usd_per_m_in"] / 1e6 + u["out"] * p["usd_per_m_out"] / 1e6 + u["searches"] * p["usd_per_search"]
-
     answers = len(cfg["prompts"]) * runs
     rows = {}
     for e in engines:
         p = PRICE_ASSUMPTIONS.get(e)
         if p:
-            rows[e] = {"calls": answers, "typical": answers * per_answer(p, "typical"),
-                       "high": answers * per_answer(p, "high"), "assumed_model": p["model"]}
+            rows[e] = {"calls": answers, "typical": answers * per_answer_cost(e, "typical"),
+                       "high": answers * per_answer_cost(e, "high"), "assumed_model": p["model"]}
     if extract:
         p, calls = PRICE_ASSUMPTIONS["extract"], answers * len(engines)
-        rows["extract"] = {"calls": calls, "typical": calls * per_answer(p, "typical"),
-                           "high": calls * per_answer(p, "high"), "assumed_model": p["model"]}
+        rows["extract"] = {"calls": calls, "typical": calls * per_answer_cost("extract", "typical"),
+                           "high": calls * per_answer_cost("extract", "high"), "assumed_model": p["model"]}
     return {"rows": rows, "typical": sum(r["typical"] for r in rows.values()),
             "high": sum(r["high"] for r in rows.values())}
 
