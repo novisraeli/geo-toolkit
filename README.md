@@ -1,12 +1,19 @@
 # GEO toolkit (proof of concept)
 
-Two tools for checking how visible a business is to AI assistants.
+A free website check for small businesses (Israel first, so Hebrew first): the owner enters their
+site's address and gets a plain-language report on their SEO and on how ready they are for AI
+assistants (GEO = Generative Engine Optimization), with the fixes that matter most first and
+ready-to-paste snippets. Leaving an email runs a light check of whether AI assistants actually
+mention the business. It's the front door for a "we fix it for you" service.
 
 | File | What it does |
 |---|---|
-| `geo_audit.py` | Scans a website for the things AI assistants look for, ranks what to fix first for the kind of business, and writes an HTML report with ready-to-paste fixes. Understands English and Hebrew sites. |
-| `geo_fixes.py` | The fix generators the audit uses (robots.txt, schema.org JSON-LD, FAQ, title/description, llms.txt, platform steps). No network access; reusable on its own. |
-| `geo_visibility.py` | Asks ChatGPT, Claude, Gemini and Perplexity real customer questions (with web search on) and measures whether the business is mentioned, whether its site is cited, and who gets recommended instead. |
+| `web/` | The website (FastAPI): Hebrew at `/`, English at `/en`, reports at `/r/<id>`, privacy notice at `/privacy`. See `web/README.md`. |
+| `geo_audit.py` | Crawls a site once and runs the GEO checks (AI crawler access, readable text, business data, name, phone, address, hours, services, FAQ ...), the business-type profile, the score, the ranked fixes and the business facts (name, category, city). Every check in English and Hebrew. CLI writes an HTML report. |
+| `geo_fixes.py` | The fix generators the audit uses (robots.txt, schema.org JSON-LD, FAQ, title/description, llms.txt, platform steps), in English and Hebrew. No network access. |
+| `geo_seo.py` | Classic SEO checks (titles, descriptions, headings, canonical, images, links ...) and Google PageSpeed / Core Web Vitals, in Hebrew or English. Works on the same crawl. |
+| `geo_ai_light.py` | The website's light AI-presence check: 3 recommendation questions and 1 by name, on 1-2 cheap engines, with daily / dollar / per-site / per-email caps. Sample answers (labelled) when no keys are set. |
+| `geo_visibility.py` | The full checker: asks ChatGPT, Claude, Gemini and Perplexity real customer questions (with web search on) and measures mentions, citations, rank and who gets recommended instead. |
 | `classerica.json` | Test config for Classerica: 10 questions in Hebrew and English. Copy it to make configs for other businesses. |
 
 ## Setup
@@ -15,7 +22,27 @@ Two tools for checking how visible a business is to AI assistants.
 pip install -r requirements.txt
 ```
 
-(`requests` and `beautifulsoup4` for the tools; `pytest` only for the tests.)
+(`requests` and `beautifulsoup4` for the tools, FastAPI / uvicorn / Jinja2 for the website, `pytest`
+and `httpx` for the tests.)
+
+## The website
+
+```
+python -m uvicorn web.app:app --port 8000          # then open http://localhost:8000
+.venv\Scripts\python.exe -m uvicorn web.app:app --port 8000      # Windows
+```
+
+No keys needed: the AI check shows labelled sample answers unless `AI_CHECK_MODE=live` is set (paid).
+Speed data needs a free `PAGESPEED_API_KEY` (Google gives keyless callers no quota). `DEMO_SITE=1`
+audits a bundled sample bakery site with no internet. All settings: `web/README.md`.
+
+## The command-line tools
+
+```
+python geo_audit.py https://www.classerica.com/ --json out.json     # GEO audit + HTML report
+python geo_seo.py classerica.com --lang en --no-pagespeed            # SEO checks
+python geo_visibility.py classerica.json --demo                      # AI visibility, free sample answers
+```
 
 ## 1. Website audit (free, no keys needed)
 
@@ -61,24 +88,33 @@ reviews, title and description, headings, HTTPS, sitemap, mobile, broken menu li
 fixes ranked by impact × ease, each with why it matters and how); the score; every fix with its
 **ready-to-paste snippet** (copy button) and where to put it on the detected platform (Wix,
 WordPress + Yoast / Rank Math, Shopify, Squarespace, Weebly / Square, GoDaddy, Webflow or a custom
-site); what's already working; what matters less for this type; technical details. The report
-text is English; snippet text follows the site's language (Hebrew snippets read right to left).
+site); what's already working; what matters less for this type; technical details. The CLI's HTML
+report is English (the website shows the same checks in Hebrew or English); snippet text follows
+the site's language (Hebrew snippets read right to left).
 Snippets: a merged robots.txt that lets the AI search crawlers in and keeps every existing rule,
 schema.org JSON-LD for the business type (prefilled, with `[FILL IN: ...]` for the rest), FAQPage
 JSON-LD from the site's own Q&As (or suggested questions when there's no FAQ), a title and meta
 description, a sentence with the business name, and an llms.txt draft.
 
 **JSON fields** (`--json`): `url`, `domain`, `scanned_at`, `score` (0-100, or `null` when nothing
-could be checked), `profile` (`id`, `label`, `source`: chosen / detected / default, `reason`),
+could be checked), `business` (`name`, `name_he`, `name_en`, `aliases`, `domain`, `category_he`,
+`category_en`, `city`, `country`, `phone`, `email`, `profile`, `products_he/en`; the category is
+specific enough to ask an AI assistant about, e.g. "binder and office supplies manufacturer"),
+`profile` (`id`, `label`, `source`: chosen / detected / default, `reason`),
 `language` (`he` / `en`), `platform` (`id`, `name`, `seo_plugin`, `evidence`), `fixes` (ranked:
 `id`, `check_id`, `title`, `why`, `how`, `effort`, `impact` = score points, `priority` = impact ×
 ease, `status`, `snippet`, `snippet_type`, `snippet_lang`, `where_to_put`, and `he` with the
 Hebrew title/why/how), `checks` (`id`, `title`, `status`: pass / warn / fail / info / unknown,
-`base_status` before the profile, `profile_note`, `weight`, `found`, `why`, `fix`, `snippet`),
+`base_status` before the profile, `profile_note`, `weight`, `found`, `why`, `fix`, `snippet`, and `he`
+with the Hebrew title/found/why/fix),
 `pages`, `crawlers` (robots.txt verdict per crawler), `crawler_views` (what each simulated crawler
 got), `audited_as` (the crawler whose fuller view was audited, if any), `problem` (a site-wide
-problem such as a bot wall or placeholder page), `problems` (pages we couldn't check or broken
-links) and `notes`.
+problem such as a bot wall or placeholder page; `message` and `message_he`), `problems` (pages we
+couldn't check or broken links), `notes` and `notes_he`.
+
+In code: `crawl(url)` does all the network I/O and returns a `SiteSnapshot`; `audit_from_snapshot(snap,
+profile=None)` runs everything else without the network (the website crawls once and hands the
+snapshot to `geo_seo` too); `audit(url)` is the two together.
 
 ## 2. AI visibility check
 
@@ -160,6 +196,8 @@ The tests run offline: they remove API keys from the environment and block netwo
 API replies they use are in `tests/fixtures/visibility/<engine>/`, shaped like the examples in
 each provider's docs. Replace them with real replies from `--save-raw` once you have some. The
 audit tests serve small synthetic sites from `tests/fixtures/audit/<site>/` through a fake session.
+One file per module: `test_audit.py`, `test_seo.py`, `test_ai_light.py`, `test_visibility.py` and
+`test_web.py` (the website, with DNS and sockets faked and the AI check in sample mode).
 
 ## Things to know
 

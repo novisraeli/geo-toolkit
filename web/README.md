@@ -13,7 +13,9 @@ python -m uvicorn web.app:app --port 8000          # then open http://localhost:
 ```
 
 Windows: `.venv\Scripts\python.exe -m uvicorn web.app:app --port 8000`.
-Hebrew is at `/`, English at `/en`. Reports are at `/r/<id>` (Hebrew) and `/en/r/<id>` (English).
+Hebrew is at `/`, English at `/en`. Reports are at `/r/<id>` (Hebrew) and `/en/r/<id>` (English); the
+same report and the AI-check result switch language with the link at the top. The privacy notice is
+at `/privacy` and `/en/privacy` (a DRAFT pending legal review; fill in the contact email).
 
 **Offline demo:** set `DEMO_SITE=1` and every audit reads a bundled sample site (a bakery in
 Ra'anana, in `web/demo_site/`) instead of the internet, with a canned PageSpeed answer.
@@ -32,8 +34,11 @@ $env:DEMO_SITE="1"; .venv\Scripts\python.exe -m uvicorn web.app:app --port 8000
 | Light AI-presence check (after email) | `geo_ai_light.py` | the email is still saved; the visitor is told it's coming soon |
 
 `web/engine.py` imports the optional modules when first used, so they light up after a server
-restart. Each audit crawls the site once; modules that only accept a URL and a session get a
-recording session that answers from that crawl.
+restart. Each audit crawls the site once (`geo_audit.crawl`) and hands the snapshot to
+`geo_audit.audit_from_snapshot` and `geo_seo.seo_from_snapshot`, so every page is parsed once
+(Classerica: about 3 seconds in all). The audit's business facts (name, category such as "יצרן
+קלסרים וציוד משרדי", city, profile) are what the AI check asks about. When geo_seo ran, its links and
+title / description checks replace the audit's own in the SEO section, so a finding shows once.
 
 ## Settings (environment variables)
 
@@ -46,7 +51,7 @@ recording session that answers from that crawl.
 | `AI_CHECK_DAILY_LIMIT` | 20 (geo_ai_light) | Paid light checks per rolling 24 hours |
 | `AI_CHECK_DAILY_USD` | 2.00 (geo_ai_light) | Estimated dollars per rolling 24 hours |
 | `AI_CHECKS_PER_IP_PER_DAY` | 5 | AI-check requests per visitor IP per day |
-| `PAGESPEED_API_KEY` | | Google PageSpeed Insights key (works without one, with a low shared quota) |
+| `PAGESPEED_API_KEY` | | Google PageSpeed Insights key (free). Without it Google refuses every call (no keyless quota) and the speed section says a key is needed |
 | `RUN_PAGESPEED` | on | `0` to skip PageSpeed |
 | `AUDIT_MAX_PAGES` | 5 | Pages per audit, homepage included (max 8) |
 | `AUDIT_TIMEOUT_S` | 120 | Total time limit per audit |
@@ -62,8 +67,9 @@ recording session that answers from that crawl.
 ## Data
 
 SQLite at `data/app.db`: `jobs` (reports, deleted after 30 days), `leads` (emails from the AI
-check and the contact form; kept), `ai_checks`, and geo_ai_light's own `ai_light_checks` budget
-table. IPs are stored only as salted hashes. To see the leads:
+check and the contact form, each with its consent box ticked; kept until deletion is asked for),
+`ai_checks` (the result in both languages), and geo_ai_light's own `ai_light_checks` budget table.
+IPs are stored only as salted hashes. To see the leads:
 
 ```
 python -c "import sqlite3; [print(r) for r in sqlite3.connect('data/app.db').execute('select created, kind, email, name, phone, url from leads')]"
@@ -86,8 +92,8 @@ python -c "import sqlite3; [print(r) for r in sqlite3.connect('data/app.db').exe
   JSON-only APIs with a same-origin check, no API docs page.
 
 Before going public: run behind HTTPS and a reverse proxy (`TRUST_PROXY=1`), move the rate limits
-to a shared store if you run more than one process, set `IP_HASH_SALT`, add a privacy policy page
-and a way to email the AI result and leads to you.
+to a shared store if you run more than one process, set `IP_HASH_SALT`, have the privacy notice
+reviewed and fill in its contact email, and add a way to email the AI result and leads to you.
 
 ## Tests
 

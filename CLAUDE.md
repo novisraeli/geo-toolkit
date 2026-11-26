@@ -13,66 +13,63 @@ so Hebrew support matters. Current stage: proof of concept.
 - Never commit or print API keys. Keys come from environment variables.
 
 ## Files
-- `geo_audit.py` — scans a website (homepage + up to 5 key pages, including catalog sections)
-  for GEO signals: AI crawler access (robots.txt and what simulated crawlers really get),
-  readable text, schema.org data, business name in readable text, phone, phone/WhatsApp
-  consistency, address/service area, hours, services/products, prices, FAQ, reviews,
-  title/description, headings, HTTPS, sitemap, mobile, broken links, llms.txt.
-  Business-type profiles (`--type`, or auto-detected: general, local_shop, restaurant, clinic,
-  professional_service, home_service, b2b) change the weights and mark checks that barely
-  apply as `info`. Builds a ranked "Fix these first" list (impact × ease) and writes an HTML
-  report with ready-to-paste fixes, plus `--json`. Pipeline: `crawl()` (all network I/O) →
-  `build_context()` → `choose_profile()` → `run_checks()` → `build_fixes()`. English and Hebrew
-  text patterns. Deps: requests, beautifulsoup4. Tests: `tests/test_audit.py` (synthetic sites
-  in `tests/fixtures/audit/`, served by a FakeSession).
-- `geo_fixes.py` — the fix generators, pure and network-free (seed of a "we fix it for you"
-  service): platform detection + where-to-put steps, robots.txt merge, schema.org JSON-LD
-  (escaped against `</script>` breakout), FAQPage, suggested FAQ questions, title/meta,
-  llms.txt, name sentence, and the bilingual (English + Hebrew) fix catalogue and ranking.
-- `geo_visibility.py` — asks the 4 AI engines real customer questions with web search on,
-  N runs each, and measures: mentioned or not, own site cited, list rank, sources cited,
-  other businesses named (`--extract` uses a small Claude model). Writes an HTML report.
-  `--demo` gives fake answers for free testing. Uses raw HTTP via requests (no SDKs).
-  Offline tests: `tests/test_visibility.py` (fixtures in `tests/fixtures/visibility/`).
-- `classerica.json` — test config: 10 Hebrew/English questions, split into "brand"
-  (asks about the business by name) and "discovery" (asks for a recommendation).
-- `README.md` — setup and usage.
+- `web/` — the website (FastAPI + Jinja, Hebrew first, English at /en, built as if public: SSRF
+  guard, rate limits, strict CSP). `app.py` (app factory), `pages.py` (landing, report, privacy,
+  AI fragment), `api.py` (JSON: audit, AI check, contact), `engine.py` (the adapter to the modules:
+  one crawl, then `audit_from_snapshot` + `seo_from_snapshot`; business facts to the AI check),
+  `jobs.py` (background audits and AI checks), `report.py` (result -> page data, per language),
+  `i18n.py` / `i18n_checks.py` (UI strings; Hebrew for reports stored before checks had Hebrew),
+  `store.py` (SQLite: jobs 30 days, leads, AI checks), `urlcheck.py` + `safe_http.py` (SSRF-safe
+  fetching), `limits.py`, `security.py`, `recording.py`, `demo.py` + `demo_site/` (offline sample
+  bakery), `config.py` (env settings), `templates/`, `static/`. Run docs: `web/README.md`.
+- `geo_audit.py` — the GEO audit. `crawl()` (all network I/O) -> `audit_from_snapshot()` (pure:
+  `build_context` -> `choose_profile` -> `run_checks` -> `build_fixes` -> `business_summary`);
+  `audit()` = both. Checks: AI crawler access (robots.txt and simulated crawlers), readable text,
+  schema.org, name in text, phone, phone/WhatsApp consistency, address/service area, hours,
+  services/products, prices, FAQ, reviews, title/description, headings, HTTPS, sitemap, mobile,
+  broken links, llms.txt. Every check has English text and Hebrew in `check.he`
+  (title/found/why/fix); `he_phrase()` translates the template-made error phrases. Business-type
+  profiles (general, local_shop, restaurant, clinic, professional_service, home_service, b2b) set
+  weights and mark checks that barely apply as `info`. `business` = name (he/en), category (he/en,
+  from the profile + product words in title/menu/headings), city, phone, email, profile.
+- `geo_fixes.py` — fix generators, pure and network-free: platform detection + where-to-put steps,
+  robots.txt merge, schema.org JSON-LD, FAQPage, suggested FAQ questions, title/meta, llms.txt,
+  name sentence, and the bilingual fix catalogue and ranking (`fixes[].he`).
+- `geo_seo.py` — classic SEO checks (title, description, headings, canonical, language, images,
+  social, links, robots meta, favicon, structured data, URLs, thin content) + PageSpeed / Core Web
+  Vitals, in Hebrew or English. `seo_from_snapshot()` works on the audit's crawl.
+- `geo_ai_light.py` — the website's light AI-presence check (after email): 3 discovery + 1 brand
+  question on 1-2 cheap engines, Budget caps (daily count, dollars, per domain, per email). B2B is
+  asked about by country. Demo mode (no keys, the default on the site) gives realistic labelled
+  sample answers (named in 1 of 3 recommendation answers, invented competitor names). Results
+  carry their words in both languages (`by_lang`).
+- `geo_visibility.py` — the full multi-engine checker (CLI): the 4 AI engines with web search, N
+  runs, mentions, own-site citations, list rank, sources, competitors (`--extract`); `--demo` is
+  free. Public helpers used by geo_ai_light: `run_all(progress=False)`, `per_answer_cost()`,
+  `simple_names()`.
+- `classerica.json` — test config for geo_visibility: 10 Hebrew/English brand + discovery questions.
+- `tests/` — offline suites per module (`test_audit`, `test_seo`, `test_ai_light`,
+  `test_visibility`, `test_web`); `conftest.py` blocks network calls and removes API keys.
+- `README.md` — what the product is, setup, website and CLI usage.
 
-## Status
-Audit (stage 2, 2026-11-26): business-type profiles, phone/WhatsApp consistency and
-business-name checks, ranked "Fix these first", ready-to-paste fixes and platform steps are
-built and tested offline (`tests/test_audit.py`, synthetic fixtures incl. a Hebrew B2B
-manufacturer, a lawyer with a 9720... WhatsApp link, a WordPress plumber with a PO box and a
-restaurant with branches). Live-checked on Classerica (b2b, 78 -> 80), Pearl Dental (clinic,
-90 -> 88 on the same data: long description and logo alt now count), Uri Buri (restaurant,
-84 -> 86) and Barda (local_shop, 68 -> 73 on the Nov 23 crawl; services no longer fails;
-the site refused connections on Nov 26). Reports in `reports/stage2/` (gitignored).
-Known audit limits: profile detection is keyword-based (a door shop tagged
-HomeAndConstructionBusiness needs product words to read as a shop); brand names come from
-/brands/ URLs (spelling may be off); the Wix/GoDaddy/Weebly menu paths in `geo_fixes.WHERE`
-were written from documentation, not clicked through; the report UI is English only (Hebrew
-fix text is in the JSON `fixes[].he`).
-`geo_visibility.py`: demo run tested end to end (also with stdout redirected on Windows), and an
-offline pytest suite: each
-engine's request building and response parsing against fixtures shaped like the official docs
-(API shapes checked 2026-11-22), error cases, mention/rank/domain matching, retries, the cost
-estimate, `--runs` checks, and a demo run with a cp1252 stdout.
-NOT yet tested: any live run of `geo_visibility.py` (the first build sandbox couldn't reach the AI APIs).
-
-Things to verify on the first live run of `geo_visibility.py` (use `--runs 1 --save-raw raw`,
-then turn the saved replies into test fixtures):
-- Models: gpt-5.5, claude-sonnet-5-5 (effort medium), gemini-3.8-flash, Perplexity Agent API
-  with effort "fast". Extract model is claude-haiku-5-5 with structured JSON output.
-- Anthropic: header `anthropic-version: 2026-10-21` and the basic `web_search_20250305` tool
-  (kept on purpose: the dynamic-filtering versions would weaken citations). Is country "IL"
-  accepted in `user_location`? How often does `pause_turn` happen?
-- OpenAI: `include: ["web_search_call.action.sources"]` fills the "looked at" sources.
-- Perplexity: does `web_search.user_location.country` work, and does the answer cite with
-  annotations or with [n] markers (the parser handles both)? Sonar chat support ended
-  2026-09-27; it's only kept as `"api": "sonar"` in the config.
-- Gemini citation URLs are redirect links; the domain is usually the chunk title, otherwise
-  it's read from the redirect's Location header (free HEAD request). Check that works.
-- Compare the printed cost estimate with the real bill and fix `PRICE_ASSUMPTIONS`.
+## Status (2026-11-26)
+Website POC works end to end on a live site: Classerica's audit takes about 3 s through the API
+(was 11.5 s for the GEO part alone before the single-parse snapshot path), the Hebrew report is
+fully Hebrew (only quoted site text and technical terms stay in English), business facts come out
+as "קלסריקה / Classerica, יצרן קלסרים וציוד משרדי, b2b", and the sample AI check asks recommendation
+questions. SEO module integrated; speed needs a `PAGESPEED_API_KEY`. Privacy notice is a draft.
+Test suite: 842 offline tests, all green.
+Audit (stage 2): profiles, ranking and fixes live-checked on Classerica (b2b, 80), Pearl Dental,
+Uri Buri and Barda; reports in `reports/stage2/` (gitignored).
+Known limits: profile detection and the product-word list are keyword-based; brand names come from
+/brands/ URLs; the Wix/GoDaddy/Weebly menu paths in `geo_fixes.WHERE` were written from docs; the
+CLI HTML report is English only.
+NOT yet tested: any live (paid) run of `geo_visibility.py` or of the light AI check. Things to
+verify on the first live run (`--runs 1 --save-raw raw`, then turn replies into fixtures): model
+names (gpt-5.5, claude-sonnet-5-5, gemini-3.8-flash, Perplexity Agent API "fast"); Anthropic
+`anthropic-version: 2026-10-21` and country "IL" in `user_location`; OpenAI
+`web_search_call.action.sources`; Perplexity location and citation format; Gemini redirect
+citation URLs; real cost vs `PRICE_ASSUMPTIONS`.
 
 ## Test business: Classerica (קלסריקה), https://www.classerica.com/
 Israeli manufacturer/importer of binders, office supplies, paper, notebooks and Hadar
@@ -85,13 +82,14 @@ hours/prices checks matter less for it. Findings from a manual read:
 - Unverified: outside web presence looked thin in a limited search.
 
 ## Next steps (in order)
-1. Show the Classerica report (`reports/stage2/classerica.html`) to the owner: do the top fixes
-   (Organization schema with brands, English name in text, one WhatsApp number, shorter
-   description, the broken About link) match what they'd do first? Paste one snippet on a test
-   Wix page to confirm the where-to-put steps.
-2. `python geo_visibility.py classerica.json --demo`, then a real run with `--runs 1 --save-raw raw`
-   and one API key. Fix any parsing issues per engine, then expand to all engines.
-3. Run the audit on 5-10 more Israeli small-business sites (one per profile) and tune profile
-   detection and the ranking; re-run Barda when it's reachable.
-4. Ideas after that: Hebrew report UI (the Hebrew fix text already exists in `geo_fixes.FIX_TEXT`);
-   one combined audit + visibility report; the "we fix it for you" service on top of `geo_fixes.py`.
+1. Get a free PageSpeed key and set `PAGESPEED_API_KEY`; re-run Classerica and check the speed section.
+2. Legal review of the privacy notice (Israeli Protection of Privacy Law), fill in the contact
+   email, and add sending the AI result / new leads by email.
+3. First paid runs with one key: `geo_visibility.py classerica.json --runs 1 --save-raw raw`, then
+   `AI_CHECK_MODE=live` for one light check. Fix parsing per engine; compare cost with the bill.
+4. Show the Classerica report to the owner: do the top fixes match what they'd do first? Paste one
+   snippet on a test Wix page to confirm the where-to-put steps.
+5. Audit 5-10 more Israeli small-business sites (one per profile): tune profile detection, the
+   product-word list (`geo_audit.PRODUCT_TERMS`) and the ranking.
+6. Before going public: HTTPS + reverse proxy (`TRUST_PROXY=1`), shared rate-limit store,
+   `IP_HASH_SALT` (see `web/README.md`).
