@@ -219,6 +219,14 @@ def test_language_pass_english_and_hebrew():
     assert status("language", he_page(attrs='lang="he-IL"', head='')) == "warn"             # no dir="rtl"
     wrapper = mk(attrs='lang="he"', body=f'<div id="SITE" dir="rtl"><h1>עוגות</h1><p>{HEB_TEXT}</p></div>')
     assert status("language", wrapper) == "pass"                                             # rtl on the outer wrapper
+    css = mk(attrs='lang="he"', head="<style>body{direction: rtl}</style>", body=f"<h1>עוגות</h1><p>{HEB_TEXT}</p>")
+    assert status("language", css) == "pass"                                                 # Wix: rtl in the CSS
+    blocks = mk(attrs='lang="he"', body=f'<div dir="ltr">EN</div><div dir="ltr">EN</div><div dir="rtl"><h1>עוגות</h1>'
+                                        f'<p>{HEB_TEXT}</p></div>')
+    assert status("language", blocks) == "pass"                                              # Wix: rtl per block
+    sheet = mk(attrs='lang="he"', head='<link rel="stylesheet" href="/css/bootstrap.rtl.min.css">',
+               body=f"<h1>עוגות</h1><p>{HEB_TEXT}</p>")
+    assert status("language", sheet) == "pass"
 
 
 @pytest.mark.parametrize("pg, words", [

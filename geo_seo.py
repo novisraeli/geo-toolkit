@@ -694,8 +694,13 @@ def _bad_hreflang(code: str) -> bool:
 
 
 def _is_rtl(page) -> bool:
-    first = page.soup.find(attrs={"dir": True})          # <html dir>, <body dir> or the outer wrapper
-    return bool(first) and str(first.get("dir")).strip().lower() == "rtl"
+    """Any sign of a right-to-left layout: dir="rtl" anywhere (<html>, a wrapper, or per block as Wix does
+    it, leaving <html dir> out), direction: rtl in the page's CSS, or an rtl stylesheet (rtl.css)."""
+    if page.soup.find(attrs={"dir": re.compile(r"^\s*rtl\s*$", re.I)}):
+        return True
+    if any("rtl" in str(t.get("href") or "").lower() for t in _link_tags(page, "stylesheet")):
+        return True
+    return bool(re.search(r"direction\s*:\s*rtl", page.html, re.I))
 
 
 def check_language(snap, pages: list, lang: str) -> dict:
