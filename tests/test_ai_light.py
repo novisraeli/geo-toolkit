@@ -370,3 +370,172 @@ def test_keys_come_from_env_when_not_given(monkeypatch):
     assert r["demo"] is False and r["engines_used"] == ["perplexity"]
     assert {c["key"] for c in calls} == {"env-test-key"}
     assert "env-test-key" not in json.dumps(r, ensure_ascii=False)
+
+
+def never_called(job):
+    raise AssertionError("a paid ask was made")
+
+
+# ------------------------------------------------------------------------ demo
+
+@pytest.mark.parametrize("kwargs", [{}, {"keys": {}}, {"keys": KEYS, "demo": True}])
+def test_demo_without_keys_or_when_asked(kwargs, tmp_path, offline):
+    budget = light.Budget(tmp_path / "app.db", daily_limit=1, daily_usd=0.01)
+    r = light.run_light_check(CLASSERICA, ask=never_called, budget=budget, email="a@x.com", lang="he", **kwargs)
+    assert r["ok"] and r["demo"] is True and r["cost_estimate_usd"] == 0
+    assert r["engines_used"] == ["gemini", "perplexity"] and len(r["answers"]) == 8
+    assert r["competitors_named"] and r["sources"] and 2 <= len(r["insights"]) <= 4
+    assert all(hebrew(a["excerpt"]) for a in r["answers"])
+    assert budget.usage()["checks"] == 0          # demo runs don't count
+    assert offline == []                          # and nothing touched the network
+
+
+def test_demo_is_deterministic_and_english_for_english_sites():
+    a = light.run_light_check(SALON, demo=True, lang="en")
+    b = light.run_light_check(SALON, demo=True, lang="en")
+    assert a == b and not any(hebrew(i) for i in a["insights"])
+
+
+# ------------------------------------------------------------- budget in a check
+
+def test_check_is_refused_when_a_cap_is_hit(tmp_path):
+    budget = light.Budget(tmp_path / "app.db", daily_limit=10, daily_usd=2)
+    calls = []
+    first = light.run_light_check(CLASSERICA, keys=KEYS, ask=fake_ask(HE_PLAN, calls), budget=budget, email="a@x.com")
+    assert first["ok"] and len(calls) == 8
+    again = light.run_light_check(dict(CLASSERICA, domain="https://www.classerica.com/he"), keys=KEYS,
+                                  ask=never_called, budget=budget, email="b@x.com", lang="he")
+    assert again == {"ok": False, "refused": "domain_recent", "retry_after_s": 24 * 3600, "demo": False,
+                     "reason": "האתר הזה כבר נבדק ב-24 השעות האחרונות. אפשר לבדוק אותו שוב בעוד כ-24 שעות."}
+    other = light.run_light_check(SALON, keys=KEYS, ask=never_called, budget=budget, email="A@x.com", lang="en")
+    assert other["refused"] == "email_recent" and other["reason"].endswith("in about 24 hours.")
+    assert budget.usage()["usd"] == first["cost_estimate_usd"]
+
+
+def test_dollar_cap_uses_the_check_estimate(tmp_path):
+    one = light.estimate_check_cost(light.build_light_questions(CLASSERICA, "he"), light.DEFAULT_ENGINES)["typical"]
+    budget = light.Budget(tmp_path / "app.db", daily_limit=10, daily_usd=one * 1.5)
+    assert light.run_light_check(CLASSERICA, keys=KEYS, ask=fake_ask(HE_PLAN), budget=budget, email="a@x.com")["ok"]
+    r = light.run_light_check(SALON, keys=KEYS, ask=never_called, budget=budget, email="b@x.com", lang="en")
+    assert r["refused"] == "daily_usd" and "limit of free AI checks" in r["reason"]
+
+
+def test_paid_check_with_budget_needs_an_email(tmp_path):
+    budget = light.Budget(tmp_path / "app.db")
+    r = light.run_light_check(CLASSERICA, keys=KEYS, ask=never_called, budget=budget)
+    assert r["refused"] == "email_required" and hebrew(r["reason"])
+    r = light.run_light_check(dict(CLASSERICA, email="owner@classerica.com"), keys=KEYS, ask=fake_ask(HE_PLAN),
+                              budget=budget)
+    assert r["ok"]
+
+
+def test_concurrent_checks_for_one_site_run_once(tmp_path):
+    """The website runs checks in a thread pool: a double-submitted form must not pay twice."""
+    budget = light.Budget(tmp_path / "app.db")
+    calls, results = [], []
+    start = threading.Barrier(6)
+
+    def go(i):
+        start.wait()
+        results.append(light.run_light_check(CLASSERICA, keys=KEYS, ask=fake_ask(HE_PLAN, calls), budget=budget,
+                                             email=f"u{i}@x.com"))
+
+    threads = [threading.Thread(target=go, args=(i,)) for i in range(6)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sum(r["ok"] for r in results) == 1 and len(calls) == 8
+    assert {r["refused"] for r in results if not r["ok"]} == {"domain_recent"}
+
+
+# ------------------------------------------------------------- engines and caps
+
+def test_default_engines_are_the_two_cheapest():
+    assert set(light.DEFAULT_ENGINES) == set(light.cheapest_engines(2))
+    est = light.estimate_check_cost([{"text": "q"}] * 4, light.DEFAULT_ENGINES)
+    assert est["typical"] == round(4 * (light.per_answer_cost("gemini") + light.per_answer_cost("perplexity")), 4)
+    assert est["typical"] < est["high"] < 0.5
+
+
+@pytest.mark.parametrize("engines", [(), ("gemini", "perplexity", "openai"), ("bard",)])
+def test_engine_choice_is_validated(engines):
+    with pytest.raises(ValueError, match="engines"):
+        light.run_light_check(CLASSERICA, engines=engines, keys=KEYS, ask=never_called)
+
+
+def test_other_engines_can_be_chosen():
+    plan = {("openai", k): v for (_, k), v in HE_PLAN.items() if _ == "perplexity"}
+    r = light.run_light_check(CLASSERICA, engines=["openai"], keys={"openai": "k"}, ask=fake_ask(plan))
+    assert r["engines_used"] == ["openai"] and r["per_engine"]["openai"]["label"] == "ChatGPT"
+
+
+def test_questions_are_capped_at_four():
+    many = [{"type": "discovery", "text": f"q{i}?"} for i in range(9)]
+    calls = []
+    r = light.run_light_check(CLASSERICA, keys={"gemini": "k"}, engines=["gemini"], questions=many,
+                              ask=lambda job: calls.append(job) or {"text": "x", "citations": []})
+    assert len(r["questions"]) == 4 and len(calls) == 4
+
+
+def test_nothing_to_ask_about_is_an_error():
+    with pytest.raises(ValueError, match="name"):
+        light.run_light_check({}, demo=True)
+
+
+# --------------------------------------------------------------------- wording
+
+def test_refusal_text_in_both_languages():
+    assert light._refusal("daily_limit", "he", 3600)["reason"] == "הגענו למכסת הבדיקות החינמיות להיום. נסו שוב בעוד כשעה."
+    assert light._refusal("daily_limit", "he", 7200)["reason"].endswith("בעוד כשעתיים.")
+    assert light._refusal("daily_usd", "en", 5 * 3600)["reason"] == \
+        "We've reached today's limit of free AI checks. Please try again in about 5 hours."
+    for code in ("daily_limit", "daily_usd", "domain_recent", "email_recent", "email_required", "domain_required"):
+        assert hebrew(light._refusal(code, "he", 60)["reason"])
+        assert not hebrew(light._refusal(code, "en", 60)["reason"])
+
+
+def test_every_text_key_exists_in_both_languages():
+    assert light.TEXT["he"].keys() == light.TEXT["en"].keys()
+    for key, value in light.TEXT["he"].items():
+        assert type(value) is type(light.TEXT["en"][key])
+
+
+def test_insight_wording_agrees_with_one_or_several_engines():
+    assert light.text("he", "ins_brand_unknown", ["Gemini"]) == "Gemini לא הכיר את העסק שלכם כששאלנו עליו בשמו."
+    assert light.text("he", "ins_brand_unknown", ["Gemini", "Perplexity"]) == \
+        "עוזרי ה-AI לא הכירו את העסק שלכם כששאלנו עליו בשמו."
+    assert light.text("en", "ins_sources", ["Gemini", "Perplexity"], sites="zap.co.il").startswith(
+        "AI assistants relied on these sites: zap.co.il.")
+    assert light._count_text(1, "he") == "עסק אחר" and light._count_text(1, "en") == "another business"
+
+
+def test_visible_business_gets_praise_and_recheck_hint():
+    plan = {("gemini", "discovery"): "he_recommended_own_site", ("gemini", "brand"): "he_brand_known"}
+    r = light.run_light_check(CLASSERICA, engines=["gemini"], keys={"gemini": "k"}, ask=fake_ask(plan), lang="he")
+    assert r["overall"]["verdict"] == "visible"
+    assert r["insights"][0].startswith("הופעתם ב-3 מתוך 3 תשובות")
+    assert r["overall"]["verdict_text"] == "עוזרי ה-AI המליצו עליכם ברוב שאלות הבדיקה."
+    assert "האתר שלכם צוטט כמקור ב-4 מתוך 4 תשובות. זה סימן טוב." in r["insights"]
+
+
+def test_no_category_verdict():
+    plan = {("gemini", "brand"): "en_brand_unknown"}
+    r = light.run_light_check({"name": "Bloom Hair Studio", "domain": "bloomhair.com"}, engines=["gemini"],
+                              keys={"gemini": "k"}, ask=fake_ask(plan), lang="en")
+    assert r["overall"]["verdict"] == "no_category" and r["overall"]["basis"] == "all"
+    assert {q["type"] for q in r["questions"]} == {"brand"}
+
+
+# --------------------------------------------------------------- name extraction
+
+@pytest.mark.parametrize("answer, names", [
+    ("1. **OfficePro** - big\n2. Paper & Co: cheap\n   - sub item\n3. Metro (Haifa)", ["OfficePro", "Paper & Co", "Metro"]),
+    ("| # | Name | Notes |\n|---|---|---|\n| 1 | Velvet Chair | color |\n| 2 | **Shear Joy** | cuts |",
+     ["Velvet Chair", "Shear Joy"]),
+    ("Try OfficePro or Paper & Co.", []),
+    ("- [Velvet Chair](https://velvet.com) - good\n\nSources:\n- yelp.com\n- google.com", ["Velvet Chair"]),
+    ("- Is it worth it? Probably.\n- This is a very long sentence that is clearly not a business name at all", []),
+])
+def test_simple_names(answer, names):
+    assert light.simple_names(answer) == names

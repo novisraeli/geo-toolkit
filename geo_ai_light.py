@@ -362,7 +362,7 @@ def _lead_name(body: str) -> str:
     bold = re.match(r"\*\*(.+?)\*\*|__(.+?)__", body)
     lead = (bold.group(1) or bold.group(2)) if bold else re.split(r"\s+[-–—]\s+|:\s|\s\(|,\s", body, 1)[0]
     lead = re.sub(r"\[\d{1,3}\]", "", lead).strip(" *_#.:-–—")
-    return lead if 1 < len(lead) <= 60 and len(lead.split()) <= 6 and not lead.endswith("?") else ""
+    return lead if 1 < len(lead) <= 60 and len(lead.split()) <= 6 and "?" not in lead else ""
 
 
 def simple_names(text: str) -> list[str]:
@@ -531,7 +531,7 @@ def summarize_light(results: list[dict], biz: dict, engines: list[str], lang: st
 
     others = Counter(n for r in ok for n in r["others"])
     competitors = [{"name": n, "count": c} for n, c in others.most_common(6)]
-    cited = Counter(d for r in ok for d in set(r["cited_domains"]) if d)
+    cited = Counter(d for r in ok for d in dict.fromkeys(r["cited_domains"]) if d)   # ties keep first-seen order
     sources = [{"domain": d, "count": c, "own": gv.is_own(d, biz["own"])} for d, c in cited.most_common(8)]
     answers = [{"engine": r["engine"], "label": gv.DEFAULT_ENGINES[r["engine"]]["label"], "type": r["type"],
                 "question": r["prompt"], "mentioned": r["mentioned"], "own_cited": r["own_cited"], "rank": r["rank"],
