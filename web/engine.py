@@ -116,7 +116,8 @@ class Engine:
             "business": self._business(ga, geo, snap),
             "site_lang": "he" if home is not None and len(HEBREW.findall(home.text[:5000])) > 40 else "en",
             "geo": geo, "seo": seo_out,
-            "pagespeed": {"available": bool(ps_future), "data": pagespeed},
+            "pagespeed": {"available": bool(ps_future), "data": pagespeed,
+                          "has_key": bool(self.settings.pagespeed_key)},
             "modules": {**caps, "fixes": geo.get("has_fixes", False)},
             "blocked": bool(blocked) and home is None,
         }

@@ -763,8 +763,25 @@ def test_report_escapes_hostile_site_text(tmp_path):
         assert_csp_clean(html)
 
 
-def test_report_sections_scores_and_fallback_fixes(tmp_path):
-    client, _, job_id = report_client(tmp_path)
+SEO_RESULT = {"available": True, "by_lang": {
+    lang: {"score": 64, "checks": [
+        {"id": "links", "status": "warn", "title": f"links-{lang}", "detail": f"about-404-{lang}", "fix": "", "weight": 3},
+        {"id": "title", "status": "pass", "title": f"title-{lang}", "detail": "ok", "fix": "", "weight": 3},
+        {"id": "speed_score", "status": "unknown", "title": "speed", "detail": f"quota-{lang}", "fix": "", "weight": 0}]}
+    for lang in ("he", "en")}}
+
+
+@pytest.mark.parametrize("with_seo", [False, True])
+def test_report_sections_scores_and_fallback_fixes(tmp_path, with_seo):
+    """The report is built from the stored result only, so geo_seo on disk (or not) doesn't matter."""
+    r = sample_result()
+    r["geo"]["checks"].append({"id": "links", "status": "warn", "title": "Your menu links work", "weight": 3,
+                               "found": "Broken: 'About' (/about) returns HTTP 404.", "why": "", "fix": "Fix it."})
+    if with_seo:
+        r["seo"] = SEO_RESULT
+        r["pagespeed"] = {"available": True, "data": {"status": "unknown", "error": "quota"}, "has_key": False}
+        r["modules"].update(seo=True, pagespeed=True)
+    client, _, job_id = report_client(tmp_path, r)
     he = client.get(f"/r/{job_id}").text
     en = client.get(f"/en/r/{job_id}").text
     assert '<html lang="he" dir="rtl">' in he and '<html lang="en" dir="ltr">' in en
@@ -776,8 +793,15 @@ def test_report_sections_scores_and_fallback_fixes(tmp_path):
     assert "פרטי העסק מסומנים למכונות" in he and "PerplexityBot is blocked." in en
     assert "PerplexityBot is blocked." not in he and 'lang="en" dir="ltr"' not in he   # old result: no English
     assert "data-copy" in en and "User-agent: PerplexityBot" in en
-    assert "Coming soon" in en and "בקרוב" in he                                          # no geo_seo yet
     assert 'stroke-dasharray="179.7 326.73"' in en                                       # GEO 55
+    if not with_seo:
+        assert "A full SEO check will appear here soon." in en and "בדיקת SEO מלאה תופיע כאן בקרוב." in he
+        assert en.count("returns HTTP 404") == 1                                          # GEO's links check
+        return
+    assert "A full SEO check will appear here soon." not in en and 'stroke-dasharray="209.1 326.73"' in en   # SEO 64
+    assert "returns HTTP 404" not in en and en.count("about-404-en") == 1 and he.count("about-404-he") == 1
+    assert "needs a free Google API key (PAGESPEED_API_KEY)" in en and "quota-en" not in en
+    assert "מפתח API חינמי של Google (PAGESPEED_API_KEY)" in he
     assert "rel=\"nofollow noopener noreferrer\"" in en
 
 
@@ -948,3 +972,14 @@ def test_real_audit_shape_profile_fixes_and_less_relevant_checks(tmp_path):
     assert str(html_escape(hours["profile_note"])) in en and "לא נכללת בציון" in he
     assert_csp_clean(he)
     assert_csp_clean(en)
+
+
+def test_speed_section_explains_a_missing_or_used_up_pagespeed_key():
+    from web.report import speed_view
+    no_key = {"pagespeed": {"available": True, "data": {"status": "unknown", "error": "quota"}, "has_key": False}}
+    keyed = {"pagespeed": {"available": True, "data": {"status": "unknown", "error": "quota"}, "has_key": True}}
+    assert "PAGESPEED_API_KEY" in speed_view(no_key, "en")["message"]
+    assert "PAGESPEED_API_KEY" in speed_view(no_key, "he")["message"]
+    assert "daily limit" in speed_view(keyed, "en")["message"]
+    assert speed_view({"pagespeed": {"available": True, "data": {"status": "unknown", "error": "timeout"}}},
+                      "en")["message"] == ""

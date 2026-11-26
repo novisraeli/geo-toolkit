@@ -11,6 +11,8 @@ STATUS_RANK = {"fail": 0, "warn": 1, "unknown": 2, "pass": 3, "info": 4}
 ICONS = {"pass": "✓", "warn": "!", "fail": "✕", "info": "i", "unknown": "?"}
 SECTIONS = ("crawlers", "content", "business", "speed", "seo")
 MAX_FIXES = 5
+# GEO checks that geo_seo covers in the SEO section (when it ran): show the finding once, there.
+SEO_REPLACES = {"links": {"links"}, "meta": {"title", "meta_description"}}
 
 
 def _num(v):
@@ -100,7 +102,10 @@ def top_fixes(result: dict, lang: str) -> list[dict]:
                   "effort_label": "", "impact": "", "impact_label": "", "snippet": c["snippet"],
                   "snippet_type": "", "where": "", "status": c["status"]} for c in checks]
     seo_fails = [check_view(c, lang, "seo") for c in _seo_part(result, lang).get("checks") or [] if isinstance(c, dict)]
-    seo_fails = sorted([c for c in seo_fails if c["status"] == "fail"], key=lambda c: -c["weight"])
+    covered = {str(f.get("check_id") or f.get("id") or "") for f in geo.get("fixes") or [] if isinstance(f, dict)}
+    covered |= {s for cid in covered for s in SEO_REPLACES.get(cid, ())}
+    seo_fails = sorted([c for c in seo_fails if c["status"] == "fail" and c["id"] not in covered],
+                       key=lambda c: -c["weight"])
     if len(fixes) < 3:
         fixes += [{"id": c["id"], "title": c["title"], "why": c["why"], "how": c["fix"], "effort": "",
                    "effort_label": "", "impact": "", "impact_label": "", "snippet": c["snippet"],
@@ -111,7 +116,10 @@ def top_fixes(result: dict, lang: str) -> list[dict]:
 def speed_view(result: dict, lang: str) -> dict:
     ps = result.get("pagespeed") or {}
     data = ps.get("data") if isinstance(ps.get("data"), dict) else {}
-    out = {"available": bool(ps.get("available")), "error": bool(data.get("error")), "perf": None, "metrics": []}
+    out = {"available": bool(ps.get("available")), "error": bool(data.get("error")), "perf": None, "metrics": [],
+           "message": ""}
+    if data.get("error") in ("quota", "bad_key"):      # Google's anonymous quota is 0: without a key it always fails
+        out["message"] = t(lang, "speed_quota" if ps.get("has_key") and data["error"] == "quota" else "speed_needs_key")
     lh = data.get("lighthouseResult") or {}
     perf = _num(((lh.get("categories") or {}).get("performance") or {}).get("score"))
     perf = perf if perf is not None else _num(data.get("performance") if not isinstance(data.get("performance"), dict)
@@ -143,11 +151,15 @@ def sections(result: dict, lang: str) -> list[dict]:
     for c in geo.get("checks") or []:
         if not isinstance(c, dict):
             continue
-        sec = SECTION_OF.get(str(c.get("id")), "content")
-        if sec == "seo" and c.get("id") in seo_ids:
-            continue                                    # the SEO module's version wins
+        cid = str(c.get("id"))
+        sec = SECTION_OF.get(cid, "content")
+        if seo_ids & SEO_REPLACES.get(cid, {cid} if sec == "seo" else set()):
+            continue                                    # the SEO module's version wins: one finding, shown once
         buckets[sec].append(check_view(c, lang))
+    speed_note = speed_view(result, lang)["message"]
     for c in seo_checks:
+        if _is_speed(c["id"]) and speed_note and c["status"] == "unknown":
+            continue                                    # the speed section says it plainly instead
         buckets["speed" if _is_speed(c["id"]) else "seo"].append(c)
     out = []
     for sec in SECTIONS:

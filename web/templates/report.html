@@ -62,6 +62,8 @@
   {% if sec.id == 'speed' %}
     {% if not r.speed.available %}
     <p class="soon"><span class="tag">{{ t('coming_soon') }}</span> {{ t('speed_soon') }}</p>
+    {% elif r.speed.message %}
+    <p class="soon"><span class="tag">{{ t('coming_soon') }}</span> {{ r.speed.message }}</p>
     {% elif r.speed.perf is not none %}
     <div class="speed">
       <p class="speed-perf speed--{{ 'good' if r.speed.perf >= 90 else 'ok' if r.speed.perf >= 50 else 'poor' }}">
