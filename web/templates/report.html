@@ -6,8 +6,10 @@
 <section class="report-head">
   <p class="eyebrow">{{ t('scanned_on', date=r.date) }}</p>
   <h1>{{ t('report_title', domain=r.domain) }}</h1>
-  {% if r.business or r.profile %}
-  <p class="biz"><bdi>{{ r.business }}</bdi>{% if r.business and r.profile %} · {% endif %}{{ r.profile }}</p>
+  {% if r.business %}<p class="biz"><bdi>{{ r.business }}</bdi></p>{% endif %}
+  {% if r.profile %}
+  <p class="small"><strong>{{ t('profile_label') }}:</strong> {{ r.profile }}{% if r.profile_reason %}
+    <span class="muted">({{ r.profile_reason }})</span>{% endif %}</p>
   {% endif %}
   {% if r.url %}<p><a class="site-link" href="{{ r.url }}" rel="nofollow noopener noreferrer" target="_blank" dir="ltr">{{ r.url }}</a></p>{% endif %}
 </section>

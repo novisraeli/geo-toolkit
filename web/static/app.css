@@ -197,6 +197,8 @@ textarea { resize: vertical; min-height: 90px; }
 .check-body p { margin-bottom: .5rem; }
 .found span { overflow-wrap: anywhere; }
 .soon { color: var(--muted); }
+.less-note { background: var(--info-soft); border-radius: 8px; padding: .4rem .7rem; font-size: .92rem; }
+.check--less .check-title { color: var(--muted); }
 
 /* speed */
 .speed-perf { display: flex; align-items: center; gap: .7rem; font-weight: 600; }

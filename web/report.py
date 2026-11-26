@@ -53,9 +53,15 @@ def check_view(c: dict, lang: str, source: str = "geo") -> dict:
             found_lang = "en"
         else:
             found_lang = "en"
-    return {"id": cid, "status": status, "status_label": t(lang, "status_" + status), "icon": ICONS[status],
-            "title": title, "found": found, "found_lang": found_lang, "why": why, "fix": fix,
-            "snippet": str(c.get("snippet") or ""), "weight": _num(c.get("weight")) or 0}
+    # A business-type profile turned a real finding into 'info' (not scored): say so plainly.
+    less = status == "info" and c.get("base_status") in ("fail", "warn")
+    note = ""
+    if less:
+        note = (str(c.get("profile_note") or "") if lang == "en" else "") or t(lang, "less_note")
+    return {"id": cid, "status": status,
+            "status_label": t(lang, "status_less") if less else t(lang, "status_" + status), "icon": ICONS[status],
+            "title": title, "found": found, "found_lang": found_lang, "why": why, "fix": fix, "less": less,
+            "note": note, "snippet": str(c.get("snippet") or ""), "weight": _num(c.get("weight")) or 0}
 
 
 def fix_view(f: dict, lang: str) -> dict:
@@ -187,6 +193,7 @@ def build_report(job: dict, lang: str) -> dict:
         "domain": str(r.get("domain") or ""), "url": url if url.startswith(("http://", "https://")) else "",
         "date": str(r.get("scanned_at") or ""), "business": str((r.get("business") or {}).get("name") or ""),
         "profile": (labels[0] if lang == "he" else labels[1]) if labels else "",
+        "profile_reason": str(profile.get("reason") or geo.get("profile_reason") or "") if lang == "en" else "",
         "geo": verdict(geo.get("score"), "geo", lang),
         "seo": verdict(seo_part.get("score"), "seo", lang) if seo.get("available") and not seo.get("error")
         else {"score": None, "band": "soon" if not seo.get("available") else "na",

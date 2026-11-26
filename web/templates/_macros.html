@@ -28,7 +28,7 @@
 {% endmacro %}
 
 {% macro check_item(c) %}
-<li class="check check--{{ c.status }}">
+<li class="check check--{{ c.status }}{% if c.less %} check--less{% endif %}">
   <details{% if c.status in ('fail', 'warn') %} open{% endif %}>
     <summary>
       <span class="badge badge--{{ c.status }}" aria-hidden="true">{{ c.icon }}</span>
@@ -36,6 +36,7 @@
       <span class="status-label">{{ c.status_label }}</span>
     </summary>
     <div class="check-body">
+      {% if c.note %}<p class="less-note">{{ c.note }}</p>{% endif %}
       {% if c.found %}
       <p class="found"><strong>{{ t('found_label') }}:</strong>
         <span{% if c.found_lang %} lang="{{ c.found_lang }}" dir="ltr"{% else %} dir="auto"{% endif %}>{{ c.found }}</span></p>

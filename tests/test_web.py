@@ -662,6 +662,7 @@ def test_default_settings_never_spend_money(tmp_path, monkeypatch):
 # ------------------------------------------------------------------- pages
 
 import json  # noqa: E402
+from markupsafe import escape as html_escape  # noqa: E402  (same escaping as Jinja)
 import re  # noqa: E402
 
 from web import i18n, i18n_checks  # noqa: E402
@@ -863,5 +864,29 @@ def test_full_flow_with_real_engine_on_demo_site(tmp_path):
     he, en = client.get(f"/r/{job_id}").text, client.get(f"/en/r/{job_id}").text
     assert "מאפיית השקד" in he and "Report for demo-bakery.co.il" in en
     assert "AI crawler access" in en and "גישה של סורקי AI" in he
+    assert_csp_clean(he)
+    assert_csp_clean(en)
+
+
+def test_real_audit_shape_profile_fixes_and_less_relevant_checks(tmp_path):
+    """geo_audit's real JSON on a B2B fixture: profile, ranked bilingual fixes, 'info' checks with base_status."""
+    from test_audit import FakeSession
+    engine = Engine(Settings(data_dir=tmp_path, run_pagespeed=False), seo_mod=None, ai_mod=None)
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(1) as pool:
+        result = engine.run_audit("https://b2b-parts.test/", session=FakeSession("b2b_no_hours"), pool=pool)
+    geo = result["geo"]
+    assert geo["has_fixes"] and geo["fixes"] and all("he" in f for f in geo["fixes"])
+    hours = next(c for c in geo["checks"] if c["id"] == "hours")
+    assert hours["status"] == "info" and hours["base_status"] == "fail"
+
+    client, ctx = make_client(tmp_path / "app", engine=FakeEngine(result=result), demo_site=True)
+    job_id = finished_job(client)
+    he, en = client.get(f"/r/{job_id}").text, client.get(f"/en/r/{job_id}").text
+    first = geo["fixes"][0]
+    assert first["he"]["title"] in he and first["title"] in en and first["title"] not in he
+    assert "B2B (יצרן, סיטונאי, יבואן)" in he and "B2B (manufacturer, wholesaler, importer)" in en
+    assert "פחות חשוב לסוג העסק שלכם" in he and "Matters less for your business type" in en
+    assert str(html_escape(hours["profile_note"])) in en and "לא נכללת בציון" in he
     assert_csp_clean(he)
     assert_csp_clean(en)
