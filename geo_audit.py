@@ -2032,11 +2032,12 @@ def check_schema(ctx: Context) -> Check:
                        "Fix the errors in your structured data. Google's Rich Results Test shows what's wrong."),
                       snippet if missing else "")
     generic = bool({"Organization", "Corporation", "OnlineBusiness", "OnlineStore"} & sd.types)
+    wanted = "Organization" if ctx.profile.organization_schema_ok else "LocalBusiness"
     return _check("schema", "warn" if generic else "fail",
                   ("Only generic 'Organization' data found, not local business data." if generic
-                   else "No business data found (schema.org LocalBusiness).") + invalid_note, why,
-                  "Add local business data to your homepage (a starter snippet is in the HTML report). "
-                  "WordPress SEO plugins, Wix and Squarespace also have settings for local business info.", snippet)
+                   else f"No business data found (schema.org {wanted}).") + invalid_note, why,
+                  "Add business data to your homepage (a starter snippet is in the HTML report). "
+                  "WordPress SEO plugins, Wix and Squarespace also have settings for business info.", snippet)
 
 
 def check_phone(ctx: Context) -> Check:
@@ -2256,6 +2257,19 @@ def domain_label(url: str) -> str:
     return parts[-1] if parts else ""
 
 
+TITLE_SPLIT_RE = re.compile(r"\s+[|\-–—:]\s+")
+
+
+def title_name_segment(page: Page) -> str:
+    """The part of the title that is the business name: the segment that also appears in an h1, else
+    the first one that isn't generic ('Home') or a place ('...ברעננה', 'Israel')."""
+    segs = [s.strip() for s in TITLE_SPLIT_RE.split(page.title) if s.strip()]
+    ok = [s for s in segs if not GENERIC_NAME_RE.match(s) and not find_cities(s)
+          and not re.search(r"ישראל|\bisrael\b", s, re.I)]
+    h1 = squash(" ".join(h.get_text(" ", strip=True) for h in page.soup.find_all("h1")))
+    return next((s for s in ok if squash(s) and squash(s) in h1), ok[0] if ok else (segs[0] if segs else ""))
+
+
 def is_logo(img: Tag) -> bool:
     attrs = " ".join(str(img.get(a) or "") for a in ("alt", "src", "class", "id", "data-src"))
     return bool(re.search(r"logo|לוגו", attrs, re.I))
@@ -2274,9 +2288,9 @@ def business_names(ctx: Context) -> dict[str, tuple[str, str]]:
                     cands += [(v, "business data") for v in vals if isinstance(v, str)]
         if ctx.home is not None:
             cands.append((meta_content(ctx.home, prop="og:site_name"), "site name tag"))
-            segs = [s for s in re.split(r"\s+[|\-–—:]\s+", ctx.home.title) if s.strip()]
-            if segs:
-                cands.append((segs[0], "page title"))
+            seg = title_name_segment(ctx.home)
+            if seg:
+                cands.append((seg, "page title"))
             cands += [(str(img.get("alt") or ""), "logo") for img in ctx.home.soup.find_all("img")
                       if is_logo(img) and not FILENAME_ALT_RE.search(str(img.get("alt") or "").strip())]
         out: dict[str, tuple[str, str]] = {}
@@ -2933,7 +2947,8 @@ def choose_schema_type(ctx: Context) -> str:
 
 def _category(ctx: Context, lang: str, names: list[str]) -> str:
     """What the business is, from the homepage title ('Name | Office supplies and binders'), if it says."""
-    segs = [s.strip() for s in re.split(r"\s+[|\-–—:]\s+", ctx.home.title) if s.strip()][1:]
+    name_seg = title_name_segment(ctx.home)
+    segs = [s.strip() for s in TITLE_SPLIT_RE.split(ctx.home.title) if s.strip() and s.strip() != name_seg]
     for s in segs:
         right_script = bool(HEB_LETTER_RE.search(s)) == (lang == "he")
         if (right_script and len(s.split()) <= 6 and not GENERIC_NAME_RE.match(s) and not find_cities(s)
