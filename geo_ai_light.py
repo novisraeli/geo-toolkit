@@ -323,3 +323,356 @@ class Budget:
             count, spent = db.execute(f"SELECT COUNT(*), COALESCE(SUM(cost_usd), 0) FROM {self.TABLE} WHERE created > ?",
                                       (self.clock() - self.window_s,)).fetchone()
         return {"checks": count, "usd": round(spent, 4), "daily_limit": self.daily_limit, "daily_usd": self.daily_usd}
+
+
+# ------------------------------------------------------------------- the check
+
+DEFAULT_ENGINES = ("gemini", "perplexity")   # the two cheapest web-search engines in gv.PRICE_ASSUMPTIONS
+LIGHT_QUESTIONS = 4
+WORKERS = 4
+VISIBLE_RATE = 0.67        # recommended in at least 2 of 3 recommendation answers = "visible"
+GENERIC_DOMAINS = {"google.com", "vertexaisearch.cloud.google.com", "bing.com", "youtube.com", "wikipedia.org"}
+DEMO_COMPETITORS = {"he": ["משרד פלוס", "ספקי המרכז", "נייר ועוד", "קו כחול אספקה", "צפון ציוד משרדי"],
+                    "en": []}  # [] = geo_visibility's own English demo names
+NOT_KNOWN = re.compile(r"(?:could ?n[o']t|can ?n[o']t|cannot|was ?n[o']t able to|unable to) find|no (?:specific |reliable "
+                       r"|public )?information|not familiar with|do ?n[o']t have (?:any )?(?:specific |reliable )?information"
+                       r"|not aware of|לא מצאתי|אין לי מידע|לא מכיר|לא הצלחתי למצוא|אין מידע", re.I)
+
+
+def per_answer_cost(engine: str, level: str = "typical") -> float:
+    p = gv.PRICE_ASSUMPTIONS[engine]
+    u = p[level]
+    return u["in"] * p["usd_per_m_in"] / 1e6 + u["out"] * p["usd_per_m_out"] / 1e6 + u["searches"] * p["usd_per_search"]
+
+
+def cheapest_engines(n: int = 2) -> list[str]:
+    """Engines from gv.PRICE_ASSUMPTIONS, cheapest typical answer first."""
+    return sorted((e for e in gv.ENGINE_FUNCS if e in gv.PRICE_ASSUMPTIONS), key=per_answer_cost)[:n]
+
+
+def estimate_check_cost(questions: list[dict], engines) -> dict:
+    """{"typical", "high"} dollars for one run of each question on each engine (gv.estimate_cost)."""
+    est = gv.estimate_cost({"prompts": questions}, list(engines), 1, False)
+    return {"typical": round(est["typical"], 4), "high": round(est["high"], 4)}
+
+
+def _lead_name(body: str) -> str:
+    """The name at the start of a list item: the bold part, else the text before ' - ' or ':'."""
+    body = body.strip()
+    bold = re.match(r"\*\*(.+?)\*\*|__(.+?)__", body)
+    lead = (bold.group(1) or bold.group(2)) if bold else re.split(r"\s+[-–—]\s+|:\s|\s\(|,\s", body, 1)[0]
+    lead = re.sub(r"\[\d{1,3}\]", "", lead).strip(" *_#.:-–—")
+    return lead if 1 < len(lead) <= 60 and len(lead.split()) <= 6 and not lead.endswith("?") else ""
+
+
+def simple_names(text: str) -> list[str]:
+    """Free, local stand-in for --extract: the lead name of each top-level list item or table row.
+    Uses geo_visibility's list and table patterns; plain prose yields nothing."""
+    names, header = [], True
+    for line in gv.clean_text(text).splitlines():
+        s = line.strip()
+        if gv.SOURCES_HEADING.match(s):
+            break
+        if s.startswith("|"):
+            if gv.TABLE_SEP.match(s):
+                continue
+            cells = [c.strip() for c in s.strip("|").split("|")]
+            if header:          # first row of a table is its header
+                header = False
+                continue
+            name = next((_lead_name(c) for c in cells if c and not re.fullmatch(r"#?\d{1,3}\.?", c)), "")
+            if name:
+                names.append(name)
+            continue
+        header = True
+        m = gv.LIST_ITEM.match(line)
+        if m and not m["indent"]:
+            name = _lead_name(m["body"])
+            if name:
+                names.append(name)
+    return list(dict.fromkeys(names))
+
+
+def _business_cfg(business: dict) -> dict:
+    """The business dict geo_visibility expects (name, aliases, domain, own, country)."""
+    own = gv.parse_site(str(business.get("domain") or ""))
+    names = [str(n).strip() for n in [business.get("name"), *(business.get("aliases") or [])] if n and str(n).strip()]
+    names = list(dict.fromkeys(names)) or [own[0] or "?"]
+    return {"name": names[0], "aliases": names[1:], "domain": "".join(own), "own": own,
+            "country": str(business.get("country") or "").upper()}
+
+
+def _excerpt(text: str, pats: list, limit: int = EXCERPT_CHARS) -> str:
+    """A short excerpt, starting near the business's first mention when there is one."""
+    text = re.sub(r"\s+", " ", gv.clean_text(text)).strip()
+    pos = gv.first_mention(text, pats)
+    start = 0
+    if pos and pos > limit - 80:
+        start = text.rfind(" ", 0, max(0, pos - 60)) + 1
+    out = text[start:start + limit]
+    if start + limit < len(text):
+        out = out[:out.rfind(" ")] if " " in out[40:] else out
+        out += "…"
+    return ("…" if start else "") + out
+
+
+def _refusal(code: str, lang: str, retry_after_s: int | None = None) -> dict:
+    return {"ok": False, "refused": code, "reason": text(lang, "refused_" + code, hours=_hours(retry_after_s)),
+            "retry_after_s": retry_after_s, "demo": False}
+
+
+def _hours(seconds: int | None) -> int:
+    return max(1, round((seconds or 0) / 3600))
+
+
+def run_light_check(business: dict, *, engines=DEFAULT_ENGINES, keys: dict | None = None, demo: bool = False,
+                    lang: str | None = "he", ask=None, budget: Budget | None = None, email: str | None = None,
+                    questions: list[dict] | None = None) -> dict:
+    """Ask up to 4 questions once each on 1-2 engines and say whether the business came up.
+
+    keys:   engine -> API key. None reads each engine's key_env variable (values are never logged).
+            Engines without a key are skipped; with no key at all, or demo=True, the result is sample
+            data with "demo": true and nothing is spent or counted against the budget.
+    ask:    ask(job) -> answer dict, as in gv.run_all (tests inject a fake); default gv.live_ask.
+    budget: a Budget; paid checks are reserved against it first and refused with
+            {"ok": False, "refused": code, "reason": text, "retry_after_s": ...} when a cap is hit.
+    email:  the visitor's email for the per-email cap (default business["email"])."""
+    lang = _norm_lang(lang, business)
+    engines = list(dict.fromkeys(engines or ()))
+    unknown = [e for e in engines if e not in gv.ENGINE_FUNCS]
+    if not engines or unknown or len(engines) > MAX_ENGINES:
+        raise ValueError(f"engines must be 1-{MAX_ENGINES} of {sorted(gv.ENGINE_FUNCS)}, got {engines}")
+    questions = (questions or build_light_questions(business, lang, LIGHT_QUESTIONS))[:MAX_QUESTIONS]
+    if not questions:
+        raise ValueError("the business needs at least a name, a domain or a category to ask about")
+
+    biz = _business_cfg(business)
+    if keys is None:
+        keys = {e: os.environ.get(gv.DEFAULT_ENGINES[e]["key_env"], "") for e in engines}
+    keys = {e: k for e, k in keys.items() if e in engines and k}
+    demo = bool(demo or not keys)
+    if demo:
+        keys = {e: "demo" for e in engines}
+        competitors = DEMO_COMPETITORS[lang]
+        ask = lambda job: gv.ask_demo(job, biz, competitors)  # noqa: E731
+    elif ask is None:
+        ask = gv.live_ask
+    used = [e for e in engines if e in keys]
+    cost = {"typical": 0.0, "high": 0.0} if demo else estimate_check_cost(questions, used)
+
+    check_id = None
+    if budget is not None and not demo:
+        try:
+            check_id = budget.reserve(business.get("domain") or "", email or business.get("email") or "",
+                                      cost["typical"])
+        except BudgetRefused as exc:
+            return _refusal(exc.code, lang, exc.retry_after_s)
+
+    cfg = {"business": biz, "prompts": questions, "competitors": list(business.get("competitors") or []),
+           "engines": {e: dict(gv.DEFAULT_ENGINES[e]) for e in used}}
+    try:
+        results, _ = gv.run_all(cfg, keys, ask, runs=1, workers=WORKERS,
+                                extract=lambda question, answer, tag: simple_names(answer))
+    except BaseException:
+        if check_id is not None:
+            budget.finish(check_id, failed=True)
+        raise
+    if check_id is not None:
+        budget.finish(check_id, failed=all(r["error"] for r in results))
+    out = summarize_light(results, biz, used, lang)
+    out.update({"ok": True, "refused": None, "reason": None, "retry_after_s": None, "demo": demo,
+                "questions": questions, "cost_estimate_usd": cost["typical"], "cost_estimate_high_usd": cost["high"]})
+    return out
+
+
+def _brand_known(rows: list[dict]) -> bool | None:
+    brand = [r for r in rows if r["type"] == "brand" and not r["error"]]
+    if not brand:
+        return None
+    return any(r["mentioned"] and not NOT_KNOWN.search(r["text"]) for r in brand)
+
+
+def _in_answer_order(row: dict) -> list[str]:
+    """The other businesses an answer named, in the order it named them (gv sorts them by name)."""
+    named = [n for n in (row.get("named") or []) if n in row["others"]]
+    return named + [n for n in row["others"] if n not in named]
+
+
+def summarize_light(results: list[dict], biz: dict, engines: list[str], lang: str) -> dict:
+    """The website's result dict (minus the run metadata) from gv.run_all rows."""
+    ok = [r for r in results if not r["error"]]
+    disc = [r for r in ok if r["type"] == "discovery"]
+    pats = gv.name_patterns(biz)
+    per_engine = {}
+    for e in engines:
+        rows = [r for r in ok if r["engine"] == e]
+        ranks = [r["rank"] for r in rows if r["type"] == "discovery" and r["rank"]]
+        per_engine[e] = {
+            "label": gv.DEFAULT_ENGINES[e]["label"],
+            "asked": len(rows), "mentioned_count": sum(bool(r["mentioned"]) for r in rows),
+            "discovery_asked": sum(r["type"] == "discovery" for r in rows),
+            "recommended_count": sum(bool(r["mentioned"]) for r in rows if r["type"] == "discovery"),
+            "cited_own_site": sum(bool(r["own_cited"]) for r in rows),
+            "best_rank": min(ranks) if ranks else None,
+            "brand_known": _brand_known(rows),
+            "errors": sum(1 for r in results if r["engine"] == e and r["error"]),
+        }
+    basis = disc if disc else ok
+    rate = round(sum(bool(r["mentioned"]) for r in basis) / len(basis), 2) if basis else None
+    if not ok:
+        verdict = "no_data"
+    elif not disc:
+        verdict = "no_category"
+    else:
+        verdict = "not_visible" if rate == 0 else "visible" if rate >= VISIBLE_RATE else "sometimes"
+    overall = {"mention_rate": rate, "basis": "discovery" if disc else "all", "answers": len(ok),
+               "mentioned": sum(bool(r["mentioned"]) for r in basis), "verdict": verdict,
+               "verdict_text": text(lang, "verdict_" + verdict)}
+
+    others = Counter(n for r in ok for n in r["others"])
+    competitors = [{"name": n, "count": c} for n, c in others.most_common(6)]
+    cited = Counter(d for r in ok for d in set(r["cited_domains"]) if d)
+    sources = [{"domain": d, "count": c, "own": gv.is_own(d, biz["own"])} for d, c in cited.most_common(8)]
+    answers = [{"engine": r["engine"], "label": gv.DEFAULT_ENGINES[r["engine"]]["label"], "type": r["type"],
+                "question": r["prompt"], "mentioned": r["mentioned"], "own_cited": r["own_cited"], "rank": r["rank"],
+                "others": _in_answer_order(r), "excerpt": "" if r["error"] else _excerpt(r["text"], pats),
+                "error": bool(r["error"])}
+               for r in results]
+    out = {"lang": lang, "business": biz["name"], "domain": biz["domain"], "engines_used": list(engines),
+           "per_engine": per_engine, "overall": overall, "competitors_named": competitors,
+           "sources": sources, "answers": answers}
+    out["insights"] = build_insights(out, lang)
+    return out
+
+
+# ------------------------------------------------------------ bilingual text
+# Hebrew addresses the owner in the plural ("אתכם"), which reads naturally for a business.
+# Entries that start with a verb come as (one engine, several engines) for Hebrew agreement.
+
+TEXT = {
+    "en": {
+        "assistants": "AI assistants",
+        "verdict_visible": "AI assistants recommended you in most of our test questions.",
+        "verdict_sometimes": "AI assistants recommended you in some answers, but not in most.",
+        "verdict_not_visible": "AI assistants didn't recommend you in any of our test questions.",
+        "verdict_no_category": "We only asked about you by name, because we don't know your business category yet.",
+        "verdict_no_data": "We couldn't get answers from the AI assistants this time. Please try again later.",
+        "refused_daily_limit": "We've reached today's limit of free AI checks. Please try again in {hours}.",
+        "refused_daily_usd": "We've reached today's limit of free AI checks. Please try again in {hours}.",
+        "refused_domain_recent": "This website was already checked in the last 24 hours. You can check it again in {hours}.",
+        "refused_email_recent": "This email already ran a check in the last 24 hours. You can run another one in {hours}.",
+        "refused_email_required": "Please enter a valid email address to run the AI check.",
+        "refused_domain_required": "Please enter your website address to run the AI check.",
+        "ins_instead": ("{who} recommended {count} but not you: {names}.",) * 2,
+        "ins_beside": "Other businesses named next to you: {names}.",
+        "ins_sources": ("{who} relied on these sites: {sites}. Getting listed or reviewed there can help you show up.",) * 2,
+        "ins_own_never": "No answer cited your website. Clear text about your services, area and contact details "
+                         "helps AI assistants quote you.",
+        "ins_own_cited": "Your website was cited as a source in {k} of {n} answers. That's a good sign.",
+        "ins_own_some": "Your website was cited as a source in only {k} of {n} answers. Clear text about your "
+                        "services, area and contact details helps AI assistants quote you more.",
+        "ins_brand_unknown": ("{who} didn't seem to know your business when asked about it by name.",) * 2,
+        "ins_gap": "{good} recommended you, but {bad} didn't.",
+        "ins_visible": "You came up in {k} of {n} answers that asked for a recommendation. Keep your details the same "
+                       "everywhere so it stays that way.",
+        "ins_recheck": "AI answers change often, so it's worth checking again in a month.",
+    },
+    "he": {
+        "assistants": "עוזרי ה-AI",
+        "verdict_visible": "עוזרי ה-AI המליצו עליכם ברוב שאלות הבדיקה.",
+        "verdict_sometimes": "עוזרי ה-AI המליצו עליכם בחלק מהתשובות, אבל לא ברובן.",
+        "verdict_not_visible": "עוזרי ה-AI לא המליצו עליכם באף אחת משאלות הבדיקה.",
+        "verdict_no_category": "שאלנו עליכם רק לפי השם, כי עדיין לא ידוע לנו תחום העסק.",
+        "verdict_no_data": "לא הצלחנו לקבל תשובות מעוזרי ה-AI הפעם. נסו שוב מאוחר יותר.",
+        "refused_daily_limit": "הגענו למכסת הבדיקות החינמיות להיום. נסו שוב בעוד {hours}.",
+        "refused_daily_usd": "הגענו למכסת הבדיקות החינמיות להיום. נסו שוב בעוד {hours}.",
+        "refused_domain_recent": "האתר הזה כבר נבדק ב-24 השעות האחרונות. אפשר לבדוק אותו שוב בעוד {hours}.",
+        "refused_email_recent": "כבר הרצתם בדיקה עם המייל הזה ב-24 השעות האחרונות. אפשר להריץ בדיקה נוספת בעוד {hours}.",
+        "refused_email_required": "כדי להריץ את בדיקת ה-AI צריך להזין כתובת מייל תקינה.",
+        "refused_domain_required": "כדי להריץ את בדיקת ה-AI צריך להזין את כתובת האתר שלכם.",
+        "ins_instead": ("{who} המליץ על {count}, אבל לא עליכם: {names}.",
+                        "{who} המליצו על {count}, אבל לא עליכם: {names}."),
+        "ins_beside": "עסקים אחרים שהוזכרו לצדכם: {names}.",
+        "ins_sources": ("{who} נשען על האתרים האלה: {sites}. כדאי לדאוג שתופיעו שם (רישום, ביקורות או כתבה).",
+                        "{who} נשענו על האתרים האלה: {sites}. כדאי לדאוג שתופיעו שם (רישום, ביקורות או כתבה)."),
+        "ins_own_never": "אף תשובה לא ציטטה את האתר שלכם. טקסט ברור על השירותים, אזור השירות ופרטי הקשר "
+                         "עוזר לעוזרי AI לצטט אתכם.",
+        "ins_own_cited": "האתר שלכם צוטט כמקור ב-{k} מתוך {n} תשובות. זה סימן טוב.",
+        "ins_own_some": "האתר שלכם צוטט כמקור רק ב-{k} מתוך {n} תשובות. טקסט ברור על השירותים, אזור השירות "
+                        "ופרטי הקשר יעזור לעוזרי AI לצטט אתכם יותר.",
+        "ins_brand_unknown": ("{who} לא הכיר את העסק שלכם כששאלנו עליו בשמו.",
+                              "{who} לא הכירו את העסק שלכם כששאלנו עליו בשמו."),
+        "ins_gap": "{good} המליץ עליכם, אבל {bad} לא.",
+        "ins_visible": "הופעתם ב-{k} מתוך {n} תשובות לשאלות שביקשו המלצה. כדאי לשמור על פרטים זהים בכל מקום "
+                       "כדי שזה יישאר כך.",
+        "ins_recheck": "התשובות של עוזרי AI משתנות לעיתים קרובות, לכן כדאי לבדוק שוב בעוד חודש.",
+    },
+}
+
+
+def _hours_text(hours: int, lang: str) -> str:
+    if lang == "he":
+        return {1: "כשעה", 2: "כשעתיים"}.get(hours, f"כ-{hours} שעות")
+    return "about 1 hour" if hours == 1 else f"about {hours} hours"
+
+
+def text(lang: str, key: str, labels: list[str] | None = None, **fields) -> str:
+    """One string in `lang`. `labels` names the engines a verb refers to (Hebrew verbs agree with it)."""
+    lang = lang if lang in TEXT else "en"
+    entry = TEXT[lang][key]
+    if isinstance(entry, tuple):
+        one = labels is not None and len(labels) == 1
+        entry = entry[0] if one else entry[1]
+        fields["who"] = labels[0] if one else TEXT[lang]["assistants"]
+    if "hours" in fields:
+        fields["hours"] = _hours_text(fields["hours"], lang)
+    return entry.format(**fields)
+
+
+def _count_text(n: int, lang: str) -> str:
+    if lang == "he":
+        return "עסק אחר" if n == 1 else f"{n} עסקים אחרים"
+    return "another business" if n == 1 else f"{n} other businesses"
+
+
+def build_insights(result: dict, lang: str) -> list[str]:
+    """2-4 plain-language takeaways from a light-check result (needs per_engine, overall, answers,
+    competitors_named and sources)."""
+    per, overall = result["per_engine"], result["overall"]
+    answers = [a for a in result["answers"] if not a["error"]]
+    if not answers:
+        return [text(lang, "verdict_no_data"), text(lang, "ins_recheck")]
+
+    def labels(engines) -> list[str]:
+        return [per[e]["label"] for e in dict.fromkeys(engines)]
+
+    out = []
+    disc = [a for a in answers if a["type"] == "discovery"]
+    if overall["verdict"] == "visible":
+        out.append(text(lang, "ins_visible", k=overall["mentioned"], n=len(disc)))
+    missed = [a for a in disc if not a["mentioned"] and a["others"]]
+    instead = list(dict.fromkeys(n for a in missed for n in a["others"]))
+    if instead:
+        out.append(text(lang, "ins_instead", labels(a["engine"] for a in missed),
+                        count=_count_text(len(instead), lang),
+                        names=", ".join(instead[:5]) + (", …" if len(instead) > 5 else "")))
+    elif result["competitors_named"]:
+        out.append(text(lang, "ins_beside", names=", ".join(c["name"] for c in result["competitors_named"][:4])))
+    sites = [s["domain"] for s in result["sources"] if not s["own"] and s["domain"] not in GENERIC_DOMAINS][:3]
+    if sites:
+        out.append(text(lang, "ins_sources", labels(a["engine"] for a in answers), sites=", ".join(sites)))
+    own = sum(bool(a["own_cited"]) for a in answers)
+    if not own:
+        out.append(text(lang, "ins_own_never"))
+    else:
+        out.append(text(lang, "ins_own_cited" if 2 * own >= len(answers) else "ins_own_some", k=own, n=len(answers)))
+    unknown = [e for e, p in per.items() if p["brand_known"] is False]
+    good = [e for e, p in per.items() if p["recommended_count"]]
+    bad = [e for e, p in per.items() if p["discovery_asked"] and not p["recommended_count"]]
+    if unknown:
+        out.append(text(lang, "ins_brand_unknown", labels(unknown)))
+    elif good and bad:
+        out.append(text(lang, "ins_gap", good=", ".join(labels(good)), bad=", ".join(labels(bad))))
+    if len(out) < 2:
+        out.append(text(lang, "ins_recheck"))
+    return out[:4]

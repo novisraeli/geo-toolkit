@@ -1,0 +1,42 @@
+{
+  "_note": "Answer dicts as gv.ask_* return them (text, citations, retrieved), for a fake ask() in test_ai_light.py.",
+  "he_competitors_only": {
+    "text": "הנה כמה יצרנים מוכרים בישראל:\n\n1. **OfficePro** - מבחר רחב של קלסרים ותיקים.\n2. **נייר ועוד** - ציוד משרדי לעסקים [1].\n3. משרד פלוס: משלוחים לכל הארץ.\n\nמקורות:\n- zap.co.il\n- b144.co.il",
+    "citations": [{"url": "https://www.zap.co.il/binders", "title": "קלסרים - זאפ"},
+                  {"url": "https://www.b144.co.il/office", "title": "ציוד משרדי - בזק 144"}],
+    "retrieved": [{"url": "https://www.classerica.com/faq", "title": "שאלות נפוצות"}]
+  },
+  "he_recommended_own_site": {
+    "text": "אפשר לפנות לכמה יצרנים:\n\n1. OfficePro - יבואן גדול.\n2. **קלסריקה** - יצרנית קלסרים מקיבוץ עין השלושה, כולל פנקסי הדר.\n3. נייר ועוד - ציוד משרדי.",
+    "citations": [{"url": "https://www.classerica.com/", "title": "קלסריקה"},
+                  {"url": "https://www.zap.co.il/binders", "title": "זאפ"}],
+    "retrieved": []
+  },
+  "he_brand_known": {
+    "text": "קלסריקה היא יצרנית ישראלית של קלסרים, מחברות ופנקסי הנהלת חשבונות (פנקסי הדר), שנמצאת בקיבוץ עין השלושה.",
+    "citations": [{"url": "https://www.classerica.com/about", "title": "אודות"}],
+    "retrieved": []
+  },
+  "he_brand_unknown": {
+    "text": "לא מצאתי מידע אמין על קלסריקה. ייתכן שמדובר בעסק קטן או חדש.",
+    "citations": [],
+    "retrieved": []
+  },
+  "en_competitors_only": {
+    "text": "Here are some well-reviewed salons in Austin:\n\n| Salon | Why people like it |\n|---|---|\n| Velvet Chair | Great colorists |\n| Shear Joy Salon | Friendly, fair prices |\n\nYou could also try Main Street Cuts.",
+    "citations": [{"url": "https://www.yelp.com/search?find_desc=hair+salon", "title": "Yelp"},
+                  {"url": "https://maps.google.com/?q=salon", "title": "Google Maps"}],
+    "retrieved": []
+  },
+  "en_recommended_own_site": {
+    "text": "Top picks in Austin:\n\n1. **Velvet Chair** - known for color.\n2. **Bloom Hair Studio** - friendly stylists and online booking ([bloomhair.com](https://www.bloomhair.com/book)).",
+    "citations": [{"url": "https://www.bloomhair.com/book", "title": "Book - Bloom Hair Studio"},
+                  {"url": "https://www.yelp.com/biz/bloom", "title": "Yelp"}],
+    "retrieved": []
+  },
+  "en_brand_unknown": {
+    "text": "I couldn't find reliable information about Bloom Hair Studio in Austin. It may be a newer salon.",
+    "citations": [],
+    "retrieved": []
+  }
+}

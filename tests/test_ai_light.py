@@ -247,3 +247,126 @@ def test_dollar_cap_is_safe_under_concurrency(tmp_path, clock):
     for t in threads:
         t.join()
     assert len(ok) == 6 and budget.usage()["usd"] <= 1.00
+
+
+# --------------------------------------------------------------- the check
+
+ANSWERS = json.loads((FIXTURES / "answers.json").read_text(encoding="utf-8"))
+
+
+def fake_ask(plan, calls=None):
+    """ask(job) that answers from ANSWERS: plan maps (engine, "brand"|"discovery") -> fixture name or Exception."""
+    def ask(job):
+        if calls is not None:
+            calls.append(job)
+        brand = any(n in job["prompt"] for n in ("קלסריקה", "Classerica", "Bloom"))
+        outcome = plan[(job["engine"], "brand" if brand else "discovery")]
+        if isinstance(outcome, Exception):
+            raise outcome
+        return json.loads(json.dumps(ANSWERS[outcome]))
+    return ask
+
+
+HE_PLAN = {("gemini", "discovery"): "he_competitors_only", ("gemini", "brand"): "he_brand_unknown",
+           ("perplexity", "discovery"): "he_recommended_own_site", ("perplexity", "brand"): "he_brand_known"}
+KEYS = {"gemini": "test-key", "perplexity": "test-key"}
+
+
+def test_run_light_check_measures_mentions_citations_ranks_and_competitors():
+    calls = []
+    r = light.run_light_check(CLASSERICA, keys=KEYS, ask=fake_ask(HE_PLAN, calls), lang="he")
+    assert r["ok"] and r["demo"] is False and r["refused"] is None
+    assert r["engines_used"] == ["gemini", "perplexity"]
+    assert len(calls) == 8 and {c["run"] for c in calls} == {0}           # 4 questions x 2 engines, 1 run each
+    assert {c["country"] for c in calls} == {"IL"}
+    g, p = r["per_engine"]["gemini"], r["per_engine"]["perplexity"]
+    assert (g["asked"], g["mentioned_count"], g["recommended_count"], g["cited_own_site"]) == (4, 1, 0, 0)
+    assert g["best_rank"] is None and g["brand_known"] is False
+    assert (p["asked"], p["mentioned_count"], p["recommended_count"], p["cited_own_site"]) == (4, 4, 3, 4)
+    assert p["best_rank"] == 2 and p["brand_known"] is True
+    assert r["overall"]["mention_rate"] == 0.5 and r["overall"]["verdict"] == "sometimes"
+    assert r["answers"][0]["others"] == ["OfficePro", "נייר ועוד", "משרד פלוס"]          # in answer order
+    names = [c["name"] for c in r["competitors_named"]]
+    assert set(names) == {"OfficePro", "נייר ועוד", "משרד פלוס"} and "קלסריקה" not in names
+    assert r["sources"][0] == {"domain": "zap.co.il", "count": 6, "own": False}
+    assert {"domain": "classerica.com", "count": 4, "own": True} in r["sources"]
+    assert r["cost_estimate_usd"] == light.estimate_check_cost(r["questions"], ["gemini", "perplexity"])["typical"] > 0
+    assert all(len(a["excerpt"]) <= light.EXCERPT_CHARS + 2 for a in r["answers"])
+    assert 2 <= len(r["insights"]) <= 4 and all(hebrew(i) for i in r["insights"])
+
+
+def test_not_mentioned_anywhere_gives_competitor_and_source_insights():
+    plan = {("gemini", "discovery"): "he_competitors_only", ("gemini", "brand"): "he_brand_unknown"}
+    r = light.run_light_check(CLASSERICA, engines=("gemini",), keys={"gemini": "k"}, ask=fake_ask(plan), lang="he")
+    assert r["overall"]["verdict"] == "not_visible" and r["overall"]["mention_rate"] == 0
+    assert r["insights"][0] == "Gemini המליץ על 3 עסקים אחרים, אבל לא עליכם: OfficePro, נייר ועוד, משרד פלוס."
+    assert r["insights"][1].startswith("Gemini נשען על האתרים האלה: zap.co.il, b144.co.il.")
+    assert "אף תשובה לא ציטטה את האתר שלכם" in r["insights"][2]
+    assert r["insights"][3] == "Gemini לא הכיר את העסק שלכם כששאלנו עליו בשמו."
+
+
+def test_english_check_with_table_answers_and_markdown_links():
+    plan = {("perplexity", "discovery"): "en_competitors_only", ("perplexity", "brand"): "en_brand_unknown",
+            ("gemini", "discovery"): "en_recommended_own_site", ("gemini", "brand"): "en_brand_unknown"}
+    r = light.run_light_check(SALON, keys=KEYS, ask=fake_ask(plan), lang="en")
+    assert r["per_engine"]["gemini"]["best_rank"] == 2 and r["per_engine"]["gemini"]["cited_own_site"] == 3
+    assert r["per_engine"]["perplexity"]["recommended_count"] == 0
+    assert {c["name"] for c in r["competitors_named"]} == {"Velvet Chair", "Shear Joy Salon"}
+    assert r["insights"][0] == "Perplexity recommended 2 other businesses but not you: Velvet Chair, Shear Joy Salon."
+    assert "AI assistants relied on these sites: yelp.com, maps.google.com." in r["insights"][1]
+    assert r["insights"][3] == "AI assistants didn't seem to know your business when asked about it by name."
+    assert "bloomhair.com/book" not in r["answers"][0]["excerpt"]        # markdown link targets removed
+
+
+def test_real_parsers_on_geo_visibility_fixtures(load):
+    """The full path through gv.ask_gemini / gv.ask_perplexity with their response fixtures."""
+    replies = {"gemini": load("gemini", "hebrew"), "perplexity": load("perplexity", "agent_normal")}
+
+    def ask(job):
+        post = lambda *a: json.loads(json.dumps(replies[job["engine"]]))  # noqa: E731
+        if job["engine"] == "gemini":
+            return gv.ask_gemini(job["prompt"], "m", job["key"], job["country"], post=post, head=lambda u: "")
+        return gv.ask_perplexity(job["prompt"], "", job["key"], job["country"], post=post)
+
+    r = light.run_light_check(CLASSERICA, keys=KEYS, ask=ask, lang="he")
+    g, p = r["per_engine"]["gemini"], r["per_engine"]["perplexity"]
+    assert g["mentioned_count"] == 4 and g["best_rank"] == 2 and g["cited_own_site"] == 4
+    assert p["mentioned_count"] == 4 and p["cited_own_site"] == 4 and p["best_rank"] is None
+    assert r["competitors_named"] == [{"name": "OfficePro", "count": 4}]
+    assert r["overall"]["verdict"] == "visible"
+
+
+def test_failed_calls_are_not_misses():
+    plan = {("gemini", "discovery"): gv.APIError("HTTP 500"), ("gemini", "brand"): gv.APIError("HTTP 500"),
+            ("perplexity", "discovery"): "he_recommended_own_site", ("perplexity", "brand"): "he_brand_known"}
+    r = light.run_light_check(CLASSERICA, keys=KEYS, ask=fake_ask(plan), lang="he")
+    assert r["per_engine"]["gemini"] == {"label": "Gemini", "asked": 0, "mentioned_count": 0, "discovery_asked": 0,
+                                         "recommended_count": 0, "cited_own_site": 0, "best_rank": None,
+                                         "brand_known": None, "errors": 4}
+    assert r["overall"]["mention_rate"] == 1.0
+    assert sum(a["error"] for a in r["answers"]) == 4
+
+
+def test_all_calls_failing_gives_no_data_and_frees_the_budget_slot(tmp_path):
+    budget = light.Budget(tmp_path / "app.db", daily_limit=5, daily_usd=2)
+    plan = {k: gv.EngineError("empty answer") for k in HE_PLAN}
+    r = light.run_light_check(CLASSERICA, keys=KEYS, ask=fake_ask(plan), budget=budget, email="a@x.com")
+    assert r["overall"]["verdict"] == "no_data" and r["overall"]["mention_rate"] is None
+    assert r["insights"][0] == light.TEXT["he"]["verdict_no_data"]
+    assert budget.would_allow("classerica.com", "a@x.com") == (None, None)     # can retry
+    assert budget.usage()["checks"] == 1                                       # but it still counted
+
+
+def test_only_engines_with_a_key_run():
+    r = light.run_light_check(CLASSERICA, keys={"gemini": "", "perplexity": "k"}, ask=fake_ask(HE_PLAN), lang="he")
+    assert r["engines_used"] == ["perplexity"] and list(r["per_engine"]) == ["perplexity"]
+    assert r["cost_estimate_usd"] == light.estimate_check_cost(r["questions"], ["perplexity"])["typical"]
+
+
+def test_keys_come_from_env_when_not_given(monkeypatch):
+    monkeypatch.setenv("PERPLEXITY_API_KEY", "env-test-key")
+    calls = []
+    r = light.run_light_check(CLASSERICA, ask=fake_ask(HE_PLAN, calls), lang="he")
+    assert r["demo"] is False and r["engines_used"] == ["perplexity"]
+    assert {c["key"] for c in calls} == {"env-test-key"}
+    assert "env-test-key" not in json.dumps(r, ensure_ascii=False)
