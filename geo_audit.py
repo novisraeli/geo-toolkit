@@ -568,6 +568,7 @@ class Page:
     content_type: str = ""
     elapsed: float = 0.0
     fetched_as: str = ""          # "" = our normal visit, else the crawler we simulated
+    memo: dict = field(default_factory=dict, repr=False, compare=False)   # per-page results of slow scans
 
     @property
     def words(self) -> int:
@@ -877,15 +878,24 @@ def fetch_text_file(session, url: str) -> TextFile:
 # ---------------------------------------------------------- page classification
 
 def detect_challenge(page: Page) -> str | None:
-    """'Anubis', 'Cloudflare', ... or 'bot check' when the page is a bot check / block page."""
-    vendor = next((name for name, rx in CHALLENGE_MARKERS if rx.search(page.html)), None)
-    if CHALLENGE_TITLE_RE.search(page.title):
-        return vendor or "bot check"
-    if vendor and page.words < 300:
-        return vendor
-    if page.words < 120 and CHALLENGE_TEXT_RE.search(page.text):
-        return vendor or "bot check"
-    return None
+    """'Anubis', 'Cloudflare', ... or 'bot check' when the page is a bot check / block page.
+    Cached per page: the vendor scan reads the whole HTML (megabytes on Wix) and is asked many times."""
+    if "challenge" not in page.memo:
+        title_hit = bool(CHALLENGE_TITLE_RE.search(page.title))
+        words = page.words
+        vendor = None
+        if title_hit or words < 300:          # a long page with a normal title is never a bot check
+            vendor = next((name for name, rx in CHALLENGE_MARKERS if rx.search(page.html)), None)
+        if title_hit:
+            found = vendor or "bot check"
+        elif vendor:
+            found = vendor
+        elif words < 120 and CHALLENGE_TEXT_RE.search(page.text):
+            found = "bot check"
+        else:
+            found = None
+        page.memo["challenge"] = found
+    return page.memo["challenge"]
 
 
 def detect_placeholder(page: Page) -> str | None:
@@ -3140,6 +3150,15 @@ def audit(url: str, session=None, now: dt.datetime | None = None, max_pages: int
     if profile is not None:
         get_profile(profile)
     snap = crawl(url, max_pages=max_pages, session=session)
+    return audit_from_snapshot(snap, profile=profile, now=now)
+
+
+def audit_from_snapshot(snap: SiteSnapshot, *, profile: str | None = None,
+                        now: dt.datetime | None = None) -> AuditResult:
+    """Run the checks, the business-type profile, the score and the fixes on a site crawl() already
+    downloaded. Pure: no network. The website crawls once and hands the snapshot to every module."""
+    if profile is not None:
+        get_profile(profile)
     ctx = build_context(snap)
     choose_profile(ctx, profile)
     checks = run_checks(snap, ctx=ctx)

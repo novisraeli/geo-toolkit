@@ -121,7 +121,7 @@ class Engine:
 
     def _geo(self, ga, snap, url: str, rec) -> dict:
         fn = getattr(ga, "audit_from_snapshot", None) or getattr(ga, "audit_snapshot", None)
-        if fn is not None:
+        if fn is not None:      # each page is parsed once: the checks read the crawl directly
             res = call_flex(fn, snap, max_pages=self.settings.max_pages)
         elif accepts(ga.audit, "snapshot"):
             res = ga.audit(url, snapshot=snap, max_pages=self.settings.max_pages)

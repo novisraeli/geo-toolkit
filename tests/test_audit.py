@@ -1433,6 +1433,18 @@ def test_cli_rejects_zero_max_pages():
         G.main(["https://ex.test/", "--max-pages", "0"], session=FakeSession(routes={}))
 
 
+def test_audit_from_snapshot_matches_audit_and_needs_no_network():
+    full, _ = run("b2b_manufacturer_he")
+    url = next(iter(json.loads((SITES / "b2b_manufacturer_he" / "site.json").read_text(encoding="utf-8"))["routes"]))
+    snap = G.crawl(url, session=FakeSession("b2b_manufacturer_he"))
+    again = G.audit_from_snapshot(snap, now=NOW)
+    assert G.result_to_json(again) == G.result_to_json(full)
+    chosen = G.audit_from_snapshot(snap, profile="restaurant", now=NOW)
+    assert chosen.profile["id"] == "restaurant" and chosen.profile["source"] == "chosen"
+    with pytest.raises(G.AuditError):
+        G.audit_from_snapshot(snap, profile="spaceship")
+
+
 def test_audit_error_for_bad_url():
     with pytest.raises(G.AuditError):
         G.audit("", session=FakeSession(routes={}))

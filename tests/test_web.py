@@ -591,6 +591,27 @@ def test_real_engine_crawls_once_and_feeds_seo_the_snapshot(tmp_path):
     assert len(homepage_visits) == 4             # normal visit + 3 simulated AI crawlers, each once
 
 
+def test_real_engine_audits_the_snapshot_without_replaying_the_crawl(tmp_path, monkeypatch):
+    import geo_audit
+    parsed = []
+    real_parse = geo_audit.parse_page
+
+    def counting_parse(url, *a, **k):
+        parsed.append(url)
+        return real_parse(url, *a, **k)
+
+    def no_second_audit(*a, **k):
+        raise AssertionError("audit() replays the crawl; the engine should use audit_from_snapshot")
+
+    monkeypatch.setattr(geo_audit, "parse_page", counting_parse)
+    monkeypatch.setattr(geo_audit, "audit", no_second_audit)
+    out = run_real(Engine(demo_settings(tmp_path), seo_mod=None, ai_mod=None))
+    assert out["geo"]["score"] is not None and out["geo"]["fixes"]
+    home = "https://demo-bakery.co.il/"
+    assert parsed.count(home) <= 4              # normal visit + 3 simulated crawlers, each parsed once
+    assert all(parsed.count(u) == 1 for u in set(parsed) - {home}), parsed
+
+
 def test_broken_seo_module_does_not_sink_the_report(tmp_path):
     def boom(*a, **k):
         raise ValueError("half-written module")
