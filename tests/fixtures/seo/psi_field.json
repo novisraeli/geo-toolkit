@@ -1,0 +1,72 @@
+{
+  "captchaResult": "CAPTCHA_NOT_NEEDED",
+  "kind": "pagespeedonline#result",
+  "id": "https://paper-shop.co.il/",
+  "loadingExperience": {
+    "id": "https://paper-shop.co.il/",
+    "metrics": {
+      "CUMULATIVE_LAYOUT_SHIFT_SCORE": {"percentile": 4, "category": "FAST",
+        "distributions": [{"min": 0, "max": 10, "proportion": 0.91}, {"min": 10, "max": 25, "proportion": 0.05},
+                          {"min": 25, "proportion": 0.04}]},
+      "EXPERIMENTAL_TIME_TO_FIRST_BYTE": {"percentile": 1100, "category": "AVERAGE"},
+      "FIRST_CONTENTFUL_PAINT_MS": {"percentile": 2100, "category": "AVERAGE"},
+      "INTERACTION_TO_NEXT_PAINT": {"percentile": 260, "category": "AVERAGE"},
+      "LARGEST_CONTENTFUL_PAINT_MS": {"percentile": 3100, "category": "AVERAGE",
+        "distributions": [{"min": 0, "max": 2500, "proportion": 0.68}, {"min": 2500, "max": 4000, "proportion": 0.2},
+                          {"min": 4000, "proportion": 0.12}]}
+    },
+    "overall_category": "AVERAGE",
+    "initial_url": "https://paper-shop.co.il/"
+  },
+  "originLoadingExperience": {
+    "id": "https://paper-shop.co.il",
+    "metrics": {
+      "LARGEST_CONTENTFUL_PAINT_MS": {"percentile": 2900, "category": "AVERAGE"},
+      "CUMULATIVE_LAYOUT_SHIFT_SCORE": {"percentile": 5, "category": "FAST"}
+    },
+    "overall_category": "AVERAGE",
+    "initial_url": "https://paper-shop.co.il/"
+  },
+  "lighthouseResult": {
+    "requestedUrl": "https://paper-shop.co.il/",
+    "finalUrl": "https://paper-shop.co.il/",
+    "finalDisplayedUrl": "https://paper-shop.co.il/",
+    "lighthouseVersion": "12.8.2",
+    "fetchTime": "2026-11-26T10:00:00.000Z",
+    "runWarnings": [],
+    "configSettings": {"formFactor": "mobile", "locale": "en-US"},
+    "categories": {"performance": {"id": "performance", "title": "Performance", "score": 0.48}},
+    "audits": {
+      "first-contentful-paint": {"id": "first-contentful-paint", "title": "First Contentful Paint", "score": 0.32,
+        "scoreDisplayMode": "numeric", "numericValue": 3400.5, "numericUnit": "millisecond", "displayValue": "3.4 s"},
+      "largest-contentful-paint": {"id": "largest-contentful-paint", "title": "Largest Contentful Paint",
+        "score": 0.12, "scoreDisplayMode": "numeric", "numericValue": 5212.4, "numericUnit": "millisecond",
+        "displayValue": "5.2 s"},
+      "total-blocking-time": {"id": "total-blocking-time", "title": "Total Blocking Time", "score": 0.55,
+        "scoreDisplayMode": "numeric", "numericValue": 412.0, "numericUnit": "millisecond", "displayValue": "410 ms"},
+      "cumulative-layout-shift": {"id": "cumulative-layout-shift", "title": "Cumulative Layout Shift", "score": 0.98,
+        "scoreDisplayMode": "numeric", "numericValue": 0.0213, "numericUnit": "unitless", "displayValue": "0.021"},
+      "speed-index": {"id": "speed-index", "title": "Speed Index", "score": 0.4, "scoreDisplayMode": "numeric",
+        "numericValue": 6100.2, "numericUnit": "millisecond", "displayValue": "6.1 s"},
+      "render-blocking-resources": {"id": "render-blocking-resources", "title": "Eliminate render-blocking resources",
+        "score": 0, "scoreDisplayMode": "metricSavings", "displayValue": "Potential savings of 1,230 ms",
+        "metricSavings": {"FCP": 1200, "LCP": 1230},
+        "details": {"type": "opportunity", "overallSavingsMs": 1230, "items": []}},
+      "uses-optimized-images": {"id": "uses-optimized-images", "title": "Efficiently encode images", "score": 0.5,
+        "scoreDisplayMode": "metricSavings", "displayValue": "Potential savings of 840 KiB",
+        "details": {"type": "opportunity", "overallSavingsMs": 2150, "items": []}},
+      "modern-image-formats": {"id": "modern-image-formats", "title": "Serve images in next-gen formats", "score": 0,
+        "scoreDisplayMode": "metricSavings", "details": {"type": "opportunity", "overallSavingsMs": 1900, "items": []}},
+      "unused-javascript": {"id": "unused-javascript", "title": "Reduce unused JavaScript", "score": 0.5,
+        "scoreDisplayMode": "metricSavings", "details": {"type": "opportunity", "overallSavingsMs": 820, "items": []}},
+      "server-response-time": {"id": "server-response-time", "title": "Initial server response time was short",
+        "score": 1, "scoreDisplayMode": "metricSavings", "numericValue": 180,
+        "details": {"type": "opportunity", "overallSavingsMs": 0, "items": []}},
+      "uses-text-compression": {"id": "uses-text-compression", "title": "Enable text compression", "score": null,
+        "scoreDisplayMode": "notApplicable"},
+      "font-display": {"id": "font-display", "title": "Ensure text remains visible during webfont load", "score": 0.5,
+        "scoreDisplayMode": "metricSavings", "details": {"type": "opportunity", "overallSavingsMs": 60, "items": []}}
+    }
+  },
+  "analysisUTCTimestamp": "2026-11-26T10:00:05.000Z"
+}

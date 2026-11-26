@@ -1,0 +1,41 @@
+{
+  "captchaResult": "CAPTCHA_NOT_NEEDED",
+  "kind": "pagespeedonline#result",
+  "id": "https://small-site.co.il/",
+  "loadingExperience": {"initial_url": "https://small-site.co.il/"},
+  "originLoadingExperience": {"initial_url": "https://small-site.co.il/"},
+  "lighthouseResult": {
+    "requestedUrl": "https://small-site.co.il/",
+    "finalUrl": "https://small-site.co.il/",
+    "finalDisplayedUrl": "https://small-site.co.il/",
+    "lighthouseVersion": "13.0.1",
+    "fetchTime": "2026-11-26T11:00:00.000Z",
+    "runWarnings": ["The page loaded too slowly to finish within the time limit."],
+    "categories": {"performance": {"id": "performance", "title": "Performance", "score": 0.93}},
+    "audits": {
+      "first-contentful-paint": {"id": "first-contentful-paint", "score": 0.95, "scoreDisplayMode": "numeric",
+        "numericValue": 1500, "displayValue": "1.5 s"},
+      "largest-contentful-paint": {"id": "largest-contentful-paint", "score": 0.91, "scoreDisplayMode": "numeric",
+        "numericValue": 2100, "displayValue": "2.1 s"},
+      "total-blocking-time": {"id": "total-blocking-time", "score": 0.97, "scoreDisplayMode": "numeric",
+        "numericValue": 150, "displayValue": "150 ms"},
+      "cumulative-layout-shift": {"id": "cumulative-layout-shift", "score": 0.4, "scoreDisplayMode": "numeric",
+        "numericValue": 0.312, "displayValue": "0.312"},
+      "speed-index": {"id": "speed-index", "score": 0.9, "scoreDisplayMode": "numeric", "numericValue": 2600,
+        "displayValue": "2.6 s"},
+      "image-delivery-insight": {"id": "image-delivery-insight", "title": "Improve image delivery", "score": 0,
+        "scoreDisplayMode": "metricSavings", "displayValue": "Est savings of 310 KiB",
+        "metricSavings": {"FCP": 0, "LCP": 650}, "details": {"type": "table", "items": []}},
+      "render-blocking-insight": {"id": "render-blocking-insight", "title": "Render blocking requests", "score": 0.5,
+        "scoreDisplayMode": "metricSavings", "metricSavings": {"FCP": 300, "LCP": 300},
+        "details": {"type": "table", "items": []}},
+      "cls-culprits-insight": {"id": "cls-culprits-insight", "title": "Layout shift culprits", "score": 0,
+        "scoreDisplayMode": "metricSavings", "metricSavings": {"CLS": 0.3}, "details": {"type": "list", "items": []}},
+      "document-latency-insight": {"id": "document-latency-insight", "title": "Document request latency", "score": 1,
+        "scoreDisplayMode": "metricSavings", "metricSavings": {"FCP": 0, "LCP": 0}},
+      "some-future-insight": {"id": "some-future-insight", "title": "A new kind of speed tip", "score": 0,
+        "scoreDisplayMode": "metricSavings", "metricSavings": {"LCP": 150}}
+    }
+  },
+  "analysisUTCTimestamp": "2026-11-26T11:00:04.000Z"
+}
