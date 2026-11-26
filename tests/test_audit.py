@@ -998,11 +998,137 @@ def test_rank_fixes_by_impact_times_ease():
     assert [f.priority for f in fixes] == [5.0, 3.6, 3.5, 0.0]
 
 
+def test_title_and_description_respect_length_limits():
+    long_name = "מרפאת השיניים המשפחתית הגדולה והוותיקה ביותר באזור השרון"
+    s = F.suggest_title_meta(facts(name=long_name, alt_name="Big Family Dental Clinic", category="", description=""))
+    assert len(s["title"]) <= 60 and len(s["description"]) <= 155
+    s = F.suggest_title_meta(facts(alt_name="Smile"))
+    assert s["title"] == "מרפאה Smile | מרפאת שיניים ברעננה"
+    assert "[FILL IN: מה מייחד אתכם, במשפט אחד]" in s["description"] and "09-765-4321" in s["description"]
+    en = F.suggest_title_meta(facts(lang="en", name="Example Plumbing", schema_type="Plumber", profile="home_service",
+                                    city="Springfield", description="Fast plumbing repairs. " * 12))
+    assert en["title"] == "Example Plumbing | plumber in Springfield"
+    assert len(en["description"]) <= 155 and en["description"].endswith(".")
+
+
+def test_suggested_faq_and_llms_follow_the_site_language():
+    he = F.faq_suggestions_text("b2b", "he")
+    assert he.startswith("שאלות שכדאי") and "- מה כמות המינימום להזמנה?" in he
+    assert "- Do you work with my insurance?" in F.faq_suggestions_text("clinic", "en")
+    llms = F.llms_txt(facts(alt_name="Smile", key_pages=[("צור קשר", "https://ex.test/contact")], hours_seen="א'-ה' 9-17"))
+    assert llms.startswith("# מרפאה (Smile)\n") and "## פרטי קשר" in llms and "- [צור קשר](https://ex.test/contact)" in llms
+    assert "- שעות פתיחה: א'-ה' 9-17" in llms
+
+
 def test_every_fix_has_english_and_hebrew_text():
     for fid, (effort, en, he) in F.FIX_TEXT.items():
         assert effort in F.EASE and all(en) and all(he)
         assert all(re.search("[א-ת]", s) for s in he), fid
         assert F.make_fix(fid, fid, 1, "warn").he["title"] == he[0]
+
+
+# ----------------------------------------------------- end to end: the fixes
+
+def fix_ids(r: G.AuditResult) -> list[str]:
+    return [f.id for f in r.fixes]
+
+
+def test_e2e_b2b_manufacturer_top_fixes():
+    r, _ = run("b2b_manufacturer_he")
+    assert r.profile["id"] == "b2b" and r.platform["id"] == "wix" and r.language == "he"
+    top = [f for f in r.fixes if f.impact > 0][:5]
+    assert [f.id for f in top] == ["schema", "crawlers", "name_in_text", "phone_consistency", "content"]
+    assert all(top[i].priority >= top[i + 1].priority for i in range(len(top) - 1))
+    by = {f.id: f for f in r.fixes}
+    schema = assert_safe_jsonld(by["schema"].snippet)
+    assert schema["@type"] == "Organization" and schema["name"] == "פפירה" and schema["alternateName"] == "Papira"
+    assert schema["telephone"] == "+972-52-111-2233" and schema["email"] == "sales@papira.test"
+    assert {b["name"] for b in schema["brand"]} == {"Alpha", "Beta", "Gamma"}
+    assert schema["contactPoint"]["contactType"] == "sales" and "openingHours" not in schema
+    assert "Manufacturer" in by["schema"].how and "Custom Code" in by["schema"].where_to_put
+    robots = by["crawlers"]
+    assert robots.snippet_type == "robots.txt"
+    assert robots.snippet.endswith("User-agent: OAI-SearchBot\nDisallow: *?lightbox=\nAllow: /\n")
+    assert "# [GEO audit] User-agent: OAI-SearchBot" in robots.snippet and "User-agent: GPTBot" in robots.snippet
+    assert "Robots.txt Editor" in robots.where_to_put and "your choice" in robots.how
+    assert by["name_in_text"].snippet_lang == "he" and "פפירה (Papira)" in by["name_in_text"].snippet
+    # the FAQ is readable but not labeled: an optional FAQPage fix built from the site's own Q&As
+    faq = assert_safe_jsonld(by["faq_schema"].snippet)
+    assert [q["name"] for q in faq["mainEntity"]][0] == "האם פפירה היא יצרנית ישראלית?"
+    assert by["faq_schema"].status == "optional" and by["llms"].impact == 0 and fix_ids(r)[-1] == "llms"
+    # hours / prices / reviews matter less for B2B: no fixes for them
+    assert not {"hours", "prices", "reviews"} & {f.check_id for f in r.fixes}
+
+
+def test_e2e_plumber_fixes():
+    r, _ = run("plumber_area")
+    assert r.platform["name"] == "WordPress + Yoast SEO"
+    by = {f.id: f for f in r.fixes}
+    assert fix_ids(r)[0] == "crawlers" and by["crawlers"].status == "fail"
+    assert "Yoast SEO → Tools → File editor" in by["crawlers"].where_to_put
+    schema = assert_safe_jsonld(by["schema"].snippet)
+    assert schema["@type"] == "Plumber" and [a["name"] for a in schema["areaServed"]] == [
+        "Springfield", "Shelbyville", "Ogden", "Capital City"]
+    assert "streetAddress" not in schema["address"]           # no storefront: no street placeholder
+    assert "(555) 300-9999" in schema["description"] and "300-1234" not in schema["description"]
+    meta = by["meta"]
+    assert "The page title ('Home') is generic" in check(r, "meta").found
+    assert "Example Plumbing | plumber" in meta.snippet and meta.snippet_lang == "en"
+
+
+def test_e2e_lawyer_and_restaurant_fixes():
+    lawyer, _ = run("lawyer_malformed")
+    assert "phone_malformed" in fix_ids(lawyer) and "prices" not in fix_ids(lawyer)
+    assert assert_safe_jsonld(next(f for f in lawyer.fixes if f.id == "schema").snippet)["@type"] == "LegalService"
+    faq = next(f for f in lawyer.fixes if f.id == "faq")
+    assert faq.snippet_lang == "he" and "- כמה עולה פגישת ייעוץ ראשונה?" in faq.snippet
+    food, _ = run("restaurant_branches")
+    data = assert_safe_jsonld(next(f for f in food.fixes if f.id == "schema").snippet)
+    assert data["@type"] == "Restaurant" and data["address"]["streetAddress"] == "רחוב הרצל 10"
+    assert "servesCuisine" in data and "(באתר כתוב: א'-ה' 11:00-22:00)" in data["openingHours"][0]
+    assert "phone_consistency" not in fix_ids(food)           # one number per branch is fine
+
+
+def test_e2e_good_site_has_nothing_urgent():
+    r, _ = run("hebrew_clinic")
+    assert [f.id for f in r.fixes if f.impact > 0] == ["faq_schema"]
+    assert fix_ids(r) == ["faq_schema", "llms"]
+
+
+def test_html_report_layout_and_snippets():
+    r, _ = run("b2b_manufacturer_he")
+    out = G.render_html(r)
+    order = [out.index(s) for s in ('class="profile"', "<h2>Fix these first</h2>", "<h2>Your score</h2>",
+                                    "<h2>Everything to fix", "<h2>Already working</h2>",
+                                    "<h2>Matters less for a B2B manufacturer or wholesaler</h2>")]
+    assert order == sorted(order)
+    assert "Checked as: B2B (manufacturer, wholesaler, importer)." in out and "Website platform: Wix." in out
+    assert out.count('class="copy"') == sum(1 for f in r.fixes if f.snippet)
+    assert '<pre dir="rtl" lang="he" class="snippet text rtl">' in out          # Hebrew text reads right to left
+    assert '<pre dir="ltr" class="snippet code">' in out                        # code stays left to right
+    assert 'href="#fix-schema"' in out and '<li id="fix-schema">' in out
+    assert "navigator.clipboard" in out and "<script src" not in out           # inline JS, no libraries
+
+
+def test_json_has_profile_platform_and_ranked_fixes(tmp_path):
+    out = tmp_path / "r.json"
+    assert G.main(["https://www.papira.test/", "--html", "", "--json", str(out), "--type", "local_shop"],
+                  session=FakeSession("b2b_manufacturer_he")) == 0
+    data = json.loads(out.read_text(encoding="utf-8"))
+    assert data["profile"]["id"] == "local_shop" and data["profile"]["source"] == "chosen"
+    assert data["language"] == "he" and data["platform"]["id"] == "wix"
+    f = data["fixes"][0]
+    assert {"id", "check_id", "title", "why", "how", "effort", "impact", "priority", "snippet", "snippet_type",
+            "snippet_lang", "where_to_put", "he"} <= set(f)
+    assert set(f["he"]) == {"title", "why", "how"}
+    assert [x["priority"] for x in data["fixes"]] == sorted((x["priority"] for x in data["fixes"]), reverse=True)
+    hours = next(c for c in data["checks"] if c["id"] == "hours")
+    assert hours["status"] == "fail" and hours["base_status"] == "fail"      # a shop's hours do count
+
+
+def test_cli_rejects_unknown_type():
+    with pytest.raises(SystemExit):
+        G.main(["https://ex.test/", "--type", "bakery"], session=FakeSession(routes={}))
 
 
 # ---------------------------------------------------------------- end to end
