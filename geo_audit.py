@@ -3081,9 +3081,11 @@ def check_meta(ctx: Context) -> Check:
 
 def check_headings(ctx: Context) -> Check:
     h1, h2 = len(ctx.home.soup.find_all("h1")), len(ctx.home.soup.find_all("h2"))
+    count_he = lambda n, one, many: "אף " + one if n == 0 else one + " אחת" if n == 1 else f"{n} {many}"  # noqa: E731
     return _check("headings", "pass" if h1 == 1 and h2 >= 2 else "warn",
                   (f"{h1} main heading(s) and {h2} section heading(s) on the homepage.",
-                   f"בדף הבית יש {h1} כותרות ראשיות (H1) ו-{h2} כותרות משנה (H2)."),
+                   f"בדף הבית: {count_he(h1, 'כותרת ראשית', 'כותרות ראשיות')} (H1) "
+                   f"{'ו-' if h2 > 1 else 'ו'}{count_he(h2, 'כותרת משנה', 'כותרות משנה')} (H2)."),
                   ("Headings help AI tools understand what each part of the page is about.",
                    "כותרות עוזרות לכלי AI להבין על מה כל חלק בעמוד."),
                   ("Use one main heading saying what you do and where, then a heading for each section "
