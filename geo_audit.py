@@ -3175,10 +3175,26 @@ def report_text(result: AuditResult, tty: bool = False) -> str:
         lines.append(style("1", "Problem: ") + result.problem["message"])
     for n in result.notes:
         lines.append(wrap("Note: ", n))
-    lines.append(style("1", f"AI assistants can clearly find {found} of {len(scored)} things they look for. {score_txt}\n"))
-    todo = to_fix(result)
+    if result.profile:
+        lines.append(wrap("Type: ", f"{result.profile['label']}. {result.profile['reason']}"
+                                    + (f" Platform: {result.platform['name']}." if result.platform else "")))
+    by_check = {c.id: c for c in result.checks}
+    top = [f for f in result.fixes if f.impact > 0][:5]
+    if top:
+        lines.append("\n" + style("1", "Fix these first") + "  (ready-to-paste fixes are in the HTML report)")
+        for i, f in enumerate(top, 1):
+            c = by_check.get(f.check_id)
+            lines.append(f" {i:>2}. {marks.get(c.status, '!') if c else '!'} {f.title}  [{f.effort}, "
+                         f"+{max(1, round(f.impact))} points]")
+            if c and f.status in ("fail", "warn"):
+                lines.append(wrap("Found: ", c.found))
+            lines.append(wrap("Fix:   ", f.how))
+    lines.append("\n" + style("1", f"AI assistants can clearly find {found} of {len(scored)} things they look for. "
+                                    f"{score_txt}\n"))
+    shown = {f.check_id for f in top}
+    todo = [c for c in to_fix(result) if c.id not in shown]
     if todo:
-        lines.append(style("1", "Fix these first"))
+        lines.append(style("1", "Also worth fixing" if top else "Fix these first"))
         for i, c in enumerate(todo, 1):
             lines.append(f" {i:>2}. {marks[c.status]} {c.title}")
             lines.append(wrap("Found: ", c.found))
@@ -3186,6 +3202,10 @@ def report_text(result: AuditResult, tty: bool = False) -> str:
         lines.append("")
     lines.append(style("1", "Already working"))
     lines += [f"  {marks['pass']} {c.title}: {c.found}" for c in scored if c.status == "pass"]
+    less = [c for c in result.checks if c.profile_note]
+    if less:
+        lines.append("\n" + style("1", "Matters less for this type of business (not scored)"))
+        lines += [f"  - {c.title}: {c.found}" for c in less]
     unknown = [c for c in result.checks if c.status == "unknown"]
     if unknown:
         lines.append("\n" + style("1", "Couldn't check"))
@@ -3194,7 +3214,7 @@ def report_text(result: AuditResult, tty: bool = False) -> str:
         lines.append("\n" + style("1", "Pages we couldn't check"))
         lines += [f"  - {p['url']}: {p['problem']}" for p in result.problems]
     for c in result.checks:
-        if c.status == "info":
+        if c.status == "info" and not c.profile_note:
             lines.append(f"\n  i {c.title}: {c.found} {c.fix}")
     return "\n".join(lines) + "\n"
 
@@ -3224,6 +3244,62 @@ def e(s) -> str:
     return HEBREW_RUN.sub(r"<bdi>\1</bdi>", html.escape(typo(str(s)), quote=True))
 
 
+SNIPPET_LABELS = {"robots.txt": "Suggested robots.txt (the whole file)", "json-ld": "Code to paste (JSON-LD)",
+                  "meta": "Suggested title and description", "text": "Text to use", "llms.txt": "Draft llms.txt"}
+
+
+def _first_sentence(s: str) -> str:
+    m = re.match(r"(.+?[.!?])(?:\s|$)", s or "")
+    return m.group(1) if m else (s or "")
+
+
+def _effort_tag(f) -> str:
+    return f'<span class="tag effort">{e(f.effort.capitalize())}</span>'
+
+
+def _points_tag(f) -> str:
+    return f'<span class="tag pts">+{max(1, round(f.impact))} points</span>' if f.impact > 0 else ""
+
+
+def _snippet_html(sid: str, snippet: str, kind: str, lang: str) -> str:
+    """A <pre> block with a copy button. Code stays left-to-right; Hebrew text reads right-to-left,
+    each line taking its own direction (so URLs and English words in it stay in order)."""
+    if not snippet:
+        return ""
+    rtl = lang == "he"
+    attrs = ' dir="rtl" lang="he" class="snippet text rtl"' if rtl else (
+        ' dir="ltr" class="snippet code"' if lang in ("code", "") else ' dir="ltr" class="snippet text"')
+    fill_note = ('<p class="small">Replace every “[FILL IN: …]” before you paste it.</p>'
+                 if "[FILL IN:" in snippet or "FILL IN" in snippet else "")
+    return (f'<div class="snip"><div class="snip-head"><span>{e(SNIPPET_LABELS.get(kind, "Ready to paste"))}</span>'
+            f'<button type="button" class="copy" data-target="{sid}">Copy</button></div>{fill_note}'
+            f'<pre{attrs}><code id="{sid}">{html.escape(snippet)}</code></pre></div>')
+
+
+COPY_JS = """<script>
+document.addEventListener("click", function (ev) {
+  var b = ev.target.closest ? ev.target.closest("button.copy") : null;
+  if (!b) return;
+  var el = document.getElementById(b.getAttribute("data-target"));
+  if (!el) return;
+  function done(ok) {
+    b.textContent = ok ? "Copied" : "Press Ctrl+C";
+    setTimeout(function () { b.textContent = "Copy"; }, 1600);
+  }
+  function fallback() {
+    var r = document.createRange(); r.selectNodeContents(el);
+    var s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+    var ok = false;
+    try { ok = document.execCommand("copy"); } catch (err) { ok = false; }
+    done(ok);
+  }
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(el.textContent).then(function () { done(true); }, fallback);
+  } else { fallback(); }
+});
+</script>"""
+
+
 def render_html(result: AuditResult) -> str:
     scored, found = _counts(result)
     counts = {s: sum(c.status == s for c in scored) for s in ("pass", "warn", "fail")}
@@ -3233,25 +3309,59 @@ def render_html(result: AuditResult) -> str:
         for c in bar_order)
     score_txt = f"Score {result.score} out of 100" if result.score is not None else "No score"
 
-    fixes = []
-    for c in to_fix(result):
-        snippet = (f'<details><summary>Starter code to paste</summary><p class="small">Replace every '
-                   f'“FILL IN” before adding this to your homepage.</p><pre><code>{html.escape(c.snippet)}</code></pre></details>'
-                   if c.snippet else "")
+    by_check = {c.id: c for c in result.checks}
+    top = [f for f in result.fixes if f.impact > 0][:5]
+    top_html = "".join(f"""
+      <li>
+        <div class="fix-head"><h3>{e(f.title)}</h3><span class="tags">{_effort_tag(f)}{_points_tag(f)}</span></div>
+        <p>{e(f.why)}</p>
+        <p><strong>How:</strong> {e(_first_sentence(f.how))} <a href="#fix-{f.id}">{'See the ready-to-paste fix'
+                                                                               if f.snippet else 'Details'} ↓</a></p>
+      </li>""" for f in top)
+
+    fixes, covered = [], set()
+    for i, f in enumerate(result.fixes):
+        c = by_check.get(f.check_id)
+        covered.add(f.check_id)
+        tag = (f'<span class="tag {c.status}">{STATUS_WORDS[c.status]}</span>' if c and f.status in ("fail", "warn")
+               else '<span class="tag optional">Optional</span>')
+        found = f'<p class="seen">{e(c.found)}</p>' if c and f.status in ("fail", "warn") else ""
+        where = f'<p class="where"><strong>Where to put it ({e(result.platform.get("name") or "your site")}):</strong> ' \
+                f'{e(f.where_to_put)}</p>' if f.where_to_put else ""
+        fixes.append(f"""
+      <li id="fix-{f.id}">
+        <div class="fix-head"><h3>{e(f.title)}</h3><span class="tags">{tag}{_effort_tag(f)}{_points_tag(f)}</span></div>
+        {found}
+        <p><strong>Why it matters.</strong> {e(f.why)}</p>
+        <p><strong>What to do.</strong> {e(f.how)}</p>{_snippet_html(f"snip-{i}", f.snippet, f.snippet_type, f.snippet_lang)}
+        {where}
+      </li>""")
+    for c in to_fix(result):          # checks without a generated fix (e.g. results built by hand)
+        if c.id in covered:
+            continue
         fixes.append(f"""
       <li>
         <div class="fix-head"><h3>{e(c.title)}</h3><span class="tag {c.status}">{STATUS_WORDS[c.status]}</span></div>
         <p class="seen">{e(c.found)}</p>
         <p><strong>Why it matters.</strong> {e(c.why)}</p>
-        <p><strong>What to do.</strong> {e(c.fix)}</p>{snippet}
+        <p><strong>What to do.</strong> {e(c.fix)}</p>{_snippet_html(f"snip-c-{c.id}", c.snippet, "", "code")}
       </li>""")
 
     working = "".join(f"<li><strong>{e(c.title)}.</strong> <span class=\"muted\">{e(c.found)}</span></li>"
                       for c in scored if c.status == "pass")
     unknown = "".join(f"<li><strong>{e(c.title)}.</strong> <span class=\"muted\">{e(c.found)}</span></li>"
                       for c in result.checks if c.status == "unknown")
+    less = "".join(f"<li><strong>{e(c.title)}.</strong> <span class=\"muted\">{e(c.found)}</span></li>"
+                   for c in result.checks if c.status == "info" and c.profile_note)
     info = "".join(f"<p><strong>{e(c.title)}.</strong> {e(c.found)} {e(c.fix)}</p>"
-                   for c in result.checks if c.status == "info")
+                   for c in result.checks if c.status == "info" and not c.profile_note)
+    prof = result.profile or {}
+    noun = PROFILES[prof["id"]].noun if prof.get("id") in PROFILES else "this kind of business"
+    plat = result.platform.get("name") if result.platform and result.platform.get("id") != "custom" else ""
+    profile_line = (f'<p class="profile"><strong>Checked as: {e(prof.get("label", ""))}.</strong> '
+                    f'{e(prof.get("reason", ""))}{f" Website platform: {e(plat)}." if plat else ""} '
+                    f'<span class="muted">Not the right type? Run the audit again with <code>--type</code> and one of: '
+                    f'{", ".join(PROFILES)}.</span></p>' if prof else "")
     access_word = {True: ("ok", "Allowed"), False: ("no", "Blocked"), None: ("", "Unknown")}
     crawler_rows = "".join(
         f"<tr><td>{e(c['bot'])}</td><td>{e(c['purpose'])}</td>"
@@ -3351,13 +3461,41 @@ def render_html(result: AuditResult) -> str:
   .tech {{ background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 1rem 1.25rem; margin-top: 3rem; }}
   .tech ul {{ padding-left: 1.2rem; word-break: break-all; }}
   footer {{ margin-top: 2.5rem; color: var(--muted); font-size: .92rem; }}
+  .profile {{ background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: .8rem 1.1rem;
+    margin: 0 0 1rem; }}
+  code {{ font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .9em; }}
+  ol.top {{ padding-left: 1.6rem; margin: 0; }}
+  ol.top > li {{ background: var(--surface); border: 2px solid var(--found); border-radius: 10px;
+    padding: 1rem 1.25rem; margin-bottom: .9rem; }}
+  ol.top p {{ margin: .4rem 0; }}
+  .tags {{ display: inline-flex; flex-wrap: wrap; gap: .35rem; }}
+  .tag.effort, .tag.optional {{ background: var(--bg); color: var(--muted); }}
+  .tag.pts {{ background: var(--found-soft); color: var(--found); }}
+  .snip {{ margin-top: .75rem; }}
+  .snip-head {{ display: flex; justify-content: space-between; align-items: center; gap: 1rem; font-weight: 700;
+    font-size: .92rem; }}
+  button.copy {{ font: inherit; font-size: .85rem; padding: .25rem .8rem; border-radius: 6px; cursor: pointer;
+    border: 1px solid var(--line); background: var(--surface); color: var(--ink); }}
+  button.copy:focus-visible {{ outline: 3px solid var(--found); outline-offset: 2px; }}
+  pre.snippet {{ white-space: pre-wrap; word-break: break-word; margin: .4rem 0 0; }}
+  pre.snippet.code {{ white-space: pre; direction: ltr; text-align: left; }}
+  pre.snippet.rtl {{ direction: rtl; text-align: right; unicode-bidi: plaintext; }}
+  pre.snippet.rtl code {{ unicode-bidi: plaintext; }}
+  .where {{ font-size: .95rem; }}
+  ul.working.less li::before {{ content: "–"; color: var(--muted); }}
 </style>
 </head>
 <body>
 <main>
   <div class="site"><span>{html.escape(result.domain)}</span><span>Checked {html.escape(result.scanned_at)}</span></div>
-  <h1>{title}</h1>
+  <h1>How ready {html.escape(result.domain)} is for AI assistants</h1>
   {banner}{notes}
+  {profile_line}
+
+  {'<h2>Fix these first</h2><ol class="top">' + top_html + '</ol>' if top_html else '<h2>Nothing urgent to fix</h2>'}
+
+  <h2>Your score</h2>
+  <p class="lead">{title}</p>
   <div class="meter" role="img" aria-label="{found} found, {counts['warn']} partly there, {counts['fail']} missing. Wider blocks matter more.">{segments}</div>
   <div class="legend">
     <span><i class="seg pass"></i>{counts['pass']} found</span>
@@ -3366,10 +3504,11 @@ def render_html(result: AuditResult) -> str:
     <span class="score">{score_txt}</span>
   </div>
 
-  {'<h2>Fix these first</h2><ol class="fixes">' + ''.join(fixes) + '</ol>' if fixes else '<h2>Nothing urgent to fix</h2>'}
+  {'<h2>Everything to fix, with ready-to-paste fixes</h2><ol class="fixes">' + ''.join(fixes) + '</ol>' if fixes else ''}
 
   <h2>Already working</h2>
   <ul class="working">{working or '<li>Nothing yet. Start with the first fix above.</li>'}</ul>
+  {f'<h2>Matters less for {e(noun)}</h2><p class="muted">Reported, but not counted in the score.</p><ul class="working less">' + less + '</ul>' if less else ''}
   {'<h2>Couldn’t check</h2><ul class="working unknown">' + unknown + '</ul>' if unknown else ''}
   {'<h2>Pages we couldn’t check</h2><ul class="working unknown">' + problem_rows + '</ul>' if problem_rows else ''}
 
@@ -3392,6 +3531,7 @@ def render_html(result: AuditResult) -> str:
 
   <footer>This report checks your website. It doesn’t yet check what AI assistants actually say about your business.</footer>
 </main>
+{COPY_JS}
 </body>
 </html>
 """
@@ -3426,10 +3566,12 @@ def main(argv: list[str] | None = None, session=None) -> int:
                     help=f"pages to scan, including the homepage (default {DEFAULT_MAX_PAGES})")
     ap.add_argument("--html", default="geo_report.html", help="where to save the HTML report ('' to skip)")
     ap.add_argument("--json", default="", help="also save the raw results as JSON")
+    ap.add_argument("--type", choices=list(PROFILES), default=None, dest="profile",
+                    help="the kind of business, which changes what matters (default: detected from the site)")
     args = ap.parse_args(argv)
 
     try:
-        result = audit(args.url, session=session, max_pages=args.max_pages)
+        result = audit(args.url, session=session, max_pages=args.max_pages, profile=args.profile)
     except AuditError as exc:
         print(f"Can't audit: {exc}", file=sys.stderr)
         return 2
