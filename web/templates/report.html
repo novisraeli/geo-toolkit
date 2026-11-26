@@ -44,7 +44,7 @@
       {% if f.why %}<p>{{ f.why }}</p>{% endif %}
       {% if f.how %}<p><strong>{{ t('fix_label') }}:</strong> {{ f.how }}</p>{% endif %}
       {% if f.snippet %}
-      {{ m.code(f.snippet, f.snippet_type or t('code_label')) }}
+      {{ m.code(f.snippet, f.snippet_type or t('code_label'), f.snippet_dir or 'ltr') }}
       {% if f.where %}<p class="small"><strong>{{ t('where_label') }}:</strong> <span dir="auto">{{ f.where }}</span></p>{% endif %}
       {% endif %}
     </li>

@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "geo-web",
+      "runtimeExecutable": "C:\\Users\\nisraeli\\geo-toolkit\\.venv\\Scripts\\python.exe",
+      "runtimeArgs": ["-m", "uvicorn", "web.app:app", "--port", "8000"],
+      "port": 8000
+    }
+  ]
+}

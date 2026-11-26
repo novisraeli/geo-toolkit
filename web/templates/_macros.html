@@ -1,10 +1,10 @@
-{% macro code(snippet, label) %}
+{% macro code(snippet, label, dir="ltr") %}
 <div class="code">
   <div class="code-bar">
     <span>{{ label }}</span>
     <button type="button" class="btn-copy" data-copy>{{ t('copy') }}</button>
   </div>
-  <pre dir="ltr" tabindex="0"><code>{{ snippet }}</code></pre>
+  <pre dir="{{ dir }}" tabindex="0"><code>{{ snippet }}</code></pre>
 </div>
 {% endmacro %}
 

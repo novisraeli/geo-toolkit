@@ -77,6 +77,7 @@ def fix_view(f: dict, lang: str) -> dict:
             "effort_label": t(lang, "effort_" + effort) if effort in ("easy", "medium", "hard") else "",
             "impact": band if f.get("impact") is not None else "", "impact_label": t(lang, "impact_" + band),
             "snippet": str(f.get("snippet") or ""), "snippet_type": stype, "where": where,
+            "snippet_dir": "rtl" if f.get("snippet_lang") == "he" else "ltr",
             "status": str(f.get("status") or "")}
 
 
