@@ -3013,7 +3013,8 @@ def extract_facts(ctx: Context) -> F.BusinessFacts:
             m = re.search(r"/(?:brands?|מותגים)/([^/]+)/?$", unquote(urlsplit(u).path), re.I)
             if m:
                 slug = m.group(1)
-                brands.append(slug if HEB_LETTER_RE.search(slug) else slug.replace("-", " ").title())
+                brands.append(slug if HEB_LETTER_RE.search(slug) else slug.upper() if len(slug) <= 3
+                              else slug.replace("-", " ").title())
         hours = merged.get("openingHours")
         addr = _address_facts(ctx, merged)
         key_main = main or (wa.key if wa else "")
@@ -3088,11 +3089,14 @@ def build_fixes(ctx: Context, checks: list[Check], platform: F.Platform) -> list
             kw.update(code, snippet=F.business_jsonld(facts), snippet_type="json-ld", where_to_put=where("jsonld"))
             if facts.schema_type == "Organization":
                 kw["how"] = (F.FIX_TEXT["schema"][1][2] + " schema.org has no separate 'Manufacturer' type: "
-                             "Organization with your brands and a sales contact is the standard way to describe one.")
+                             "Organization with your brands and a sales contact is the standard way to describe one."
+                             + (" Check the spelling of the brand names (we read them from your brand page "
+                                "addresses)." if facts.brands else ""))
         elif c.id == "name_in_text":
             kw.update(snippet=F.name_text(facts), snippet_type="text", snippet_lang=lang)
-        elif c.id == "phone_consistency" and c.status == "fail":
-            fid = "phone_malformed"
+        elif c.id == "phone_consistency":
+            fid = "phone_malformed" if c.status == "fail" else fid
+            kw["where_to_put"] = where("buttons")
         elif c.id == "services" and ctx.profile.products_count_as_services:
             fid = "products"
         elif c.id == "faq":

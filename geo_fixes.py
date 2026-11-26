@@ -197,6 +197,8 @@ WHERE = {
         "llms": "Wix doesn't let you upload files to the site's root folder. Look for an llms.txt option under "
                 "Marketing & SEO; otherwise skip this optional step.",
         "content": "Wix editor: click the text box (footer, header or About section) and type the text.",
+        "buttons": "Wix editor: click each WhatsApp or phone button → Link (or the WhatsApp app's settings) and "
+                   "correct the number; check the header, footer and every page, then the number in the text.",
         "noindex": "Wix editor: Pages & Menu → the page's ⋯ menu → SEO basics → turn on 'Let search engines "
                    "index this page'.",
         "faq": "Wix editor: add a page (Pages & Menu → + Add Page) with the Wix FAQ app, or text with each "
@@ -275,6 +277,9 @@ WHERE = {
         "meta": "Ask your developer to update the <title> and <meta name=\"description\"> tags of the homepage.",
         "llms": "Upload the file as llms.txt to the root folder of the site (it should open at yoursite/llms.txt).",
         "content": "Edit the page text in your website editor, or send the text to your developer.",
+        "buttons": "In your website editor, open each WhatsApp or phone button (header, footer, contact page, "
+                   "floating button) and correct the number in its link: tel:+972... or https://wa.me/972... "
+                   "(country code, no leading 0, no spaces).",
         "noindex": "Remove <meta name=\"robots\" content=\"noindex\"> (or the X-Robots-Tag header) from the page.",
         "faq": "Add a page with each question as a heading and the answer as normal text below it.",
         "firewall": "In your firewall or bot-protection settings (Cloudflare, Wordfence, your host's 'bot "
