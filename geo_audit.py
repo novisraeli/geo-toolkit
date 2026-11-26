@@ -416,7 +416,7 @@ def service_area_towns(text: str) -> list[str]:
     'אזורי שירות: רעננה, כפר סבא, הרצליה')."""
     towns: list[str] = []
     for m in SERVICE_AREA_RE.finditer(text):
-        window = text[m.end(): m.end() + 220]
+        window = re.split(r"(?<=[.!?])\s", text[m.end(): m.end() + 220])[0]    # this sentence only
         found = find_cities(window)
         if not found:     # English: capitalised names separated by commas / 'and'
             found = re.findall(r"(?<![\w.])([A-Z][a-z]+(?:\s[A-Z][a-z]+)?)(?=\s*(?:,|\band\b|&|\.|$))", window)
@@ -2712,7 +2712,8 @@ def check_meta(ctx: Context) -> Check:
     problems = meta_problems(ctx)
     if not problems:
         return _check("meta", "pass", f"Title: “{title[:70]}”")
-    return _check("meta", "warn", _human_list(problems).capitalize() + ".",
+    found = _human_list(problems)
+    return _check("meta", "warn", found[:1].upper() + found[1:] + ".",
                   "The title and summary are often the first thing a search or AI tool reads about a page.",
                   f"Use a title like '{guess_business_name(ctx.home) or 'Your Business'} | What you do in Your Town' "
                   "(up to about 60 characters), and a one- or two-sentence summary of what you offer and where "
@@ -2952,8 +2953,11 @@ def _address_facts(ctx: Context, merged: dict) -> dict:
     if not m:
         return {}
     around = ctx.all_text[m.start(): m.end() + 40]
-    city = (find_cities(around) or [""])[0]
+    city = (find_cities(around) or [""])[-1]
     text = m.group().strip()
+    street_word = re.search(r"(?:רחוב|רח['׳.]|שדרות|שד['׳.]|דרך)\s", text)
+    if street_word and street_word.start() > 0:      # "...אביב רחוב הרצל 10" -> "רחוב הרצל 10"
+        text = text[street_word.start():]
     if re.match(r"קיבוץ|מושב", text):
         return {"city": text, "address_text": text}
     return {"street": re.sub(rf",?\s*{re.escape(city)}$", "", text).strip(" ,") if city else text,
@@ -3000,6 +3004,10 @@ def extract_facts(ctx: Context) -> F.BusinessFacts:
         key_main = main or (wa.key if wa else "")
         country = addr.get("country") or ("IL" if lang == "he" or re.match(r"0|\*|1(?:599|700|800)", key_main)
                                           else "US" if key_main.startswith("+1") else "")
+        description = meta_content(home) if home else ""
+        for raw, _ in find_phone_spans(description):     # suggest the main number, not a conflicting one
+            if main_hit and normalize_phone(raw)[0] not in ("", main_hit.key):
+                description = description.replace(raw, main_hit.display)
         labels = link_labels(ctx)
         key_pages = [(labels.get(url_key(p.url)) or re.split(r"\s+[|\-–—]\s+", p.title)[0] or p.url, p.url)
                      for p in ctx.pages[1:]]
@@ -3014,8 +3022,7 @@ def extract_facts(ctx: Context) -> F.BusinessFacts:
             hours_seen=find_hours(ctx.all_text) or "",
             opening_hours=hours if isinstance(hours, list) else [hours] if isinstance(hours, str) else [],
             logo=logo, image=meta_content(home, prop="og:image") if home else "",
-            same_as=list(dict.fromkeys(same_as)), title=home.title if home else "",
-            description=meta_content(home) if home else "",
+            same_as=list(dict.fromkeys(same_as)), title=home.title if home else "", description=description,
             category=_category(ctx, lang, [n for n, _ in names.values()]) if home else "",
             area_served=service_area_towns(ctx.all_text) or _schema_area(merged), brands=list(dict.fromkeys(brands)),
             menu_url=menu, key_pages=key_pages, faq=collect_faq(ctx))
