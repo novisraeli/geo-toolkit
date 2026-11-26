@@ -19,7 +19,7 @@
 {% elif r.problem %}
 <div class="alert" role="note">
   <h2>{{ t('problem_title') }}</h2>
-  <p lang="en" dir="ltr">{{ r.problem.message }}</p>
+  <p dir="auto">{{ r.problem.message }}</p>
 </div>
 {% endif %}
 
@@ -92,7 +92,7 @@
 {% if r.notes %}
 <section class="card notes" aria-labelledby="notes-title">
   <h2 id="notes-title">{{ t('notes_title') }}</h2>
-  <ul>{% for n in r.notes %}<li lang="en" dir="ltr">{{ n }}</li>{% endfor %}</ul>
+  <ul>{% for n in r.notes %}<li dir="auto">{{ n }}</li>{% endfor %}</ul>
 </section>
 {% endif %}
 

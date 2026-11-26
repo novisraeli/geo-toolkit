@@ -773,12 +773,30 @@ def test_report_sections_scores_and_fallback_fixes(tmp_path):
     assert "Fix these first" in en and "תקנו את אלה קודם" in he
     fixes = re.search(r'<ol class="fix-list">(.*?)</ol>', en, re.S).group(1)
     assert fixes.index("Business details labeled") < fixes.index("AI and search tools")   # fail before warn
-    assert "פרטי העסק מסומנים למכונות" in he and "PerplexityBot is blocked." in he         # Hebrew title + English detail
-    assert 'lang="en" dir="ltr">PerplexityBot is blocked.' in he
+    assert "פרטי העסק מסומנים למכונות" in he and "PerplexityBot is blocked." in en
+    assert "PerplexityBot is blocked." not in he and 'lang="en" dir="ltr"' not in he   # old result: no English
     assert "data-copy" in en and "User-agent: PerplexityBot" in en
     assert "Coming soon" in en and "בקרוב" in he                                          # no geo_seo yet
     assert 'stroke-dasharray="179.7 326.73"' in en                                       # GEO 55
     assert "rel=\"nofollow noopener noreferrer\"" in en
+
+
+def test_hebrew_report_of_a_real_audit_has_no_english_sentences(tmp_path):
+    result = run_real(Engine(demo_settings(tmp_path / "a"), seo_mod=None, ai_mod=None))
+    client, _, job_id = report_client(tmp_path / "b", result)
+    he = client.get(f"/r/{job_id}").text
+    text = re.sub(r"<(pre|script|style|code)\b.*?</\1>", " ", he, flags=re.S)       # code and snippets
+    text = re.sub(r"<[^>]+>", " ", text)
+    english = re.findall(r"[A-Za-z][A-Za-z'’]*(?:[ ,]+[A-Za-z][A-Za-z'’]*){3,}", html_escape_undo(text))
+    assert english == [], english
+    checks = [c for c in result["geo"]["checks"]]
+    assert checks and all(c["he"]["found"] and c["he"]["found"] in html_escape_undo(he) for c in checks
+                          if c["status"] != "info" or c["he"]["found"])
+
+
+def html_escape_undo(s: str) -> str:
+    import html
+    return html.unescape(s)
 
 
 def test_report_uses_ranked_fixes_and_seo_and_speed_when_available(tmp_path):

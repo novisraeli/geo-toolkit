@@ -1438,7 +1438,10 @@ def test_audit_from_snapshot_matches_audit_and_needs_no_network():
     url = next(iter(json.loads((SITES / "b2b_manufacturer_he" / "site.json").read_text(encoding="utf-8"))["routes"]))
     snap = G.crawl(url, session=FakeSession("b2b_manufacturer_he"))
     again = G.audit_from_snapshot(snap, now=NOW)
-    assert G.result_to_json(again) == G.result_to_json(full)
+    a, b = G.result_to_json(again), G.result_to_json(full)
+    for d in (a, b):
+        d["pages"] = [{k: v for k, v in p.items() if k != "seconds"} for p in d["pages"]]   # fetch timings
+    assert a == b
     chosen = G.audit_from_snapshot(snap, profile="restaurant", now=NOW)
     assert chosen.profile["id"] == "restaurant" and chosen.profile["source"] == "chosen"
     with pytest.raises(G.AuditError):
@@ -1490,3 +1493,41 @@ def test_product_terms_count_menu_title_and_headings():
     G.choose_profile(ctx, "local_shop")
     assert G.product_terms(ctx) == [("נעליים", "shoe"), ("צעצועים", "toy")]
     assert G.business_category(ctx) == ("חנות נעליים וצעצועים", "shoe and toy shop")
+
+
+# ---------------------------------------------------------------- Hebrew text
+
+TEMPLATE_WORDS = {"your", "the", "our", "found", "page", "pages", "site", "isn't", "doesn't", "couldn't",
+                  "can't", "don't", "number", "data"}
+LATIN_SENTENCE = re.compile(r"[A-Za-z][A-Za-z'’]*(?:[ ,]+[A-Za-z][A-Za-z'’]*){3,}")   # 4+ English words in a row
+
+
+def _fixture_results():
+    for site in sorted(p.name for p in SITES.iterdir() if (p / "site.json").exists()):
+        url = "https://www.blocked-plumbing.test/" if site == "cloudflare_403" else None
+        yield site, run(site, url=url)[0]
+
+
+def test_every_check_has_hebrew_text():
+    for site, result in _fixture_results():
+        for c in result.checks:
+            assert c.he["title"] == G.TITLES_HE[c.id] and c.he["found"], (site, c.id)
+            for key, en in (("why", c.why), ("fix", c.fix)):
+                assert bool(c.he[key]) == bool(en), (site, c.id, key)
+            for key in ("found", "why", "fix"):
+                # English left in the Hebrew is only quoted site text (page titles, towns, opening hours),
+                # never our own template sentences
+                for run_ in LATIN_SENTENCE.findall(c.he[key]):
+                    assert not TEMPLATE_WORDS & set(run_.lower().replace(",", " ").split()), (site, c.id, key, run_)
+        assert len(result.notes_he) == len(result.notes)
+        if result.problem:
+            assert G.HEB_LETTER_RE.search(result.problem["message_he"])
+
+
+def test_hebrew_phrases_for_errors_and_notes():
+    assert G.he_phrase("We couldn't load https://x.test/: the site didn't answer within 15 seconds.") == \
+        "לא הצלחנו לטעון את https://x.test/: האתר לא ענה תוך 15 שניות."
+    assert G.he_phrase("returns HTTP 404 (page not found)") == "מחזיר HTTP 404 (העמוד לא נמצא)"
+    assert G.he_phrase("https://a.test/ redirects to https://b.test/, so we checked that site.") == \
+        "https://a.test/ מפנה אל https://b.test/, ולכן בדקנו את האתר הזה."
+    assert G._he_list(["Googlebot", "Bingbot"]) == "Googlebot ו-Bingbot" and G._he_list(["א", "ב", "ג"]) == "א, ב וג"

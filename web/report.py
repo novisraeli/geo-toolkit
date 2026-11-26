@@ -40,19 +40,16 @@ def check_view(c: dict, lang: str, source: str = "geo") -> dict:
     cid = str(c.get("id") or "")
     found = str(c.get("found") or c.get("detail") or "")
     title, why, fix = str(c.get("title") or cid), str(c.get("why") or ""), str(c.get("fix") or c.get("how") or "")
-    found_lang = ""
     if lang == "he" and source == "geo":
+        # geo_audit writes every check in Hebrew too (check["he"]). Never show its English underneath:
+        # a report stored before that only gets the generic Hebrew title / why / fix, without the finding.
         he = _he(c)
-        base = CHECKS_HE.get(cid)
+        base = CHECKS_HE.get(cid, (title, "", ""))
         if he:
-            title, why = he.get("title") or title, he.get("why") or why
-            fix, found = he.get("fix") or he.get("how") or fix, he.get("found") or found
-            found_lang = "" if he.get("found") else "en"
-        elif base:
-            title, why, fix = base
-            found_lang = "en"
+            title, found = he.get("title") or base[0], he.get("found") or ""
+            why, fix = he.get("why") or "", he.get("fix") or he.get("how") or ""
         else:
-            found_lang = "en"
+            (title, why, fix), found = base, ""
     # A business-type profile turned a real finding into 'info' (not scored): say so plainly.
     less = status == "info" and c.get("base_status") in ("fail", "warn")
     note = ""
@@ -60,7 +57,7 @@ def check_view(c: dict, lang: str, source: str = "geo") -> dict:
         note = (str(c.get("profile_note") or "") if lang == "en" else "") or t(lang, "less_note")
     return {"id": cid, "status": status,
             "status_label": t(lang, "status_less") if less else t(lang, "status_" + status), "icon": ICONS[status],
-            "title": title, "found": found, "found_lang": found_lang, "why": why, "fix": fix, "less": less,
+            "title": title, "found": found, "why": why, "fix": fix, "less": less,
             "note": note, "snippet": str(c.get("snippet") or ""), "weight": _num(c.get("weight")) or 0}
 
 
@@ -183,6 +180,16 @@ def ai_view(row: dict | None, lang: str) -> dict:
                           for q in res.get("questions") or []][:4]}
 
 
+def _problem(geo: dict, lang: str) -> dict | None:
+    """The site-wide problem ({"kind", "message"}) in the page's language; None in Hebrew when an
+    older stored result has it only in English (the page then shows its own Hebrew 'blocked' text)."""
+    p = geo.get("problem")
+    if not isinstance(p, dict):
+        return None
+    message = p.get("message_he") if lang == "he" else p.get("message")
+    return {"kind": str(p.get("kind") or ""), "message": str(message)} if message else None
+
+
 def build_report(job: dict, lang: str) -> dict:
     r = job.get("result") or {}
     geo, seo = r.get("geo") or {}, r.get("seo") or {}
@@ -200,7 +207,8 @@ def build_report(job: dict, lang: str) -> dict:
         else {"score": None, "band": "soon" if not seo.get("available") else "na",
               "text": t(lang, "seo_soon" if not seo.get("available") else "score_na")},
         "fixes": top_fixes(r, lang), "sections": sections(r, lang), "speed": speed_view(r, lang),
-        "problem": geo.get("problem") if isinstance(geo.get("problem"), dict) else None,
-        "blocked": bool(r.get("blocked")), "notes": [str(n) for n in geo.get("notes") or []][:5],
+        "problem": _problem(geo, lang),
+        "blocked": bool(r.get("blocked")),
+        "notes": [str(n) for n in (geo.get("notes_he") if lang == "he" else geo.get("notes")) or []][:5],
         "modules": r.get("modules") or {},
     }

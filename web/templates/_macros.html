@@ -39,7 +39,7 @@
       {% if c.note %}<p class="less-note">{{ c.note }}</p>{% endif %}
       {% if c.found %}
       <p class="found"><strong>{{ t('found_label') }}:</strong>
-        <span{% if c.found_lang %} lang="{{ c.found_lang }}" dir="ltr"{% else %} dir="auto"{% endif %}>{{ c.found }}</span></p>
+        <span dir="auto">{{ c.found }}</span></p>
       {% endif %}
       {% if c.why and c.status != 'pass' %}<p><strong>{{ t('why_label') }}:</strong> {{ c.why }}</p>{% endif %}
       {% if c.fix and c.status in ('fail', 'warn', 'info') %}<p><strong>{{ t('fix_label') }}:</strong> {{ c.fix }}</p>{% endif %}

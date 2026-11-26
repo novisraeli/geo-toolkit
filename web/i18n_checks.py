@@ -1,8 +1,7 @@
-"""Hebrew text for geo_audit's checks, used while the audit itself only speaks English.
+"""Hebrew labels for the report: business-type profiles, where-to-put hints, report sections.
 
-English pages show the audit's own text. Hebrew pages show these titles and explanations, plus the
-audit's detailed finding in English underneath. When geo_audit starts returning Hebrew (a check
-with a "he" dict), that wins automatically (see report.py)."""
+geo_audit writes every check in Hebrew itself (check["he"]: title, found, why, fix). CHECKS_HE is only
+for reports stored before that: they get these generic Hebrew texts and no English finding."""
 
 from __future__ import annotations
 

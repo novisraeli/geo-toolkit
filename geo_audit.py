@@ -669,6 +669,7 @@ class Check:
     snippet: str = ""     # optional ready-to-paste fix
     base_status: str = ""     # the verdict before the business-type profile was applied
     profile_note: str = ""    # why the profile made this check 'info' (e.g. "Matters less for ...")
+    he: dict = field(default_factory=dict)   # {"title", "found", "why", "fix"} in Hebrew (like Fix.he)
 
 
 @dataclass
@@ -683,6 +684,7 @@ class AuditResult:
     problem: dict | None = None                      # site-wide problem: {"kind", "message"}
     audited_as: str = ""
     notes: list = field(default_factory=list)
+    notes_he: list = field(default_factory=list)     # the same notes in Hebrew
     profile: dict = field(default_factory=dict)      # {"id", "label", "source", "reason"}
     language: str = ""                               # the site's main language: "he" or "en"
     platform: dict = field(default_factory=dict)     # {"id", "name", "seo_plugin", "evidence"}
@@ -1584,23 +1586,28 @@ class Context:
 
 
 def site_problem(snap: SiteSnapshot) -> dict | None:
+    """{"kind", "message", "message_he"} for a site-wide problem, else None."""
     home = snap.home
     if home is None:
-        return {"kind": "unreachable", "message": snap.home_error or "We couldn't load the homepage."}
+        msg = snap.home_error or "We couldn't load the homepage."
+        return {"kind": "unreachable", "message": msg, "message_he": he_phrase(msg)}
     challenge = detect_challenge(home)
     if home.status >= 400:
-        return {"kind": "blocked", "message": snap.normal_error
-                or f"Your homepage: {_explain_status(home.status, home, home.headers)}."}
+        msg = snap.normal_error or f"Your homepage: {_explain_status(home.status, home, home.headers)}."
+        return {"kind": "blocked", "message": msg, "message_he": he_phrase(msg)}
     if challenge:
         who = f" ({challenge})" if challenge != "bot check" else ""
         return {"kind": "challenge",
                 "message": f"Your homepage shows a bot-check page{who} titled '{home.title or 'untitled'}' "
                            "instead of your content. We don't try to get past bot checks, and AI crawlers "
-                           "generally can't either."}
+                           "generally can't either.",
+                "message_he": f"דף הבית שלכם מציג דף בדיקת בוטים{who} בשם '{home.title or 'ללא שם'}' במקום התוכן. "
+                              "אנחנו לא מנסים לעקוף בדיקות כאלה, ובדרך כלל גם סורקי AI לא מצליחים."}
     ph = detect_placeholder(home)
     if ph:
         return {"kind": "placeholder",
-                "message": f"Your homepage is a placeholder page ('{ph}'), not a real website yet."}
+                "message": f"Your homepage is a placeholder page ('{ph}'), not a real website yet.",
+                "message_he": f"דף הבית שלכם הוא דף זמני ('{ph}'), ועדיין לא אתר אמיתי."}
     return None
 
 
@@ -1784,8 +1791,42 @@ WEIGHTS = {
 }
 
 
-def _check(cid: str, status: str, found: str, why: str = "", fix: str = "", snippet: str = "") -> Check:
-    return Check(cid, TITLES[cid], status, 0, found, why, fix, snippet)
+TITLES_HE = {
+    "crawlers": "כלי AI וחיפוש יכולים לקרוא את האתר",
+    "training": "סורקים שאוספים מידע לאימון AI",
+    "crawler_view": "סורקי AI רואים את אותו האתר שהלקוחות רואים",
+    "content": "הטקסט בדף הבית קריא לכלי AI",
+    "schema": "פרטי העסק מסומנים למכונות (schema.org)",
+    "phone": "קל למצוא את מספר הטלפון",
+    "address": "הכתובת ואזור השירות ברורים",
+    "hours": "שעות הפתיחה מופיעות באתר",
+    "services": "השירותים או המוצרים מפורטים",
+    "prices": "מחירים או טווחי מחירים מוצגים",
+    "faq": "יש תשובות לשאלות נפוצות",
+    "reviews": "ביקורות של לקוחות מופיעות באתר",
+    "meta": "כותרת הדף והתיאור מתארים את העסק",
+    "headings": "דף הבית מאורגן בכותרות",
+    "https": "האתר מאובטח (HTTPS)",
+    "sitemap": "כלי חיפוש יכולים למצוא את כל העמודים",
+    "mobile": "האתר מותאם לטלפון",
+    "links": "הקישורים בתפריט עובדים",
+    "llms": "קובץ llms.txt",
+    "phone_consistency": "מספרי הטלפון והוואטסאפ זהים בכל האתר",
+    "name_in_text": "שם העסק כתוב בטקסט של האתר",
+}
+
+
+def _bi(x) -> tuple[str, str]:
+    """A check text: a plain English string, or an (English, Hebrew) pair."""
+    return (x, "") if isinstance(x, str) else (x[0], x[1])
+
+
+def _check(cid: str, status: str, found, why="", fix="", snippet: str = "") -> Check:
+    """found / why / fix are (English, Hebrew) pairs; the Hebrew goes to check.he, like Fix.he."""
+    (found, found_he), (why, why_he), (fix, fix_he) = _bi(found), _bi(why), _bi(fix)
+    c = Check(cid, TITLES[cid], status, 0, found, why, fix, snippet)
+    c.he = {"title": TITLES_HE[cid], "found": found_he, "why": why_he, "fix": fix_he}
+    return c
 
 
 def _human_list(items: list[str]) -> str:
@@ -1793,27 +1834,109 @@ def _human_list(items: list[str]) -> str:
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1] if items else ""
 
 
+def _b(word: str) -> str:
+    """'in' as a Hebrew prefix: 'בדף הבית', 'ב-/contact'."""
+    return ("ב" if HEB_LETTER_RE.match(word) else "ב-") + word
+
+
+def _he_list(items: list[str]) -> str:
+    """'א, ב וג' ('ו-' before a word that isn't Hebrew: 'Googlebot ו-Bingbot')."""
+    items = [i for i in items if i]
+    if len(items) < 2:
+        return items[0] if items else ""
+    last = items[-1]
+    return ", ".join(items[:-1]) + (" ו" if HEB_LETTER_RE.match(last) else " ו-") + last
+
+
+# Hebrew for the template-made English phrases that end up inside check findings (network errors,
+# page and sitemap problems, phone problems). Applied in order; anything technical (URLs, numbers,
+# HTTP codes, bot names) passes through unchanged.
+_HE_PHRASES = [
+    (r"^(\S+) didn't work \((.*)\), so we checked (\S+) instead\.$", r"\1 לא עבד (\2), ולכן בדקנו את \3 במקום."),
+    (r"^(\S+) redirects to (\S+), so we checked that site\.$", r"\1 מפנה אל \2, ולכן בדקנו את האתר הזה."),
+    (r"^Our normal visit was turned away, but a visit as (\S+) worked, so we checked that version\.$",
+     r"הביקור הרגיל שלנו נחסם, אבל ביקור בתור \1 הצליח, ולכן בדקנו את הגרסה הזו."),
+    (r"^AI crawlers get a fuller version of your site than browsers do, so we checked the pages as (\S+) sees "
+     r"them\.$", r"סורקי AI מקבלים גרסה מלאה יותר של האתר מאשר דפדפנים, ולכן בדקנו את העמודים כפי ש-\1 רואה אותם."),
+    (r"the site's security certificate \(SSL\) didn't work", "תעודת האבטחה (SSL) של האתר לא עבדה"),
+    (r"the site didn't answer within (\d+) seconds", r"האתר לא ענה תוך \1 שניות"),
+    (r"the address redirects in a loop", "הכתובת מפנה בלולאה"),
+    (r"we couldn't connect \(the address may not exist or the server is down\)",
+     "לא הצלחנו להתחבר (ייתכן שהכתובת לא קיימת או שהשרת לא פעיל)"),
+    (r"the link address is malformed", "כתובת הקישור שגויה"),
+    (r"the site refused the visit with HTTP (\d+)( \([^)]*\))?\. A firewall or bot protection is probably "
+     r"turning away automated visitors", r"האתר דחה את הביקור (HTTP \1)\2. כנראה חומת אש או הגנה מפני בוטים "
+     r"חוסמת ביקורים אוטומטיים"),
+    (r"the page wasn't found \(HTTP 404\)", "העמוד לא נמצא (HTTP 404)"),
+    (r"the server returned an error \(HTTP (\d+)\)", r"השרת החזיר שגיאה (HTTP \1)"),
+    (r"the site returned HTTP (\d+)", r"האתר החזיר HTTP \1"),
+    (r"Your homepage: ", "דף הבית: "),
+    (r"We couldn't load (\S+): ", r"לא הצלחנו לטעון את \1: "),
+    (r"(\S+) isn't a web page \(([^)]*)\)", r"\1 אינו דף אינטרנט (\2)"),
+    (r"not a web page \(([^)]*)\)", r"אינו דף אינטרנט (\1)"),
+    (r"We couldn't load the homepage\.", "לא הצלחנו לטעון את דף הבית."),
+    (r"doesn't load: ", "לא נטען: "),
+    (r"couldn't load: ", "לא נטען: "),
+    (r"returns HTTP (\d+) \(page not found\)", r"מחזיר HTTP \1 (העמוד לא נמצא)"),
+    (r"returns HTTP (\d+)", r"מחזיר HTTP \1"),
+    (r"server error \(HTTP (\d+)\)", r"שגיאת שרת (HTTP \1)"),
+    (r"redirects to another site \(([^)]*)\), so we didn't count it as yours",
+     r"מפנה לאתר אחר (\1), ולכן לא ספרנו אותו כחלק מהאתר שלכם"),
+    (r"showed a bot-check page instead of content", "הציג דף בדיקת בוטים במקום תוכן"),
+    (r"isn't an XML sitemap", "אינו מפת אתר בפורמט XML"),
+    (r"lists no pages", "לא מופיעים בו עמודים"),
+    (r"lists pages on another domain \(([^)]*)\)", r"מופיעים בו עמודים מדומיין אחר (\1)"),
+    (r"has an extra 0 after the country code \((\d+)\)\. After 972 the leading 0 is dropped: it should be (\d+)",
+     r"יש בו 0 מיותר אחרי קידומת המדינה (\1). אחרי 972 מורידים את ה-0, כלומר צריך להיות \2"),
+    (r"isn't a valid Israeli number \((\d+) has the wrong number of digits\)",
+     r"אינו מספר ישראלי תקין (ב-\1 יש מספר ספרות שגוי)"),
+    (r"doesn't look like a valid phone number \((\d+)\)", r"לא נראה כמו מספר טלפון תקין (\1)"),
+    (r"is missing the country code \((\d+)\)\. WhatsApp links need the international form: (\d+)",
+     r"חסרה בו קידומת המדינה (\1). קישורי וואטסאפ צריכים את הצורה הבינלאומית: \2"),
+    (r"no answer", "אין תשובה"),
+]
+_HE_PHRASE_RES = [(re.compile(p), r) for p, r in _HE_PHRASES]
+
+
+def he_phrase(text: str) -> str:
+    """Hebrew for an English problem/error phrase built from the templates above."""
+    for rx, repl in _HE_PHRASE_RES:
+        text = rx.sub(repl, text)
+    return text
+
+
 def check_crawlers(ctx: Context) -> Check:
-    why = "Blocked tools can't read your pages, so they can't recommend or link to you."
+    why = ("Blocked tools can't read your pages, so they can't recommend or link to you.",
+           "כלי שנחסם לא יכול לקרוא את העמודים שלכם, ולכן הוא לא ימליץ עליכם ולא יקשר אליכם.")
     if ctx.home is not None and (ctx.problem is None or ctx.problem["kind"] == "placeholder"):
         noindex = find_noindex(ctx.home)
         if noindex:
             return _check("crawlers", "fail",
-                          f"Your homepage tells search engines not to list it ({noindex}).",
-                          "If search engines can't list your site, AI assistants that rely on them won't find you either.",
-                          "Remove the 'noindex' setting. In most website builders it's an option like "
-                          "'Hide this page from search engines'.")
+                          (f"Your homepage tells search engines not to list it ({noindex}).",
+                           f"דף הבית שלכם מבקש ממנועי חיפוש לא להציג אותו ({noindex})."),
+                          ("If search engines can't list your site, AI assistants that rely on them won't find you either.",
+                           "אם מנועי חיפוש לא מציגים את האתר, גם עוזרי AI שנשענים עליהם לא ימצאו אתכם."),
+                          ("Remove the 'noindex' setting. In most website builders it's an option like "
+                           "'Hide this page from search engines'.",
+                           "בטלו את ההגדרה noindex. ברוב מערכות האתרים זו אפשרות בשם דומה ל'הסתר את העמוד ממנועי חיפוש'."))
     if ctx.robots_state == "server_error":
+        st = ctx.snap.robots.status
         return _check("crawlers", "fail",
-                      f"Your robots.txt file returns a server error (HTTP {ctx.snap.robots.status}). Crawlers "
-                      "treat that as 'keep out of the whole site' until it works again.", why,
-                      "Ask whoever hosts your site to fix robots.txt so it loads (or returns 'not found').")
+                      (f"Your robots.txt file returns a server error (HTTP {st}). Crawlers "
+                       "treat that as 'keep out of the whole site' until it works again.",
+                       f"קובץ robots.txt שלכם מחזיר שגיאת שרת (HTTP {st}). סורקים מבינים את זה כ'אסור להיכנס לכל "
+                       "האתר' עד שהקובץ יעבוד שוב."), why,
+                      ("Ask whoever hosts your site to fix robots.txt so it loads (or returns 'not found').",
+                       "בקשו ממי שמאחסן את האתר לתקן את robots.txt כך שייטען (או יחזיר 'לא נמצא')."))
     if ctx.robots_state == "unknown":
         err = ctx.snap.robots.error if ctx.snap.robots else ""
         return _check("crawlers", "unknown",
-                      f"We couldn't load your robots.txt file ({err or 'no answer'}), so we can't tell which "
-                      "crawlers it allows. Crawlers that can't load it usually stay away.", why,
-                      "Check that yoursite/robots.txt opens in a browser.")
+                      (f"We couldn't load your robots.txt file ({err or 'no answer'}), so we can't tell which "
+                       "crawlers it allows. Crawlers that can't load it usually stay away.",
+                       f"לא הצלחנו לטעון את קובץ robots.txt שלכם ({he_phrase(err or 'no answer')}), ולכן אנחנו לא "
+                       "יודעים אילו סורקים הוא מתיר. סורקים שלא מצליחים לטעון אותו בדרך כלל לא נכנסים."), why,
+                      ("Check that yoursite/robots.txt opens in a browser.",
+                       "בדקו שהכתובת yoursite/robots.txt נפתחת בדפדפן."))
     search = [c for c in ctx.crawler_access if c["kind"] == "search"]
     blocked = [c["bot"] for c in search if c["allowed"] is False]
     partly = [c["bot"] for c in search if c["allowed"] and c["note"]]
@@ -1821,173 +1944,255 @@ def check_crawlers(ctx: Context) -> Check:
     if blocked:
         bad = "Googlebot" in blocked or len(blocked) >= 3
         return _check("crawlers", "fail" if bad else "warn",
-                      f"Your robots.txt file blocks: {', '.join(blocked)}.", why,
-                      "Edit robots.txt so these crawlers are allowed. Ask whoever manages your site; "
-                      "it's usually a one-line change per crawler.")
+                      (f"Your robots.txt file blocks: {', '.join(blocked)}.",
+                       f"קובץ robots.txt שלכם חוסם את: {', '.join(blocked)}."), why,
+                      ("Edit robots.txt so these crawlers are allowed. Ask whoever manages your site; "
+                       "it's usually a one-line change per crawler.",
+                       "עדכנו את robots.txt כך שהסורקים האלה יורשו. בקשו ממי שמנהל את האתר; בדרך כלל זה שינוי של "
+                       "שורה אחת לכל סורק."))
     if partly or hidden:
-        bits = []
+        bits, bits_he = [], []
         if partly:
             bits.append(f"robots.txt blocks {', '.join(partly)} from some of your key pages")
+            bits_he.append(f"קובץ robots.txt חוסם את {', '.join(partly)} מחלק מהעמודים החשובים")
         if hidden:
             bits.append(f"{len(hidden)} key page(s) are marked 'noindex' ({', '.join(hidden[:3])})")
-        return _check("crawlers", "warn", _human_list(bits).capitalize() + ".", why,
-                      "Allow AI and search crawlers to read your contact, services and FAQ pages.")
+            bits_he.append(f"{len(hidden)} עמודים חשובים מסומנים noindex ({', '.join(hidden[:3])})")
+        return _check("crawlers", "warn", (_human_list(bits).capitalize() + ".", _he_list(bits_he) + "."), why,
+                      ("Allow AI and search crawlers to read your contact, services and FAQ pages.",
+                       "אפשרו לסורקי AI וחיפוש לקרוא את עמודי יצירת הקשר, השירותים והשאלות הנפוצות."))
     status = ctx.snap.robots.status if ctx.snap.robots else None
     if ctx.robots_state == "ok":
-        found = "robots.txt allows the main AI search crawlers."
+        found = ("robots.txt allows the main AI search crawlers.",
+                 "קובץ robots.txt מתיר את סורקי החיפוש העיקריים של כלי ה-AI.")
     elif status in (401, 403):
         found = (f"Your robots.txt file is blocked too (HTTP {status}). Crawlers treat that as 'no restrictions', "
-                 "so robots.txt itself isn't stopping them.")
+                 "so robots.txt itself isn't stopping them.",
+                 f"גם קובץ robots.txt חסום (HTTP {status}). סורקים מבינים את זה כ'אין הגבלות', כך שהקובץ עצמו "
+                 "לא עוצר אותם.")
     else:
-        found = "There's no robots.txt file, so crawlers are allowed everywhere."
+        found = ("There's no robots.txt file, so crawlers are allowed everywhere.",
+                 "אין קובץ robots.txt, ולכן סורקים יכולים להיכנס לכל מקום באתר.")
     return _check("crawlers", "pass", found)
 
 
 def check_training(ctx: Context) -> Check:
     blocked = [c["bot"] for c in ctx.crawler_access if c["kind"] == "training" and c["allowed"] is False]
     unknown = all(c["allowed"] is None for c in ctx.crawler_access)
-    found = ("We couldn't read robots.txt." if unknown else
-             f"Blocked: {', '.join(blocked)}." if blocked else "All AI training crawlers are allowed.")
+    found = (("We couldn't read robots.txt.", "לא הצלחנו לקרוא את robots.txt.") if unknown else
+             (f"Blocked: {', '.join(blocked)}.", f"חסומים: {', '.join(blocked)}.") if blocked else
+             ("All AI training crawlers are allowed.", "כל סורקי האימון של כלי ה-AI מורשים."))
     return _check("training", "info", found,
-                  fix="This is a business choice. Blocking training crawlers doesn't stop AI search tools from citing you.")
+                  fix=("This is a business choice. Blocking training crawlers doesn't stop AI search tools from citing you.",
+                       "זו החלטה עסקית. חסימת סורקי אימון לא מונעת מכלי חיפוש של AI לצטט אתכם."))
 
 
-def _block_reason(p: Page) -> tuple[str, str] | None:
-    """(who blocks, what the crawler got) when a crawler view is an error or bot-check page."""
+PURPOSE_HE = {"ChatGPT search": "החיפוש של ChatGPT", "Anthropic's crawler for Claude": "הסורק של Anthropic עבור Claude"}
+
+
+def _purpose_he(v: CrawlerView) -> str:
+    return PURPOSE_HE.get(v.purpose, v.purpose)
+
+
+def _block_reason(p: Page) -> tuple[str, str, str, str] | None:
+    """(who blocks, what the crawler got, the same two in Hebrew) for an error or bot-check page."""
     challenge = detect_challenge(p)
     if p.status < 400 and not challenge:
         return None
-    what = (f"a bot-check / block page ('{p.title or 'untitled'}'"
-            + (f", {challenge}" if challenge != "bot check" else "") + ")" if challenge else f"HTTP {p.status}")
+    named = f", {challenge}" if challenge and challenge != "bot check" else ""
+    what = f"a bot-check / block page ('{p.title or 'untitled'}'{named})" if challenge else f"HTTP {p.status}"
+    what_he = f"דף בדיקת בוטים או חסימה ('{p.title or 'ללא שם'}'{named})" if challenge else f"HTTP {p.status}"
     vendor = firewall_vendor(p.headers)
-    return "your firewall or bot protection" + (f" ({vendor})" if vendor and not challenge else ""), what
+    v = f" ({vendor})" if vendor and not challenge else ""
+    return "your firewall or bot protection" + v, what, "חומת האש או ההגנה מפני בוטים שלכם" + v, what_he
 
 
-def _blocked_summary(items: list[tuple[CrawlerView, str]]) -> str:
-    """One sentence per distinct block reason, naming every crawler that got it."""
-    groups: dict[tuple[str, str], list[CrawlerView]] = {}
-    out = []
-    for v, sentence in items:
+def _blocked_summary(items: list[tuple[CrawlerView, str, str]]) -> tuple[str, str]:
+    """One sentence per distinct block reason, naming every crawler that got it (English, Hebrew)."""
+    groups: dict[tuple, list[CrawlerView]] = {}
+    out, out_he = [], []
+    for v, sentence, sentence_he in items:
         reason = _block_reason(v.page) if v.page else None
         if reason:
             groups.setdefault(reason, []).append(v)
         else:                       # e.g. a placeholder served only to crawlers
             out.append(sentence)
-    for (by, what), vs in groups.items():
+            out_he.append(sentence_he)
+    for (by, what, by_he, what_he), vs in groups.items():
+        bots = [v.bot for v in vs]
         out.insert(0, f"It looks like {by} blocks {_human_list([v.purpose for v in vs])}: visiting as "
-                      f"{_human_list([v.bot for v in vs])} got {what}.")
-    return " ".join(out)
+                      f"{_human_list(bots)} got {what}.")
+        out_he.insert(0, f"נראה ש{by_he} חוסמת את {_he_list([_purpose_he(v) for v in vs])}: ביקור בתור "
+                         f"{_he_list(bots)} קיבל {what_he}.")
+    return " ".join(out), " ".join(out_he)
 
 
 def describe_view(view: CrawlerView, normal: Page | None) -> tuple[str, str]:
     """(verdict, plain-language sentence) comparing one crawler view with the normal visit.
     Verdicts: same, richer, poorer, different, blocked, placeholder, error."""
-    who = f"{view.purpose} ({view.bot})"
+    verdict, en, _he = describe_view_bi(view, normal)
+    return verdict, en
+
+
+def describe_view_bi(view: CrawlerView, normal: Page | None) -> tuple[str, str, str]:
+    """(verdict, English sentence, Hebrew sentence); see describe_view."""
+    who, who_he = f"{view.purpose} ({view.bot})", f"{_purpose_he(view)} ({view.bot})"
     p = view.page
     if p is None:
-        return "error", f"Visiting as {view.bot} failed: {view.error or 'no answer'}."
+        err = view.error or "no answer"
+        return "error", f"Visiting as {view.bot} failed: {err}.", f"הביקור בתור {view.bot} נכשל: {he_phrase(err)}."
     block = _block_reason(p)
     if block:
-        by, what = block
-        return "blocked", f"It looks like {by} blocks {who}: visiting as {view.bot} got {what}."
+        by, what, by_he, what_he = block
+        return ("blocked", f"It looks like {by} blocks {who}: visiting as {view.bot} got {what}.",
+                f"נראה ש{by_he} חוסמת את {who_he}: ביקור בתור {view.bot} קיבל {what_he}.")
     if normal is None or not _usable(normal):
-        return "same", f"{who} gets your real homepage ({p.words} words)."
+        return ("same", f"{who} gets your real homepage ({p.words} words).",
+                f"{who_he} מקבל את דף הבית האמיתי שלכם ({p.words} מילים).")
     ph, nph = detect_placeholder(p), detect_placeholder(normal)
     if ph and not nph:
-        return "placeholder", f"{who} gets a placeholder page ('{ph}') instead of your homepage."
+        return ("placeholder", f"{who} gets a placeholder page ('{ph}') instead of your homepage.",
+                f"{who_he} מקבל דף זמני ('{ph}') במקום דף הבית שלכם.")
     if is_richer(p, normal):
         if '"isInSEO":true' in p.html and p.words <= normal.words * 1.2 + 30:
-            return "richer", (f"{who} gets a server-rendered version of your site (the one your website builder "
+            return ("richer", *(f"{who} gets a server-rendered version of your site (the one your website builder "
                               "makes for search engines), with content that browsers only get through JavaScript. "
-                              "That's fine; we checked that version.")
-        return "richer", (f"{who} gets a fuller version of your homepage ({p.words} words vs {normal.words} "
-                          "for browsers). That's fine; we checked that version.")
+                              "That's fine; we checked that version.",
+                              f"{who_he} מקבל גרסה של האתר שנבנית בשרת (זו שמערכת האתר מכינה למנועי חיפוש), עם "
+                              "תוכן שדפדפנים מקבלים רק דרך JavaScript. זה בסדר, ואת הגרסה הזו בדקנו."))
+        return ("richer", *(f"{who} gets a fuller version of your homepage ({p.words} words vs {normal.words} "
+                          "for browsers). That's fine; we checked that version.",
+                          f"{who_he} מקבל גרסה מלאה יותר של דף הבית ({p.words} מילים, לעומת {normal.words} "
+                          "בדפדפן). זה בסדר, ואת הגרסה הזו בדקנו."))
     if p.words < normal.words * 0.6 and normal.words - p.words > 50:
-        return "poorer", (f"{who} gets a much shorter version of your homepage ({p.words} words vs "
-                          f"{normal.words} for browsers).")
+        return ("poorer", *(f"{who} gets a much shorter version of your homepage ({p.words} words vs "
+                          f"{normal.words} for browsers).",
+                          f"{who_he} מקבל גרסה קצרה בהרבה של דף הבית ({p.words} מילים, לעומת {normal.words} בדפדפן)."))
     if p.title and normal.title and p.title.strip().lower() != normal.title.strip().lower():
-        return "different", (f"{who} gets a different version of the page (title '{p.title}' instead of "
-                             f"'{normal.title}').")
-    return "same", f"{who} sees the same homepage your visitors do."
+        return ("different", *(f"{who} gets a different version of the page (title '{p.title}' instead of "
+                             f"'{normal.title}').",
+                             f"{who_he} מקבל גרסה אחרת של העמוד (הכותרת '{p.title}' במקום '{normal.title}')."))
+    return ("same", f"{who} sees the same homepage your visitors do.",
+            f"{who_he} רואה את אותו דף בית שהמבקרים שלכם רואים.")
 
 
 def check_crawler_view(ctx: Context) -> Check:
     views = ctx.snap.crawler_views
     if not views:
-        return _check("crawler_view", "unknown", "We couldn't load the homepage, so we couldn't compare what "
-                      "AI crawlers get.")
+        return _check("crawler_view", "unknown", ("We couldn't load the homepage, so we couldn't compare what "
+                      "AI crawlers get.", "לא הצלחנו לטעון את דף הבית, ולכן לא יכולנו להשוות מה סורקי AI מקבלים."))
     normal = ctx.snap.normal_home
-    verdicts = [(v, *describe_view(v, normal)) for v in views]
-    blocked = [(v, s) for v, verdict, s in verdicts if verdict in ("blocked", "placeholder")]
-    worse = [(v, s) for v, verdict, s in verdicts if verdict in ("poorer", "different")]
-    richer = [(v, s) for v, verdict, s in verdicts if verdict == "richer"]
-    errors = [v for v, verdict, _ in verdicts if verdict == "error"]
+    verdicts = [(v, *describe_view_bi(v, normal)) for v in views]
+    blocked = [(v, s, h) for v, verdict, s, h in verdicts if verdict in ("blocked", "placeholder")]
+    worse = [(v, s, h) for v, verdict, s, h in verdicts if verdict in ("poorer", "different")]
+    richer = [(v, s, h) for v, verdict, s, h in verdicts if verdict == "richer"]
+    errors = [v for v, verdict, _, _ in verdicts if verdict == "error"]
     why = ("AI assistants only know what their crawlers can read. If a firewall turns their crawler away, "
-           "or serves it a different page, they can't describe or recommend you correctly.")
-    search_blocked = [(v, s) for v, s in blocked if v.bot not in TRAINING_CRAWLERS]
+           "or serves it a different page, they can't describe or recommend you correctly.",
+           "עוזרי AI יודעים רק מה שהסורקים שלהם מצליחים לקרוא. אם חומת אש חוסמת את הסורק, או מגישה לו עמוד אחר, "
+           "הם לא יוכלו לתאר אתכם או להמליץ עליכם נכון.")
+    search_blocked = [(v, s) for v, s, _ in blocked if v.bot not in TRAINING_CRAWLERS]
     if blocked and not search_blocked:
-        ok = [v.purpose for v, verdict, _ in verdicts if verdict not in ("blocked", "placeholder", "error")]
+        ok = [v for v, verdict, _, _ in verdicts if verdict not in ("blocked", "placeholder", "error")]
+        summary, summary_he = _blocked_summary(blocked)
+        names = [v.purpose for v in ok]
         return _check("crawler_view", "pass",
-                      (f"{_human_list(ok)} get{'s' if len(ok) == 1 else ''} your real homepage. " if ok else "")
-                      + _blocked_summary(blocked)
-                      + " ClaudeBot mainly collects training data, so this looks like a 'block AI training bots' "
-                        "setting. That's a business choice and doesn't stop AI search tools from citing you; just "
-                        "make sure Claude-SearchBot and Claude-User aren't blocked too.")
+                      ((f"{_human_list(names)} get{'s' if len(ok) == 1 else ''} your real homepage. " if ok else "")
+                       + summary
+                       + " ClaudeBot mainly collects training data, so this looks like a 'block AI training bots' "
+                         "setting. That's a business choice and doesn't stop AI search tools from citing you; just "
+                         "make sure Claude-SearchBot and Claude-User aren't blocked too.",
+                       (f"{_he_list([_purpose_he(v) for v in ok])} מקבלים את דף הבית האמיתי שלכם. " if ok else "")
+                       + summary_he
+                       + " ClaudeBot אוסף בעיקר מידע לאימון, אז זה נראה כמו הגדרה של 'חסימת בוטים לאימון AI'. זו "
+                         "החלטה עסקית, והיא לא מונעת מכלי חיפוש של AI לצטט אתכם. רק ודאו ש-Claude-SearchBot "
+                         "ו-Claude-User לא חסומים גם הם."))
     if blocked:
         names = _human_list([v.purpose for v, _ in search_blocked])
+        names_he = _he_list([_purpose_he(v) for v, _ in search_blocked])
         allowed_by_robots = all(c["allowed"] for c in ctx.crawler_access
-                                if c["bot"] in {v.bot for v, _ in blocked} and c["allowed"] is not None)
-        extra = (" robots.txt allows them, so this comes from your firewall or hosting, not robots.txt."
-                 if allowed_by_robots and ctx.robots_state in ("ok", "missing") else "")
+                                if c["bot"] in {v.bot for v, _, _ in blocked} and c["allowed"] is not None)
+        by_robots = allowed_by_robots and ctx.robots_state in ("ok", "missing")
+        summary, summary_he = _blocked_summary(blocked)
         return _check("crawler_view", "fail",
-                      _blocked_summary(blocked) + extra
-                      + " (We visit honestly as 'GEO-Audit-POC simulating <crawler>'; a firewall that checks "
-                        "crawler IP addresses may treat the real crawler differently.)",
+                      (summary
+                       + (" robots.txt allows them, so this comes from your firewall or hosting, not robots.txt."
+                          if by_robots else "")
+                       + " (We visit honestly as 'GEO-Audit-POC simulating <crawler>'; a firewall that checks "
+                         "crawler IP addresses may treat the real crawler differently.)",
+                       summary_he
+                       + (" קובץ robots.txt מתיר אותם, כך שהחסימה מגיעה מחומת האש או מהאחסון, לא מ-robots.txt."
+                          if by_robots else "")
+                       + " (אנחנו מבקרים בגלוי בשם 'GEO-Audit-POC simulating <crawler>'. חומת אש שבודקת את כתובות "
+                         "ה-IP של הסורקים עשויה להתייחס לסורק האמיתי אחרת.)"),
                       why,
-                      f"Your firewall probably blocks {names}. In your firewall or bot-protection settings "
-                      "(Cloudflare, Wordfence, Anubis, your host's 'bot protection'), allow verified AI search "
-                      "crawlers such as OAI-SearchBot, Claude-SearchBot and PerplexityBot.")
+                      (f"Your firewall probably blocks {names}. In your firewall or bot-protection settings "
+                       "(Cloudflare, Wordfence, Anubis, your host's 'bot protection'), allow verified AI search "
+                       "crawlers such as OAI-SearchBot, Claude-SearchBot and PerplexityBot.",
+                       f"כנראה שחומת האש שלכם חוסמת את {names_he}. בהגדרות חומת האש או ההגנה מפני בוטים (Cloudflare, "
+                       "Wordfence, Anubis או 'הגנה מבוטים' אצל חברת האחסון), אפשרו סורקי חיפוש מאומתים של AI, כמו "
+                       "OAI-SearchBot, Claude-SearchBot ו-PerplexityBot."))
     if worse:
-        return _check("crawler_view", "warn", " ".join(s for _, s in worse), why,
-                      "AI crawlers get a different version of the page. Ask your developer or website builder "
-                      "to serve crawlers the same content as visitors.")
+        return _check("crawler_view", "warn", (" ".join(s for _, s, _ in worse), " ".join(h for _, _, h in worse)),
+                      why, ("AI crawlers get a different version of the page. Ask your developer or website builder "
+                            "to serve crawlers the same content as visitors.",
+                            "סורקי AI מקבלים גרסה אחרת של העמוד. בקשו מהמפתח או ממערכת האתר להגיש לסורקים את אותו "
+                            "תוכן שמקבלים המבקרים."))
     if errors and len(errors) == len(views):
         return _check("crawler_view", "unknown",
-                      "Our visits as AI crawlers failed: " + "; ".join(f"{v.bot}: {v.error}" for v in errors) + ".")
+                      ("Our visits as AI crawlers failed: " + "; ".join(f"{v.bot}: {v.error}" for v in errors) + ".",
+                       "הביקורים שלנו בתור סורקי AI נכשלו: "
+                       + "; ".join(f"{v.bot}: {he_phrase(v.error)}" for v in errors) + "."))
     if richer:
-        return _check("crawler_view", "pass", richer[0][1])
-    return _check("crawler_view", "pass", "The ChatGPT search, Claude and Perplexity crawlers get the same homepage "
-                  "your visitors do.")
+        return _check("crawler_view", "pass", (richer[0][1], richer[0][2]))
+    return _check("crawler_view", "pass", ("The ChatGPT search, Claude and Perplexity crawlers get the same homepage "
+                  "your visitors do.", "הסורקים של ChatGPT, Claude ו-Perplexity מקבלים את אותו דף בית שהמבקרים "
+                  "שלכם רואים."))
 
 
 def check_content(ctx: Context) -> Check:
     home = ctx.home
     kind = ctx.problem["kind"] if ctx.problem else ""
     if kind == "unreachable":
-        return _check("content", "unknown", f"Not checked: {ctx.problem['message']}")
+        return _check("content", "unknown", (f"Not checked: {ctx.problem['message']}",
+                                             f"לא נבדק: {ctx.problem['message_he']}"))
     if kind in ("blocked", "challenge"):
         # We only get here when no simulated AI crawler got a real page either.
         return _check("content", "fail",
-                      "AI crawlers can't read any text on your homepage: they get "
-                      + ("a bot-check page." if kind == "challenge" else f"an error page (HTTP {home.status}).")
-                      + " Our normal visit got the same.",
-                      "If AI tools can't read your pages, they can't describe or recommend your business.",
-                      "Let AI search crawlers through your firewall or bot protection (see 'AI crawlers see the same "
-                      "site your visitors do' in this report).")
+                      ("AI crawlers can't read any text on your homepage: they get "
+                       + ("a bot-check page." if kind == "challenge" else f"an error page (HTTP {home.status}).")
+                       + " Our normal visit got the same.",
+                       "סורקי AI לא יכולים לקרוא שום טקסט בדף הבית שלכם: הם מקבלים "
+                       + ("דף בדיקת בוטים." if kind == "challenge" else f"דף שגיאה (HTTP {home.status}).")
+                       + " גם הביקור הרגיל שלנו קיבל את אותו הדבר."),
+                      ("If AI tools can't read your pages, they can't describe or recommend your business.",
+                       "אם כלי AI לא יכולים לקרוא את העמודים שלכם, הם לא יכולים לתאר את העסק או להמליץ עליו."),
+                      ("Let AI search crawlers through your firewall or bot protection (see 'AI crawlers see the same "
+                       "site your visitors do' in this report).",
+                       "אפשרו לסורקי החיפוש של AI לעבור את חומת האש או ההגנה מפני בוטים (ראו בדוח את הבדיקה "
+                       "'סורקי AI רואים את אותו האתר שהלקוחות רואים')."))
     if kind == "placeholder":
-        return _check("content", "fail", ctx.problem["message"],
-                      "AI tools can only describe what's on your site. A placeholder page tells them nothing.",
-                      "Publish your real website (even one page saying what you do, where, and how to reach you).")
+        return _check("content", "fail", (ctx.problem["message"], ctx.problem["message_he"]),
+                      ("AI tools can only describe what's on your site. A placeholder page tells them nothing.",
+                       "כלי AI יכולים לתאר רק את מה שכתוב באתר. דף זמני לא מספר להם כלום."),
+                      ("Publish your real website (even one page saying what you do, where, and how to reach you).",
+                       "פרסמו את האתר האמיתי (אפילו עמוד אחד שאומר מה אתם עושים, איפה, ואיך יוצרים קשר)."))
     words = home.words
     scripts = len(home.soup.find_all("script"))
     if words >= 150:
-        return _check("content", "pass", f"{words} words of readable text on the homepage.")
+        return _check("content", "pass", (f"{words} words of readable text on the homepage.",
+                                          f"בדף הבית יש {words} מילים של טקסט קריא."))
     return _check("content", "warn" if words >= 60 else "fail",
-                  f"Only {words} words of readable text on the homepage ({scripts} scripts on the page).",
-                  "Many AI crawlers don't run JavaScript. If your text only appears after scripts run, "
-                  "or there's very little of it, AI tools have almost nothing to work with.",
-                  "Add a few clear paragraphs to the homepage: what you do, who you serve, and where you are. "
-                  "If your site builder loads text with JavaScript, ask your developer about server-side rendering.")
+                  (f"Only {words} words of readable text on the homepage ({scripts} scripts on the page).",
+                   f"בדף הבית יש רק {words} מילים של טקסט קריא ({scripts} סקריפטים בעמוד)."),
+                  ("Many AI crawlers don't run JavaScript. If your text only appears after scripts run, "
+                   "or there's very little of it, AI tools have almost nothing to work with.",
+                   "הרבה סורקי AI לא מריצים JavaScript. אם הטקסט מופיע רק אחרי שסקריפטים רצים, או שיש מעט ממנו, "
+                   "לכלי AI כמעט אין עם מה לעבוד."),
+                  ("Add a few clear paragraphs to the homepage: what you do, who you serve, and where you are. "
+                   "If your site builder loads text with JavaScript, ask your developer about server-side rendering.",
+                   "הוסיפו לדף הבית כמה פסקאות ברורות: מה אתם עושים, למי, ואיפה. אם מערכת האתר טוענת את הטקסט "
+                   "עם JavaScript, שאלו את המפתח על הצגה מהשרת (server-side rendering)."))
 
 
 def _has_address_value(v) -> bool:
@@ -2030,44 +2235,63 @@ def check_schema(ctx: Context) -> Check:
         needed.pop("openingHours|openingHoursSpecification")
     snippet = build_schema_snippet(ctx)
     invalid_note = f" {sd.invalid} block(s) of structured data have errors." if sd.invalid else ""
-    why = "Labeled data lets AI tools read your name, address, phone and hours without guessing."
+    invalid_he = f" ב-{sd.invalid} מקטעים של נתונים מובנים יש שגיאות." if sd.invalid else ""
+    why = ("Labeled data lets AI tools read your name, address, phone and hours without guessing.",
+           "נתונים מסומנים מאפשרים לכלי AI לקרוא את השם, הכתובת, הטלפון והשעות שלכם בלי לנחש.")
+    field_he = {"name": "שם", "address": "כתובת", "phone": "טלפון", "opening hours": "שעות פתיחה"}
     items, merged = business_items(ctx)
     if items:
         missing = [label for keys, label in needed.items()
                    if not any(_has_address_value(merged.get(k)) for k in keys.split("|"))]
         types_found = sorted({t for it in items for t in schema_types(it)})
         return _check("schema", "warn" if (missing or sd.invalid) else "pass",
-                      f"Found {', '.join(types_found)} data." + (f" Missing: {', '.join(missing)}." if missing else "")
-                      + invalid_note, why,
-                      ("Fill in the missing fields in your business data. A starter snippet is included in the "
-                       "HTML report." if missing else
-                       "Fix the errors in your structured data. Google's Rich Results Test shows what's wrong."),
+                      (f"Found {', '.join(types_found)} data." + (f" Missing: {', '.join(missing)}." if missing else "")
+                       + invalid_note,
+                       f"נמצאו נתונים מסוג {', '.join(types_found)}."
+                       + (f" חסר: {', '.join(field_he[m] for m in missing)}." if missing else "") + invalid_he),
+                      why,
+                      (("Fill in the missing fields in your business data. A starter snippet is included in the "
+                        "HTML report.", "השלימו את השדות החסרים בנתוני העסק. יש קוד מוכן להתחלה בדוח.") if missing
+                       else ("Fix the errors in your structured data. Google's Rich Results Test shows what's wrong.",
+                             "תקנו את השגיאות בנתונים המובנים. הכלי Rich Results Test של גוגל מראה מה לא תקין.")),
                       snippet if missing else "")
     generic = bool({"Organization", "Corporation", "OnlineBusiness", "OnlineStore"} & sd.types)
     wanted = "Organization" if ctx.profile.organization_schema_ok else "LocalBusiness"
     return _check("schema", "warn" if generic else "fail",
-                  ("Only generic 'Organization' data found, not local business data." if generic
-                   else f"No business data found (schema.org {wanted}).") + invalid_note, why,
-                  "Add business data to your homepage (a starter snippet is in the HTML report). "
-                  "WordPress SEO plugins, Wix and Squarespace also have settings for business info.", snippet)
+                  (("Only generic 'Organization' data found, not local business data." if generic
+                    else f"No business data found (schema.org {wanted}).") + invalid_note,
+                   ("נמצאו רק נתונים כלליים מסוג Organization, בלי נתונים של עסק מקומי." if generic
+                    else f"לא נמצאו נתוני עסק (schema.org {wanted}).") + invalid_he), why,
+                  ("Add business data to your homepage (a starter snippet is in the HTML report). "
+                   "WordPress SEO plugins, Wix and Squarespace also have settings for business info.",
+                   "הוסיפו נתוני עסק לדף הבית (יש קוד מוכן להתחלה בדוח). לתוספי SEO של וורדפרס, ל-Wix ול-Squarespace "
+                   "יש גם הגדרות לפרטי העסק."), snippet)
 
 
 def check_phone(ctx: Context) -> Check:
     schema_tel = ctx.schema.merged.get("telephone")
     if ctx.tel_links:
-        return _check("phone", "pass", f"Phone number found as a tap-to-call link ({ctx.tel_links[0]}).")
+        return _check("phone", "pass", (f"Phone number found as a tap-to-call link ({ctx.tel_links[0]}).",
+                                        f"נמצא מספר טלפון כקישור חיוג ({ctx.tel_links[0]})."))
     if ctx.whatsapp_links:
         extra = f" and in the text ({ctx.text_phones[0]})" if ctx.text_phones else ""
-        return _check("phone", "pass", f"WhatsApp link found{extra}.")
+        extra_he = f" וגם מספר בטקסט ({ctx.text_phones[0]})" if ctx.text_phones else ""
+        return _check("phone", "pass", (f"WhatsApp link found{extra}.", f"נמצא קישור לוואטסאפ{extra_he}."))
     if ctx.text_phones:
-        return _check("phone", "pass", f"Phone number found in the text ({ctx.text_phones[0]}).")
+        return _check("phone", "pass", (f"Phone number found in the text ({ctx.text_phones[0]}).",
+                                        f"נמצא מספר טלפון בטקסט ({ctx.text_phones[0]})."))
     if schema_tel:
-        return _check("phone", "warn", f"Phone number found only in hidden business data ({schema_tel}).",
-                      "People and AI tools look for a visible number.",
-                      "Show your phone number on the page too, as a tap-to-call link.")
-    return _check("phone", "fail", "No phone number found on the pages we scanned.",
-                  "AI assistants often answer 'how do I contact them?' People also trust businesses they can call.",
-                  "Put your phone number in the header or footer of every page, as a tap-to-call link.")
+        return _check("phone", "warn", (f"Phone number found only in hidden business data ({schema_tel}).",
+                                        f"מספר הטלפון נמצא רק בנתוני העסק המוסתרים ({schema_tel})."),
+                      ("People and AI tools look for a visible number.", "אנשים וכלי AI מחפשים מספר שרואים בעמוד."),
+                      ("Show your phone number on the page too, as a tap-to-call link.",
+                       "הציגו את מספר הטלפון גם בעמוד עצמו, כקישור חיוג."))
+    return _check("phone", "fail", ("No phone number found on the pages we scanned.",
+                                    "לא מצאנו מספר טלפון בעמודים שבדקנו."),
+                  ("AI assistants often answer 'how do I contact them?' People also trust businesses they can call.",
+                   "עוזרי AI עונים הרבה על השאלה 'איך יוצרים איתם קשר?'. וגם אנשים סומכים יותר על עסק שאפשר להתקשר אליו."),
+                  ("Put your phone number in the header or footer of every page, as a tap-to-call link.",
+                   "שימו את מספר הטלפון בראש או בתחתית של כל עמוד, כקישור חיוג."))
 
 
 @dataclass
@@ -2120,22 +2344,27 @@ def collect_phone_hits(ctx: Context) -> list[PhoneHit]:
     return _cached(ctx, "phone_hits", make)
 
 
-def page_label(ctx: Context, url: str) -> str:
+CHANNEL_WORDS_HE = {"call": "קישור חיוג", "whatsapp": "כפתור וואטסאפ", "text": "טקסט העמוד",
+                    "description": "תיאור העמוד (meta description)", "schema": "נתוני העסק (schema.org)"}
+
+
+def page_label(ctx: Context, url: str, lang: str = "en") -> str:
     if not url:
-        return "your business data"
+        return "נתוני העסק" if lang == "he" else "your business data"
     if ctx.home is not None and url_key(url) == url_key(ctx.home.url):
-        return "the homepage"
+        return "דף הבית" if lang == "he" else "the homepage"
     return unquote(urlsplit(url).path) or url
 
 
-def phone_where(ctx: Context, hits: list[PhoneHit]) -> str:
+def phone_where(ctx: Context, hits: list[PhoneHit], lang: str = "en") -> str:
     """'052-434-6148: WhatsApp button on the homepage; page text on /contact and /faq. 050-...: ...'"""
+    words = CHANNEL_WORDS_HE if lang == "he" else CHANNEL_WORDS
     by_key: dict[str, dict[str, list[str]]] = {}
     display = {}
     for h in hits:
         display.setdefault(h.key, h.display)
         pages = by_key.setdefault(h.key, {}).setdefault(h.channel, [])
-        label = page_label(ctx, h.page)
+        label = page_label(ctx, h.page, lang)
         if label not in pages:
             pages.append(label)
     out = []
@@ -2143,10 +2372,13 @@ def phone_where(ctx: Context, hits: list[PhoneHit]) -> str:
         parts = []
         for ch, pages in chans.items():
             if ch == "schema":
-                parts.append(CHANNEL_WORDS[ch])
+                parts.append(words[ch])
+            elif lang == "he":
+                shown = pages[:3] + ([f"עוד {len(pages) - 3}"] if len(pages) > 3 else [])
+                parts.append(f"{words[ch]} ({', '.join(shown)})")
             else:
                 shown = pages[:3] + ([f"{len(pages) - 3} more"] if len(pages) > 3 else [])
-                parts.append(f"{CHANNEL_WORDS[ch]} on {_human_list(shown)}")
+                parts.append(f"{words[ch]} on {_human_list(shown)}")
         out.append(f"{display[key]}: " + "; ".join(parts) + ".")
     return " ".join(out)
 
@@ -2197,24 +2429,34 @@ def _branch_places(ctx: Context, keys: Iterable[str]) -> list[str]:
 def check_phone_consistency(ctx: Context) -> Check:
     hits = collect_phone_hits(ctx)
     why = ("AI assistants quote whatever number they find. When your pages disagree, some customers reach a "
-           "number nobody answers, and AI tools may trust your details less.")
+           "number nobody answers, and AI tools may trust your details less.",
+           "עוזרי AI מצטטים את המספר שהם מוצאים. כשהעמודים לא מסכימים, חלק מהלקוחות מגיעים למספר שאף אחד לא "
+           "עונה בו, וכלי AI עלולים לסמוך פחות על הפרטים שלכם.")
     if not hits:
-        return _check("phone_consistency", "info", "No phone numbers found to compare.")
-    where = phone_where(ctx, hits)
+        return _check("phone_consistency", "info", ("No phone numbers found to compare.",
+                                                    "לא נמצאו מספרי טלפון להשוואה."))
+    where, where_he = phone_where(ctx, hits), phone_where(ctx, hits, "he")
+    tail, tail_he = " Where each number appears: " + where, " איפה כל מספר מופיע: " + where_he
     bad = list({(h.channel, h.page, h.raw): h for h in hits if h.problem}.values())
     if bad:
         found = " ".join(f"The {CHANNEL_WORDS[h.channel]} on {page_label(ctx, h.page)} {h.problem}." for h in bad[:3])
-        return _check("phone_consistency", "fail", found + " Where each number appears: " + where, why,
-                      "Correct the number in the link (or in your business data). Until then that button "
-                      "opens a call or chat with a number that doesn't exist.")
-    problems, conflict_keys = [], set()
-    for channels, word in (({"whatsapp"}, "WhatsApp numbers"), ({"call", "text"}, "phone numbers")):
+        found_he = " ".join(f"{CHANNEL_WORDS_HE[h.channel]} {_b(page_label(ctx, h.page, 'he'))}: {he_phrase(h.problem)}."
+                            for h in bad[:3])
+        return _check("phone_consistency", "fail", (found + tail, found_he + tail_he), why,
+                      ("Correct the number in the link (or in your business data). Until then that button "
+                       "opens a call or chat with a number that doesn't exist.",
+                       "תקנו את המספר בקישור (או בנתוני העסק). עד אז הכפתור פותח שיחה או צ'אט עם מספר שלא קיים."))
+    problems, problems_he, conflict_keys = [], [], set()
+    for channels, word, word_he in (({"whatsapp"}, "WhatsApp numbers", "מספרי וואטסאפ"),
+                                    ({"call", "text"}, "phone numbers", "מספרי טלפון")):
         d = _disjoint_pages(hits, channels)
         if d:
             pa, ka, pb, kb = d
-            shown = lambda ks: _human_list(sorted({h.display for h in hits if h.key in ks}))  # noqa: E731
-            problems.append(f"Different {word} on different pages: {page_label(ctx, pa)} uses {shown(ka)}, "
-                            f"but {page_label(ctx, pb)} uses {shown(kb)}.")
+            shown = lambda ks: sorted({h.display for h in hits if h.key in ks})  # noqa: E731
+            problems.append(f"Different {word} on different pages: {page_label(ctx, pa)} uses "
+                            f"{_human_list(shown(ka))}, but {page_label(ctx, pb)} uses {_human_list(shown(kb))}.")
+            problems_he.append(f"{word_he} שונים בעמודים שונים: {_b(page_label(ctx, pa, 'he'))} מופיע "
+                               f"{_he_list(shown(ka))}, אבל {_b(page_label(ctx, pb, 'he'))} מופיע {_he_list(shown(kb))}.")
             conflict_keys |= ka | kb
     visible = {h.key for h in hits if h.channel in ("call", "whatsapp", "text")}
     for ch in ("description", "schema"):
@@ -2222,24 +2464,33 @@ def check_phone_consistency(ctx: Context) -> Check:
         if hidden and visible:
             problems.append(f"Your {CHANNEL_WORDS[ch]} gives {_human_list(list(hidden.values()))}, which isn't "
                             "on the pages themselves.")
+            problems_he.append(f"ב{CHANNEL_WORDS_HE[ch]} מופיע {_he_list(list(hidden.values()))}, וזה לא המספר "
+                               "שמופיע בעמודים עצמם.")
             conflict_keys |= set(hidden) | visible
     if problems:
         places = _branch_places(ctx, conflict_keys) if BRANCH_RE.search(ctx.all_text) else []
         if places and all(places) and len(set(places)) == len(places):
             return _check("phone_consistency", "info",
-                          f"Several numbers, but your site mentions branches and each number is written next to a "
-                          f"different place ({_human_list(places)}), so this looks like one number per branch. "
-                          "Where each number appears: " + where,
-                          fix="Fine as it is. Make sure each branch's number also appears in that branch's "
-                              "Google Business Profile.")
-        return _check("phone_consistency", "warn", " ".join(problems) + " Where each number appears: " + where, why,
-                      "Pick one main number and one WhatsApp number, and use them in every button, the page "
-                      "text, your page description and your business data. If two numbers are both right "
-                      "(say, sales and service), label each one.")
+                          (f"Several numbers, but your site mentions branches and each number is written next to a "
+                           f"different place ({_human_list(places)}), so this looks like one number per branch."
+                           + tail,
+                           f"יש כמה מספרים, אבל באתר מוזכרים סניפים וכל מספר כתוב ליד מקום אחר ({_he_list(places)}), "
+                           "כך שזה נראה כמו מספר לכל סניף." + tail_he),
+                          fix=("Fine as it is. Make sure each branch's number also appears in that branch's "
+                               "Google Business Profile.",
+                               "זה בסדר כמו שזה. ודאו שהמספר של כל סניף מופיע גם בפרופיל העסק של אותו סניף בגוגל."))
+        return _check("phone_consistency", "warn", (" ".join(problems) + tail, " ".join(problems_he) + tail_he), why,
+                      ("Pick one main number and one WhatsApp number, and use them in every button, the page "
+                       "text, your page description and your business data. If two numbers are both right "
+                       "(say, sales and service), label each one.",
+                       "בחרו מספר ראשי אחד ומספר וואטסאפ אחד, והשתמשו בהם בכל כפתור, בטקסט, בתיאור העמוד ובנתוני "
+                       "העסק. אם שני מספרים נכונים (למשל מכירות ושירות), כתבו ליד כל אחד למה הוא מיועד."))
     n = len({h.key for h in hits})
     return _check("phone_consistency", "pass",
-                  ("The same number is used everywhere. " if n == 1 else f"{n} numbers, each used consistently. ")
-                  + where)
+                  (("The same number is used everywhere. " if n == 1 else f"{n} numbers, each used consistently. ")
+                   + where,
+                   ("אותו מספר מופיע בכל מקום. " if n == 1 else f"{n} מספרים, וכל אחד מהם מופיע באופן עקבי. ")
+                   + where_he))
 
 
 SECOND_LEVEL = {"co", "org", "net", "ac", "gov", "muni", "ltd", "com", "edu", "k12", "plc"}
@@ -2355,37 +2606,53 @@ def readable_places(ctx: Context) -> dict[str, str]:
 def check_name_in_text(ctx: Context) -> Check:
     names = business_names(ctx)
     why = ("AI assistants match your business by its name. If a name only appears in your logo image, web address "
-           "or email, people who search for it (or ask an AI about it) may not find you.")
+           "or email, people who search for it (or ask an AI about it) may not find you.",
+           "עוזרי AI מזהים עסק לפי השם שלו. אם שם מופיע רק בלוגו, בכתובת האתר או במייל, מי שמחפש אותו (או שואל "
+           "עליו עוזר AI) עלול לא למצוא אתכם.")
     if not names:
-        return _check("name_in_text", "info", "We couldn't work out the business name from the site.")
+        return _check("name_in_text", "info", ("We couldn't work out the business name from the site.",
+                                               "לא הצלחנו לזהות את שם העסק מתוך האתר."))
     places = readable_places(ctx)
+    place_he = {"page titles": "כותרות העמודים", "headings": "הכותרות", "page text": "הטקסט",
+                "business data (schema.org)": "נתוני העסק (schema.org)"}
     lang_word = {"he": "Hebrew", "en": "English"}
-    ok, missing = [], []
+    lang_he = {"he": "בעברית", "en": "באנגלית"}
+    ok, missing, ok_he, missing_he = [], [], [], []
     for lang, (name, _src) in names.items():
         where = [pl for pl, text in places.items() if squash(name) in text]
         if where:
             ok.append(f"Your {lang_word[lang]} name “{name}” is in your {_human_list(where[:3])}.")
+            ok_he.append(f"השם {lang_he[lang]} “{name}” מופיע ב{_he_list([place_he[w] for w in where[:3]])}.")
         else:
             hidden = [e for e in name_off_text_places(ctx) if squash(name) in squash(e)]
-            spots = []
+            spots, spots_he = [], []
             if squash(name) == squash(domain_label(ctx.home.url if ctx.home else ctx.snap.requested_url)):
                 spots.append("web address")
+                spots_he.append("כתובת האתר")
             if any("@" in h for h in hidden):
-                spots.append(f"email address ({next(h for h in hidden if '@' in h)})")
+                email = next(h for h in hidden if '@' in h)
+                spots.append(f"email address ({email})")
+                spots_he.append(f"כתובת המייל ({email})")
             if any(SOCIAL_RE.search(h) for h in hidden):
                 spots.append("social media links")
+                spots_he.append("הקישורים לרשתות החברתיות")
             if any("@" not in h and not SOCIAL_RE.search(h) for h in hidden):
                 spots.append("logo")
+                spots_he.append("הלוגו")
             missing.append(f"Your {lang_word[lang]} name “{name}” appears only in your "
                            f"{_human_list(spots or ['logo image'])}, not in any text AI tools read.")
-    img_notes = []
+            missing_he.append(f"השם {lang_he[lang]} “{name}” מופיע רק ב{_he_list(spots_he or ['תמונת הלוגו'])}, "
+                              "ולא בשום טקסט שכלי AI קוראים.")
+    img_notes, img_he = [], []
     for img in (ctx.home.soup.find_all("img") if ctx.home else []):
         if is_logo(img):
             alt = str(img.get("alt") or "").strip()
             if not alt:
                 img_notes.append("Your logo image has no alt text.")
+                img_he.append("לתמונת הלוגו אין טקסט חלופי (alt).")
             elif FILENAME_ALT_RE.search(alt):
                 img_notes.append(f"Your logo's alt text is just the file name ('{alt}').")
+                img_he.append(f"הטקסט החלופי (alt) של הלוגו הוא רק שם הקובץ ('{alt}').")
             break
     brand_imgs = [a for p in ctx.pages[:1] for a in p.soup.find_all("a", href=True)
                   if re.search(r"/(?:brands?|מותגים|מותג)/", unquote(str(a["href"])), re.I) and a.find("img")
@@ -2393,12 +2660,17 @@ def check_name_in_text(ctx: Context) -> Check:
     no_alt = [a for a in brand_imgs if not str(a.find("img").get("alt") or "").strip()
               or FILENAME_ALT_RE.search(str(a.find("img").get("alt") or "").strip())]
     if len(no_alt) >= 2:
+        example = unquote(urlsplit(str(no_alt[0]['href'])).path)
         img_notes.append(f"{len(no_alt)} brand images have no meaningful alt text (e.g. "
-                         f"{unquote(urlsplit(str(no_alt[0]['href'])).path)}), so the brand names are only in pictures.")
-    found = " ".join(missing + ok + img_notes)
+                         f"{example}), so the brand names are only in pictures.")
+        img_he.append(f"ל-{len(no_alt)} תמונות של מותגים אין טקסט חלופי עם משמעות (למשל {example}), כך ששמות "
+                      "המותגים מופיעים רק בתמונות.")
+    found = (" ".join(missing + ok + img_notes), " ".join(missing_he + ok_he + img_he))
     fix = ("Write your name in every language you use at least once in the page text (the footer is a good place), "
            "e.g. 'Name in Hebrew (Name in English)'. Give your logo alt text with the name, and give each brand "
-           "image the brand's name as alt text.")
+           "image the brand's name as alt text.",
+           "כתבו את שם העסק בכל שפה שאתם משתמשים בה לפחות פעם אחת בטקסט של האתר (הפוטר הוא מקום טוב), למשל "
+           "'השם בעברית (השם באנגלית)'. תנו ללוגו טקסט חלופי (alt) עם השם, ולכל תמונת מותג את שם המותג.")
     if missing:
         return _check("name_in_text", "fail" if not ok else "warn", found, why, fix)
     return _check("name_in_text", "warn" if img_notes else "pass", found, why if img_notes else "",
@@ -2419,34 +2691,49 @@ def map_links(pages: list[Page]) -> list[str]:
 
 
 def check_address(ctx: Context) -> Check:
-    found = []
+    found, found_he = [], []
     if _has_address_value(ctx.schema.merged.get("address")):
         found.append("in your business data")
+        found_he.append("בנתוני העסק")
     if any(len(a.get_text(" ", strip=True).split()) >= 2 for p in ctx.pages for a in p.soup.find_all("address")):
         found.append("in an address block")
+        found_he.append("בבלוק כתובת")
     if map_links(ctx.pages):
         found.append("as a map link")
+        found_he.append("כקישור למפה")
     m = STREET_RE.search(ctx.all_text)
     if m:
         found.append(f"in the text ({m.group().strip()[:60]})")
+        found_he.append(f"בטקסט ({m.group().strip()[:60]})")
     if not found and ctx.profile.service_area_counts_as_address:
         towns = service_area_towns(ctx.all_text) or _schema_area(ctx.schema.merged)
         po_box = PO_BOX_RE.search(ctx.all_text)
         if len(towns) >= 2 or (towns and po_box):
-            return _check("address", "pass", f"Service area listed ({', '.join(towns[:6])})"
+            return _check("address", "pass", (f"Service area listed ({', '.join(towns[:6])})"
                           + (f" and a PO box ({po_box.group()})" if po_box else "")
-                          + ". For a business that comes to the customer, that's enough.")
+                          + ". For a business that comes to the customer, that's enough.",
+                          f"מופיע אזור שירות ({', '.join(towns[:6])})" + (f" ותא דואר ({po_box.group()})" if po_box else "")
+                          + ". לעסק שמגיע אל הלקוח, זה מספיק."))
         if po_box:
-            return _check("address", "warn", f"Only a PO box ({po_box.group()}), and no list of the towns you serve.",
-                          "AI tools answer 'plumber near me' by matching towns. A PO box doesn't say where you work.",
-                          "List the towns or areas you serve on the homepage or contact page, e.g. 'We serve "
-                          "Ra'anana, Kfar Saba and Herzliya'.")
+            return _check("address", "warn",
+                          (f"Only a PO box ({po_box.group()}), and no list of the towns you serve.",
+                           f"יש רק תא דואר ({po_box.group()}), בלי רשימה של הערים שאתם משרתים."),
+                          ("AI tools answer 'plumber near me' by matching towns. A PO box doesn't say where you work.",
+                           "כלי AI עונים על 'אינסטלטור קרוב אליי' לפי ערים. תא דואר לא אומר איפה אתם עובדים."),
+                          ("List the towns or areas you serve on the homepage or contact page, e.g. 'We serve "
+                           "Ra'anana, Kfar Saba and Herzliya'.",
+                           "כתבו בדף הבית או בדף יצירת הקשר את הערים או האזורים שאתם משרתים, למשל 'אנחנו עובדים "
+                           "ברעננה, כפר סבא והרצליה'."))
     return _check("address", "pass" if found else "warn",
-                  ("Address found " + _human_list(found) + ".") if found
-                  else "We couldn't detect a street address or map link.",
-                  "Questions like 'print shop near me' are about location. AI tools need to know where you are.",
-                  "Show your full address on the contact page and footer, and embed a map. "
-                  "If you serve customers at their location, list the towns or areas you cover.")
+                  (("Address found " + _human_list(found) + ".", "הכתובת מופיעה " + _he_list(found_he) + ".")
+                   if found else ("We couldn't detect a street address or map link.",
+                                  "לא מצאנו כתובת או קישור למפה.")),
+                  ("Questions like 'print shop near me' are about location. AI tools need to know where you are.",
+                   "שאלות כמו 'בית דפוס קרוב אליי' הן שאלות על מיקום. כלי AI צריכים לדעת איפה אתם."),
+                  ("Show your full address on the contact page and footer, and embed a map. "
+                   "If you serve customers at their location, list the towns or areas you cover.",
+                   "כתבו את הכתובת המלאה בדף יצירת הקשר ובפוטר, והוסיפו מפה. אם אתם מגיעים אל הלקוחות, כתבו את "
+                   "הערים או האזורים שאתם מכסים."))
 
 
 def _schema_area(merged: dict) -> list[str]:
@@ -2475,18 +2762,27 @@ def _schema_hours(merged: dict) -> str:
 def check_hours(ctx: Context) -> Check:
     visible = find_hours(ctx.all_text)
     hidden = _schema_hours(ctx.schema.merged)
-    why = "'Is it open now?' and 'open on Saturday?' are common questions AI tools try to answer."
+    why = ("'Is it open now?' and 'open on Saturday?' are common questions AI tools try to answer.",
+           "'האם הם פתוחים עכשיו?' ו'פתוחים בשישי?' הן שאלות נפוצות שכלי AI מנסים לענות עליהן.")
     fix = ("List your hours for each day on the contact page or footer, e.g. 'Mon-Fri 9:00-18:00, Sat 10:00-14:00'. "
            "Keep them identical to your Google Business Profile.")
+    fix_he = ("כתבו את השעות של כל יום בדף יצירת הקשר או בפוטר, למשל 'א'-ה' 9:00-18:00, ו' 9:00-13:00'. "
+              "שמרו אותן זהות לשעות בפרופיל העסק בגוגל.")
     if visible:
-        return _check("hours", "pass", f"Opening hours found ({visible[:60]}).")
+        return _check("hours", "pass", (f"Opening hours found ({visible[:60]}).",
+                                        f"נמצאו שעות פתיחה ({visible[:60]})."))
     if hidden:
         default = bool(re.search(r"(?:mo|monday)[^0-9]*(?:su|sunday)[^0-9]*09:00\s*-\s*17:00", hidden, re.I))
         return _check("hours", "warn",
-                      f"Hours appear only in hidden business data ({hidden[:80]}), not on the page."
-                      + (" This looks like a plugin's default value, so it may be wrong." if default else ""),
-                      why, "Check that the hours in your SEO plugin are right, and " + fix[0].lower() + fix[1:])
-    return _check("hours", "fail", "No opening hours found on the pages we scanned.", why, fix)
+                      (f"Hours appear only in hidden business data ({hidden[:80]}), not on the page."
+                       + (" This looks like a plugin's default value, so it may be wrong." if default else ""),
+                       "השעות מופיעות רק בנתוני העסק המוסתרים ("
+                       + ("נתוני שעות" if hidden == "opening hours data" else hidden[:80]) + "), ולא בעמוד עצמו."
+                       + (" זה נראה כמו ערך ברירת מחדל של תוסף, כך שייתכן שהוא שגוי." if default else "")),
+                      why, ("Check that the hours in your SEO plugin are right, and " + fix[0].lower() + fix[1:],
+                            "בדקו שהשעות בתוסף ה-SEO נכונות, ו" + fix_he))
+    return _check("hours", "fail", ("No opening hours found on the pages we scanned.",
+                                    "לא מצאנו שעות פתיחה בעמודים שבדקנו."), why, (fix, fix_he))
 
 
 def link_labels(ctx: Context) -> dict[str, str]:
@@ -2503,14 +2799,16 @@ def link_labels(ctx: Context) -> dict[str, str]:
     return _cached(ctx, "link_labels", make)
 
 
-def product_evidence(ctx: Context) -> list[str]:
+def product_evidence(ctx: Context, lang: str = "en") -> list[str]:
     """Signs that the site lists products or a catalog (a shop's or manufacturer's 'services')."""
+    he = lang == "he"
     ev = []
     if PRODUCT_SCHEMA_TYPES & ctx.schema.types:
-        ev.append("product data (schema.org Product)")
+        ev.append("נתוני מוצרים (schema.org Product)" if he else "product data (schema.org Product)")
     prod = [p.url for p in ctx.pages[1:] if PRODUCT_PATH_RE.search(unquote(urlsplit(p.url).path))]
     if prod:
-        ev.append(f"product pages ({unquote(urlsplit(prod[0]).path)})")
+        path = unquote(urlsplit(prod[0]).path)
+        ev.append(f"עמודי מוצרים ({path})" if he else f"product pages ({path})")
     sections = ctx_catalog_sections(ctx)
     if sections:
         labels = link_labels(ctx)
@@ -2518,10 +2816,10 @@ def product_evidence(ctx: Context) -> list[str]:
         named = []
         for seg, urls in sorted(sections.items(), key=lambda kv: -len(kv[1]))[:4]:
             label = labels.get(url_key(urljoin(home, "/" + seg)), "") or f"/{seg}/"
-            named.append(f"'{label}' ({len(urls)} pages)")
-        ev.append("catalog sections " + _human_list(named))
+            named.append(f"'{label}' ({len(urls)} עמודים)" if he else f"'{label}' ({len(urls)} pages)")
+        ev.append("מחלקות בקטלוג: " + ", ".join(named) if he else "catalog sections " + _human_list(named))
     if any(ECOMMERCE_RE.search(p.html) for p in ctx.pages):
-        ev.append("an online shop")
+        ev.append("חנות אונליין" if he else "an online shop")
     return ev
 
 
@@ -2533,16 +2831,23 @@ def check_services(ctx: Context) -> Check:
                 and not FAQ_NOT_A_QUESTION_RE.search(t) and not _skip_question(h)]
     if service_pages or headings:
         return _check("services", "pass",
-                      f"Services described on {len(service_pages)} page(s)." if service_pages
-                      else f"Services or products section found ('{headings[0][:60]}').")
+                      (f"Services described on {len(service_pages)} page(s).",
+                       f"השירותים מתוארים ב-{len(service_pages)} עמודים.") if service_pages
+                      else (f"Services or products section found ('{headings[0][:60]}').",
+                            f"נמצא חלק של שירותים או מוצרים ('{headings[0][:60]}')."))
     if ctx.profile.products_count_as_services:
         ev = product_evidence(ctx)
         if ev:
-            return _check("services", "pass", "Your products are spelled out: " + _human_list(ev) + ".")
-    return _check("services", "fail", "No clear services or products section found.",
-                  "AI tools match businesses to specific requests, like 'same-day poster printing'. "
-                  "If a service isn't written down, you won't be matched to it.",
-                  "Create a services page listing each service in plain words, with a sentence or two on each.")
+            return _check("services", "pass", ("Your products are spelled out: " + _human_list(ev) + ".",
+                                               "המוצרים שלכם מפורטים: " + "; ".join(product_evidence(ctx, "he")) + "."))
+    return _check("services", "fail", ("No clear services or products section found.",
+                                       "לא מצאנו חלק ברור שמפרט שירותים או מוצרים."),
+                  ("AI tools match businesses to specific requests, like 'same-day poster printing'. "
+                   "If a service isn't written down, you won't be matched to it.",
+                   "כלי AI מתאימים עסקים לבקשות מדויקות, כמו 'הדפסת פוסטרים באותו יום'. אם שירות לא כתוב באתר, "
+                   "לא יתאימו אתכם אליו."),
+                  ("Create a services page listing each service in plain words, with a sentence or two on each.",
+                   "צרו עמוד שירותים שמפרט כל שירות במילים פשוטות, עם משפט או שניים על כל אחד."))
 
 
 def check_prices(ctx: Context) -> Check:
@@ -2550,12 +2855,15 @@ def check_prices(ctx: Context) -> Check:
     has_range = has_price_range(ctx.all_text)
     ok = len(prices) >= 3 or has_range
     shown = ", ".join(prices[:5])
-    found = (f"{len(prices)} different price(s) found ({shown})" + (", including a price range." if has_range else ".")
-             if prices else "No prices found.")
+    found = ((f"{len(prices)} different price(s) found ({shown})" + (", including a price range." if has_range else "."),
+              f"נמצאו {len(prices)} מחירים שונים ({shown})" + (", כולל טווח מחירים." if has_range else "."))
+             if prices else ("No prices found.", "לא נמצאו מחירים."))
     return _check("prices", "pass" if ok else "warn", found,
-                  "People often ask AI tools 'how much does it cost to...'. Businesses with visible prices "
-                  "are easier to recommend for those questions.",
-                  "Add starting prices or ranges for your main services, e.g. 'B&W copies from $0.10 per page'.")
+                  ("People often ask AI tools 'how much does it cost to...'. Businesses with visible prices "
+                   "are easier to recommend for those questions.",
+                   "אנשים שואלים כלי AI הרבה 'כמה עולה...'. קל יותר להמליץ על עסק שהמחירים שלו מופיעים באתר."),
+                  ("Add starting prices or ranges for your main services, e.g. 'B&W copies from $0.10 per page'.",
+                   "הוסיפו מחירי 'החל מ-' או טווחי מחירים לשירותים העיקריים, למשל 'צילום שחור-לבן החל מ-30 אגורות לעמוד'."))
 
 
 def _is_question_text(t: str) -> bool:
@@ -2643,13 +2951,17 @@ def is_faq_page(page: Page) -> bool:
 
 
 def check_faq(ctx: Context) -> Check:
-    why = "AI assistants answer questions. Pages written as clear questions and answers are the easiest for them to quote."
+    why = ("AI assistants answer questions. Pages written as clear questions and answers are the easiest for them to "
+           "quote.", "עוזרי AI עונים על שאלות. הכי קל להם לצטט עמודים שכתובים כשאלות ותשובות ברורות.")
     fix = ("Add an FAQ page with 5-10 real questions customers ask, each answered in 2-3 sentences. "
-           "For example: 'Can I print from my phone?', 'How fast can you print 100 flyers?'")
+           "For example: 'Can I print from my phone?', 'How fast can you print 100 flyers?'",
+           "הוסיפו עמוד שאלות נפוצות עם 5 עד 10 שאלות שלקוחות באמת שואלים, וענו על כל אחת ב-2-3 משפטים. "
+           "למשל: 'אפשר להזמין בטלפון?', 'תוך כמה זמן מגיעה ההזמנה?'")
     if "FAQPage" in ctx.schema.types:
         n = sum(len(it.get("mainEntity") or []) if isinstance(it.get("mainEntity"), list) else 1
                 for it in ctx.schema.items if "FAQPage" in schema_types(it))
-        return _check("faq", "pass", f"FAQ data found ({n} question(s) labeled for machines).")
+        return _check("faq", "pass", (f"FAQ data found ({n} question(s) labeled for machines).",
+                                      f"נמצאו נתוני שאלות נפוצות ({n} שאלות מסומנות למכונות)."))
     per_page = {p.url: faq_pairs(p) for p in ctx.pages}
     # A question repeated on most pages is template text (a call to action), not an FAQ.
     seen_on: dict[str, int] = {}
@@ -2663,73 +2975,89 @@ def check_faq(ctx: Context) -> Check:
     best_url, best = max(per_page.items(), key=lambda kv: len(kv[1]), default=("", []))
     if len(best) >= 3 or any(len(per_page[p.url]) >= 2 for p in faq_pages):
         where = next((p.url for p in faq_pages if len(per_page[p.url]) >= 2), best_url)
-        return _check("faq", "pass", f"{len(pairs)} questions with answers found (for example on {where}).")
+        return _check("faq", "pass", (f"{len(pairs)} questions with answers found (for example on {where}).",
+                                      f"נמצאו {len(pairs)} שאלות עם תשובות (למשל בעמוד {where})."))
     if faq_pages:
         return _check("faq", "warn",
-                      f"You have an FAQ page ({faq_pages[0].url}), but we couldn't read its questions and answers "
-                      "in the page code. They may only appear after JavaScript runs, which many AI crawlers don't do.",
-                      why, "Make sure the questions and answers are in the page itself (not loaded by a script or "
-                      "inside an embedded widget), and add FAQ structured data (FAQPage).")
+                      (f"You have an FAQ page ({faq_pages[0].url}), but we couldn't read its questions and answers "
+                       "in the page code. They may only appear after JavaScript runs, which many AI crawlers don't do.",
+                       f"יש לכם עמוד שאלות נפוצות ({faq_pages[0].url}), אבל לא הצלחנו לקרוא את השאלות והתשובות בקוד "
+                       "העמוד. ייתכן שהן מופיעות רק אחרי ש-JavaScript רץ, והרבה סורקי AI לא מריצים אותו."),
+                      why, ("Make sure the questions and answers are in the page itself (not loaded by a script or "
+                            "inside an embedded widget), and add FAQ structured data (FAQPage).",
+                            "ודאו שהשאלות והתשובות כתובות בעמוד עצמו (ולא נטענות בסקריפט או בתוך וידג'ט מוטמע), "
+                            "והוסיפו נתונים מובנים של שאלות נפוצות (FAQPage)."))
     if pairs:
         spread = sum(1 for qs in per_page.values() if qs)
         return _check("faq", "warn",
-                      f"Only {len(pairs)} question(s) with an answer found ('{pairs[0][:60]}')"
-                      + (f", spread over {spread} pages rather than grouped as an FAQ." if spread > 1 else "."),
+                      (f"Only {len(pairs)} question(s) with an answer found ('{pairs[0][:60]}')"
+                       + (f", spread over {spread} pages rather than grouped as an FAQ." if spread > 1 else "."),
+                       f"נמצאו רק {len(pairs)} שאלות עם תשובה ('{pairs[0][:60]}')"
+                       + (f", מפוזרות על פני {spread} עמודים ולא מרוכזות בעמוד שאלות נפוצות." if spread > 1 else ".")),
                       why, fix)
-    return _check("faq", "fail", "No FAQ or question-and-answer content found.", why, fix)
+    return _check("faq", "fail", ("No FAQ or question-and-answer content found.",
+                                  "לא מצאנו שאלות נפוצות או תוכן של שאלות ותשובות."), why, fix)
 
 
 def check_reviews(ctx: Context) -> Check:
     sd = ctx.schema
-    evidence = ""
+    evidence = None
     if any(it.get("aggregateRating") or it.get("review") for it in sd.items) or {"Review", "AggregateRating"} & sd.types:
-        evidence = "Review data found."
+        evidence = ("Review data found.", "נמצאו נתוני ביקורות.")
     if not evidence:
         for p in ctx.pages:
             h = next((h.get_text(" ", strip=True) for h in p.soup.find_all(["h1", "h2", "h3", "h4"])
                       if REVIEW_HEADING_RE.search(h.get_text(" ", strip=True))), None)
             if h:
-                evidence = f"Reviews or testimonials section found ('{h[:60]}')."
+                evidence = (f"Reviews or testimonials section found ('{h[:60]}').",
+                            f"נמצא חלק של ביקורות או המלצות ('{h[:60]}').")
                 break
     if not evidence:
         m = REVIEW_TEXT_RE.search(ctx.all_text)
         if m:
-            evidence = f"Ratings shown on the site ('{m.group()}')."
+            evidence = (f"Ratings shown on the site ('{m.group()}').", f"באתר מוצג דירוג ('{m.group()}').")
     if not evidence:
         for p in ctx.pages:
             if p.soup.find(class_=REVIEW_CLASS_RE) or any(
                     REVIEW_EMBED_RE.search(str(t.get("src") or "")) for t in p.soup.find_all(["script", "iframe"])):
-                evidence = "A reviews or rating widget is on the site."
+                evidence = ("A reviews or rating widget is on the site.", "באתר יש וידג'ט של ביקורות או דירוג.")
                 break
-    return _check("reviews", "pass" if evidence else "warn", evidence or "No reviews or testimonials found on the site.",
-                  "AI tools lean on what customers say when deciding who to recommend.",
-                  "Ask happy customers for Google reviews, and show a few short testimonials on your homepage.")
+    return _check("reviews", "pass" if evidence else "warn",
+                  evidence or ("No reviews or testimonials found on the site.", "לא מצאנו באתר ביקורות או המלצות."),
+                  ("AI tools lean on what customers say when deciding who to recommend.",
+                   "כלי AI נשענים על מה שלקוחות אומרים כשהם מחליטים על מי להמליץ."),
+                  ("Ask happy customers for Google reviews, and show a few short testimonials on your homepage.",
+                   "בקשו מלקוחות מרוצים ביקורת בגוגל, והציגו כמה המלצות קצרות בדף הבית."))
 
 
 TITLE_LIMIT, DESC_LIMIT = 65, 170     # a little over what search results show (about 60 and 155)
 
 
-def meta_problems(ctx: Context) -> list[str]:
-    """What's wrong with the homepage title and meta description, in plain words."""
+def meta_problems(ctx: Context, lang: str = "en") -> list[str]:
+    """What's wrong with the homepage title and meta description, in plain words (English or Hebrew)."""
+    he = lang == "he"
     title, desc = ctx.home.title.strip(), meta_content(ctx.home)
     out = []
     segs = [s for s in re.split(r"\s+[|\-–—:]\s+", title) if s.strip()]
     if not title:
-        out.append("there's no page title")
+        out.append("אין כותרת לעמוד" if he else "there's no page title")
     elif all(GENERIC_NAME_RE.match(s.strip()) for s in segs):
-        out.append(f"the page title ('{title}') is generic")
+        out.append(f"כותרת העמוד ('{title}') כללית מדי" if he else f"the page title ('{title}') is generic")
     else:
         if len(title) > TITLE_LIMIT:
-            out.append(f"the page title is long ({len(title)} characters; about 60 show in search results)")
+            out.append(f"כותרת העמוד ארוכה ({len(title)} תווים, ובתוצאות החיפוש מוצגים בערך 60)" if he else
+                       f"the page title is long ({len(title)} characters; about 60 show in search results)")
         names = [n for n, _ in business_names(ctx).values()]
         if names and not any(squash(n) in squash(title) for n in names):
-            out.append("the page title doesn't mention your business name")
+            out.append("שם העסק לא מופיע בכותרת העמוד" if he else "the page title doesn't mention your business name")
     if not desc:
-        out.append("there's no page description (meta description)")
+        out.append("אין תיאור לעמוד (meta description)" if he else "there's no page description (meta description)")
     elif len(desc) < 50:
-        out.append(f"the page description is very short ({len(desc)} characters)")
+        out.append(f"תיאור העמוד קצר מאוד ({len(desc)} תווים)" if he else
+                   f"the page description is very short ({len(desc)} characters)")
     elif len(desc) > DESC_LIMIT:
-        out.append(f"the page description is long ({len(desc)} characters; about 155 show in search results)")
+        out.append(f"תיאור העמוד ארוך ({len(desc)} תווים, ובתוצאות החיפוש מוצגים בערך 155)" if he else
+                   f"the page description is long ({len(desc)} characters; about 155 show in search results)")
     return out
 
 
@@ -2737,22 +3065,30 @@ def check_meta(ctx: Context) -> Check:
     title = ctx.home.title
     problems = meta_problems(ctx)
     if not problems:
-        return _check("meta", "pass", f"Title: “{title[:70]}”")
+        return _check("meta", "pass", (f"Title: “{title[:70]}”", f"כותרת: “{title[:70]}”"))
     found = _human_list(problems)
-    return _check("meta", "warn", found[:1].upper() + found[1:] + ".",
-                  "The title and summary are often the first thing a search or AI tool reads about a page.",
-                  f"Use a title like '{guess_business_name(ctx.home) or 'Your Business'} | What you do in Your Town' "
-                  "(up to about 60 characters), and a one- or two-sentence summary of what you offer and where "
-                  "(up to about 155). A suggestion is in the HTML report.")
+    found_he = _he_list(meta_problems(ctx, "he"))
+    name = guess_business_name(ctx.home)
+    return _check("meta", "warn", (found[:1].upper() + found[1:] + ".", found_he + "."),
+                  ("The title and summary are often the first thing a search or AI tool reads about a page.",
+                   "הכותרת והתיאור הם בדרך כלל הדבר הראשון שכלי חיפוש או AI קורא על עמוד."),
+                  (f"Use a title like '{name or 'Your Business'} | What you do in Your Town' "
+                   "(up to about 60 characters), and a one- or two-sentence summary of what you offer and where "
+                   "(up to about 155). A suggestion is in the HTML report.",
+                   f"כתבו כותרת כמו '{name or 'שם העסק'} | מה אתם עושים ובאיזו עיר' (עד 60 תווים בערך), ותיאור של "
+                   "משפט או שניים על מה שאתם מציעים ואיפה (עד 155 תווים בערך). יש הצעה מוכנה בדוח."))
 
 
 def check_headings(ctx: Context) -> Check:
     h1, h2 = len(ctx.home.soup.find_all("h1")), len(ctx.home.soup.find_all("h2"))
     return _check("headings", "pass" if h1 == 1 and h2 >= 2 else "warn",
-                  f"{h1} main heading(s) and {h2} section heading(s) on the homepage.",
-                  "Headings help AI tools understand what each part of the page is about.",
-                  "Use one main heading saying what you do and where, then a heading for each section "
-                  "(services, prices, location).")
+                  (f"{h1} main heading(s) and {h2} section heading(s) on the homepage.",
+                   f"בדף הבית יש {h1} כותרות ראשיות (H1) ו-{h2} כותרות משנה (H2)."),
+                  ("Headings help AI tools understand what each part of the page is about.",
+                   "כותרות עוזרות לכלי AI להבין על מה כל חלק בעמוד."),
+                  ("Use one main heading saying what you do and where, then a heading for each section "
+                   "(services, prices, location).",
+                   "השתמשו בכותרת ראשית אחת שאומרת מה אתם עושים ואיפה, ואחריה כותרת לכל חלק (שירותים, מחירים, מיקום)."))
 
 
 def check_https(ctx: Context) -> Check:
@@ -2760,66 +3096,96 @@ def check_https(ctx: Context) -> Check:
     if not url:
         ssl = "SSL" in ctx.snap.home_error or "security certificate" in ctx.snap.home_error
         if ssl:
-            return _check("https", "fail", "The site's security certificate (SSL) doesn't work.",
-                          "Browsers and AI crawlers refuse or warn about sites with broken certificates.",
-                          "Renew or fix the SSL certificate. Most hosts and website builders offer it free.")
-        return _check("https", "unknown", "We couldn't load the site, so we couldn't check HTTPS.")
+            return _check("https", "fail", ("The site's security certificate (SSL) doesn't work.",
+                                            "תעודת האבטחה (SSL) של האתר לא עובדת."),
+                          ("Browsers and AI crawlers refuse or warn about sites with broken certificates.",
+                           "דפדפנים וסורקי AI מסרבים להיכנס לאתרים עם תעודה שבורה, או מזהירים מפניהם."),
+                          ("Renew or fix the SSL certificate. Most hosts and website builders offer it free.",
+                           "חדשו או תקנו את תעודת ה-SSL. רוב חברות האחסון ומערכות האתרים נותנות אותה בחינם."))
+        return _check("https", "unknown", ("We couldn't load the site, so we couldn't check HTTPS.",
+                                           "לא הצלחנו לטעון את האתר, ולכן לא בדקנו HTTPS."))
     https = urlsplit(url).scheme == "https"
     return _check("https", "pass" if https else "fail",
-                  "The site loads over HTTPS." if https else "The site loads over plain HTTP.",
-                  "Search engines and AI tools prefer secure sites, and browsers warn visitors about insecure ones.",
-                  "Turn on HTTPS (an SSL certificate). Most hosts and website builders offer it free.")
+                  ("The site loads over HTTPS.", "האתר נטען ב-HTTPS.") if https
+                  else ("The site loads over plain HTTP.", "האתר נטען ב-HTTP רגיל, לא מאובטח."),
+                  ("Search engines and AI tools prefer secure sites, and browsers warn visitors about insecure ones.",
+                   "מנועי חיפוש וכלי AI מעדיפים אתרים מאובטחים, ודפדפנים מזהירים מבקרים מפני אתרים לא מאובטחים."),
+                  ("Turn on HTTPS (an SSL certificate). Most hosts and website builders offer it free.",
+                   "הפעילו HTTPS (תעודת SSL). רוב חברות האחסון ומערכות האתרים נותנות אותה בחינם."))
 
 
 def check_sitemap(ctx: Context) -> Check:
     sm = ctx.snap.sitemap
-    why = "A sitemap lists every page so crawlers don't miss any."
+    why = ("A sitemap lists every page so crawlers don't miss any.",
+           "מפת אתר מפרטת את כל העמודים, כדי שסורקים לא יפספסו אף אחד.")
     fix = "Turn on the sitemap feature in your website builder or SEO plugin, and add it to Google Search Console."
+    fix_he = "הפעילו את מפת האתר במערכת האתר או בתוסף ה-SEO, והוסיפו אותה ל-Google Search Console."
     declared_bad = [t for t in sm.tried if t["url"] in sm.declared and t["problem"]]
     if sm.ok and not declared_bad:
-        return _check("sitemap", "pass", f"Sitemap found: {sm.url} ({sm.loc_count} entries).")
+        return _check("sitemap", "pass", (f"Sitemap found: {sm.url} ({sm.loc_count} entries).",
+                                          f"נמצאה מפת אתר: {sm.url} ({sm.loc_count} כתובות)."))
     problems = [f"{t['url']} {t['problem']}" for t in sm.tried if t["problem"]]
+    problems_he = [f"{t['url']} {he_phrase(t['problem'])}" for t in sm.tried if t["problem"]]
     if sm.ok:
         return _check("sitemap", "warn",
-                      f"Your robots.txt points to a sitemap that has a problem ({'; '.join(problems[:2])}). "
-                      f"{sm.url} works.", why,
-                      "Update the 'Sitemap:' line in robots.txt to the sitemap that works.")
+                      (f"Your robots.txt points to a sitemap that has a problem ({'; '.join(problems[:2])}). "
+                       f"{sm.url} works.",
+                       f"קובץ robots.txt מפנה למפת אתר שיש בה בעיה ({'; '.join(problems_he[:2])}). {sm.url} עובדת."),
+                      why, ("Update the 'Sitemap:' line in robots.txt to the sitemap that works.",
+                            "עדכנו את השורה 'Sitemap:' בקובץ robots.txt למפת האתר שעובדת."))
     if not sm.tried:
-        return _check("sitemap", "unknown", "We couldn't check for a sitemap.")
+        return _check("sitemap", "unknown", ("We couldn't check for a sitemap.", "לא הצלחנו לבדוק אם יש מפת אתר."))
     site = ctx.home.url if ctx.home else ctx.snap.requested_url
     if problems and all("doesn't load" in t["problem"] and host_of(t["url"]) == host_of(site) for t in sm.tried):
-        return _check("sitemap", "unknown", "We couldn't load your sitemap: " + "; ".join(problems[:2]) + ".")
-    found = ("No working sitemap found: " + "; ".join(problems[:3]) + "."
-             if any(t["status"] == 200 or t["url"] in sm.declared for t in sm.tried) else "No sitemap found.")
+        return _check("sitemap", "unknown", ("We couldn't load your sitemap: " + "; ".join(problems[:2]) + ".",
+                                             "לא הצלחנו לטעון את מפת האתר: " + "; ".join(problems_he[:2]) + "."))
+    if any(t["status"] == 200 or t["url"] in sm.declared for t in sm.tried):
+        found = ("No working sitemap found: " + "; ".join(problems[:3]) + ".",
+                 "לא נמצאה מפת אתר תקינה: " + "; ".join(problems_he[:3]) + ".")
+    else:
+        found = ("No sitemap found.", "לא נמצאה מפת אתר.")
     return _check("sitemap", "warn", found, why,
-                  fix + (" Make sure it lists pages on this domain." if sm.other_hosts else ""))
+                  (fix + (" Make sure it lists pages on this domain." if sm.other_hosts else ""),
+                   fix_he + (" ודאו שהיא מפרטת עמודים בדומיין הזה." if sm.other_hosts else "")))
 
 
 def check_mobile(ctx: Context) -> Check:
     viewport = ctx.home.soup.find("meta", attrs={"name": re.compile("^viewport$", re.I)})
     return _check("mobile", "pass" if viewport else "warn",
-                  "Mobile viewport setting found." if viewport else "No mobile viewport setting found.",
-                  "Most local searches happen on phones, and search tools favor mobile-friendly pages.",
-                  "Use a mobile-friendly (responsive) theme or template.")
+                  ("Mobile viewport setting found.", "נמצאה הגדרת תצוגה לנייד (viewport).") if viewport
+                  else ("No mobile viewport setting found.", "לא נמצאה הגדרת תצוגה לנייד (viewport)."),
+                  ("Most local searches happen on phones, and search tools favor mobile-friendly pages.",
+                   "רוב החיפושים המקומיים נעשים בטלפון, וכלי חיפוש מעדיפים עמודים שמותאמים לנייד."),
+                  ("Use a mobile-friendly (responsive) theme or template.",
+                   "השתמשו בתבנית או בעיצוב שמותאמים לנייד (רספונסיביים)."))
 
 
 def check_links(ctx: Context) -> Check:
     broken = ctx.snap.broken_links
     if broken:
         items = [f"'{b.label}' ({b.url}) {b.problem}" if b.label else f"{b.url} {b.problem}" for b in broken]
-        return _check("links", "warn", "Broken: " + "; ".join(items[:4]) + ".",
-                      "Crawlers follow your menu to learn about you. A link to a missing page is a dead end, and "
-                      "the page it should lead to (often About or Reviews) never gets read.",
-                      "Fix or remove these links in your site menu.")
+        items_he = [f"'{b.label}' ({b.url}) {he_phrase(b.problem)}" if b.label else f"{b.url} {he_phrase(b.problem)}"
+                    for b in broken]
+        return _check("links", "warn", ("Broken: " + "; ".join(items[:4]) + ".",
+                                        "קישורים שבורים: " + "; ".join(items_he[:4]) + "."),
+                      ("Crawlers follow your menu to learn about you. A link to a missing page is a dead end, and "
+                       "the page it should lead to (often About or Reviews) never gets read.",
+                       "סורקים עוברים על התפריט כדי להכיר אתכם. קישור לעמוד שלא קיים הוא מבוי סתום, והעמוד שהוא "
+                       "אמור להוביל אליו (הרבה פעמים 'אודות' או 'ביקורות') אף פעם לא נקרא."),
+                      ("Fix or remove these links in your site menu.", "תקנו או הסירו את הקישורים האלה בתפריט האתר."))
     if not ctx.snap.links_followed:
-        return _check("links", "info", "We didn't follow any links from the homepage.")
-    return _check("links", "pass", f"All {ctx.snap.links_followed} links we followed work.")
+        return _check("links", "info", ("We didn't follow any links from the homepage.",
+                                        "לא עברנו על קישורים מדף הבית."))
+    return _check("links", "pass", (f"All {ctx.snap.links_followed} links we followed work.",
+                                    f"כל {ctx.snap.links_followed} הקישורים שבדקנו עובדים."))
 
 
 def check_llms(ctx: Context) -> Check:
     return _check("llms", "info",
-                  "llms.txt found." if ctx.snap.llms_found else "No llms.txt file.",
-                  fix="An experimental standard. There's no clear evidence yet that AI tools use it, so it's optional.")
+                  ("llms.txt found.", "נמצא קובץ llms.txt.") if ctx.snap.llms_found
+                  else ("No llms.txt file.", "אין קובץ llms.txt."),
+                  fix=("An experimental standard. There's no clear evidence yet that AI tools use it, so it's optional.",
+                       "תקן ניסיוני. עדיין אין הוכחה ברורה שכלי AI משתמשים בו, ולכן הוא לא חובה."))
 
 
 @dataclass(frozen=True)
@@ -2869,7 +3235,8 @@ def run_checks(snapshot: SiteSnapshot, checks: list[CheckSpec] | None = None,
     for spec in checks or CHECKS:
         if spec.needs_content and not readable:
             reason = ctx.problem["message"] if ctx.problem else "We couldn't read the site."
-            c = _check(spec.id, "unknown", f"Not checked: {reason}")
+            reason_he = ctx.problem.get("message_he") or he_phrase(reason) if ctx.problem else "לא הצלחנו לקרוא את האתר."
+            c = _check(spec.id, "unknown", (f"Not checked: {reason}", f"לא נבדק: {reason_he}"))
         else:
             c = spec.func(ctx)
         c.base_status = c.status
@@ -3339,6 +3706,7 @@ def audit_from_snapshot(snap: SiteSnapshot, *, profile: str | None = None,
     result.problem = ctx.problem
     result.audited_as = snap.audited_as
     result.notes = list(snap.notes)
+    result.notes_he = [he_phrase(n) for n in snap.notes]
     result.profile = {"id": ctx.profile.id, "label": ctx.profile.label, "source": ctx.profile_source,
                       "reason": ctx.profile_reason}
     result.language = site_language(ctx)
