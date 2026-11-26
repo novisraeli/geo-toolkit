@@ -18,6 +18,7 @@ from __future__ import annotations
 import datetime as dt
 import io
 import json
+import re
 import sys
 from pathlib import Path
 from urllib.parse import unquote, urljoin
@@ -853,6 +854,155 @@ def test_service_area_counts_as_address_for_trades():
     assert trades.status == "pass" and "Springfield, Shelbyville, Ogden, Capital City" in trades.found
     assert "P.O. Box 123" in trades.found
     assert general.status == "warn"
+
+
+# ------------------------------------------------------- ready-to-paste fixes
+
+import geo_fixes as F  # noqa: E402
+
+HOSTILE = "</script><script>alert(1)</script> <!-- </SCRIPT >  "
+
+
+def facts(**kw) -> F.BusinessFacts:
+    base = dict(lang="he", profile="clinic", schema_type="Dentist", name="מרפאה", url="https://ex.test/",
+                phone="09-765-4321", phone_intl="+972-9-765-4321", city="רעננה", country="IL")
+    return F.BusinessFacts(**{**base, **kw})
+
+
+def assert_safe_jsonld(snippet: str) -> dict:
+    assert snippet.startswith('<script type="application/ld+json">') and snippet.endswith("</script>")
+    body = F.jsonld_body(snippet)
+    low = body.lower()
+    assert "</script" not in low and "<script" not in low and "<!--" not in low and " " not in body
+    return json.loads(body)
+
+
+@pytest.mark.parametrize("pid,stype", [("general", "LocalBusiness"), ("local_shop", "Store"), ("restaurant", "Bakery"),
+                                       ("clinic", "Dentist"), ("professional_service", "LegalService"),
+                                       ("home_service", "Plumber"), ("b2b", "Organization")])
+@pytest.mark.parametrize("lang", ["he", "en"])
+def test_business_jsonld_is_valid_for_every_profile(pid, stype, lang):
+    data = assert_safe_jsonld(F.business_jsonld(facts(profile=pid, schema_type=stype, lang=lang, street="")))
+    assert data["@context"] == "https://schema.org" and data["@type"] == stype
+    assert data["telephone"] == "+972-9-765-4321" and data["address"]["addressLocality"] == "רעננה"
+    placeholder = "[FILL IN: "
+    assert any(placeholder in json.dumps(v, ensure_ascii=False) for v in data.values())
+    assert ("openingHours" in data) == (pid != "b2b")
+    assert ("brand" in data and "contactPoint" in data) == (pid == "b2b")
+    assert ("areaServed" in data) == (pid == "home_service")
+    if lang == "he":
+        assert "[FILL IN: מיקוד]" in json.dumps(data, ensure_ascii=False) or pid == "home_service"
+
+
+def test_jsonld_escapes_script_breakout():
+    f = facts(name=HOSTILE, description=HOSTILE + " more text", alt_name="<b>x</b>",
+              faq=[(HOSTILE + "?", HOSTILE)])
+    data = assert_safe_jsonld(F.business_jsonld(f))
+    assert data["name"] == HOSTILE and data["alternateName"] == "<b>x</b>"      # the value survives intact
+    faq = assert_safe_jsonld(F.faq_jsonld([(HOSTILE + "?", HOSTILE)]))
+    assert faq["mainEntity"][0]["acceptedAnswer"]["text"] == HOSTILE
+
+
+def test_hostile_site_text_end_to_end():
+    evil = "</script><script>alert(1)</script>"
+    hostile_home = ("<html><head><title>x</title><meta name='description' content='&lt;/script&gt;&lt;script&gt;"
+                    "alert(1)&lt;/script&gt;'><meta property='og:site_name' content='Smile &lt;/script&gt;'></head>"
+                    "<body><h1>Hi</h1><p>Clinic.</p></body></html>").encode()
+    r, _ = run("hebrew_clinic", overrides={"https://www.clinic.test/": {"bytes": hostile_home}})
+    schema_fix = next(f for f in r.fixes if f.id == "schema")
+    assert assert_safe_jsonld(schema_fix.snippet)["description"] == evil
+    out = G.render_html(r)
+    assert "<script>alert" not in out and out.count("</script>") == 1          # only the report's own script
+    assert "&lt;\\/script&gt;" in out                                           # shown, escaped, in the snippet
+
+
+FAKE_SEARCH = list(G.SEARCH_CRAWLERS)
+OTHER_AGENTS = list(G.TRAINING_CRAWLERS) + ["PetalBot", "AdsBot-Google", "SomeOtherBot"]
+ROBOTS_CASES = [
+    "User-agent: *\nAllow: /\nDisallow: *?lightbox=\n\nUser-agent: GPTBot\nUser-agent: OAI-SearchBot\nDisallow: /\n"
+    "\nUser-agent: PetalBot\nDisallow: /\n\nSitemap: https://ex.test/sitemap.xml\n",
+    "User-agent: *\nDisallow: /\n\nUser-agent: Googlebot\nAllow: /\nDisallow: /wp-admin/\n",
+    "User-agent: *\nDisallow: /wp-admin/\nDisallow: /contact\nAllow: /wp-admin/admin-ajax.php\nUser-agent: ClaudeBot",
+    "﻿User-agent: Claude-SearchBot\r\nUser-agent: PerplexityBot\r\nDisallow: /\r\nDisallow: /private/\r\n",
+    "User-agent: *\nDisallow: /\nAllow: /$\n\nUser-agent: CCBot\nDisallow: /\n",
+]
+
+
+@pytest.mark.parametrize("existing", ROBOTS_CASES)
+def test_robots_merge_lets_search_crawlers_in_and_keeps_other_rules(existing):
+    paths = ["/", "/contact", "/faq"]
+    rs = F.merge_robots(existing, FAKE_SEARCH, paths[1:], G.robots_allows, training_bots=list(G.TRAINING_CRAWLERS))
+    assert rs.unblocked and rs.changes
+    new, _ = G.parse_robots(rs.text)
+    old, _ = G.parse_robots(existing)
+    for bot in FAKE_SEARCH:
+        assert all(G.robots_allows(G.robots_rules_for(new, bot), p) for p in paths), (bot, rs.text)
+    for bot in OTHER_AGENTS:                       # training crawlers and everyone else: unchanged
+        for p in paths + ["/wp-admin/", "/private/x", "/x?lightbox=1", "/wp-admin/admin-ajax.php"]:
+            assert (G.robots_allows(G.robots_rules_for(new, bot), p)
+                    == G.robots_allows(G.robots_rules_for(old, bot), p)), (bot, p, rs.text)
+    # nothing is dropped: every original line is still there, at most commented out
+    kept = rs.text.splitlines()
+    for line in existing.lstrip("﻿").splitlines():
+        if line.strip():
+            assert line in kept or f"# [GEO audit] {line}" in "\n".join(kept), line
+
+
+def test_robots_merge_keeps_private_folders_private_for_search_crawlers():
+    rs = F.merge_robots("User-agent: *\nDisallow: /\nDisallow: /admin/\n", ["OAI-SearchBot"], [], G.robots_allows)
+    rules = G.robots_rules_for(G.parse_robots(rs.text)[0], "OAI-SearchBot")
+    assert G.robots_allows(rules, "/") and not G.robots_allows(rules, "/admin/x")
+
+
+def test_robots_merge_leaves_an_open_file_alone():
+    rs = F.merge_robots("User-agent: *\nAllow: /\n", FAKE_SEARCH, ["/contact"], G.robots_allows)
+    assert rs.text == "User-agent: *\nAllow: /\n" and rs.changes == [] and rs.unblocked == []
+
+
+@pytest.mark.parametrize("markup,headers,pid,plugin", [
+    ('<meta name="generator" content="Wix.com Website Builder"><img src="https://static.wixstatic.com/a.png">', {},
+     "wix", ""),
+    ("<html></html>", {"X-Wix-Request-Id": "1"}, "wix", ""),
+    ('<link href="/wp-content/themes/x.css"><!-- This site is optimized with the Yoast SEO plugin -->', {},
+     "wordpress", "yoast"),
+    ('<link href="/wp-content/x.css"><!-- Search Engine Optimization by Rank Math -->', {}, "wordpress", "rankmath"),
+    ('<script src="/wp-includes/js/jquery.js"></script>', {}, "wordpress", ""),
+    ('<link href="https://cdn.shopify.com/s/files/x.css">', {}, "shopify", ""),
+    ('<script src="https://cdn2.editmysite.com/js/site.js"></script>', {}, "weebly", ""),
+    ('<img src="https://img1.wsimg.com/isteam/ip/x.jpg">', {}, "godaddy", ""),
+    ('<link href="https://static1.squarespace.com/static/x.css">', {}, "squarespace", ""),
+    ('<html data-wf-page="1" data-wf-site="2">', {}, "webflow", ""),
+    ("<html><body>Hand-made site</body></html>", {}, "custom", ""),
+])
+def test_platform_detector(markup, headers, pid, plugin):
+    p = F.detect_platform([(markup, headers)])
+    assert (p.id, p.seo_plugin) == (pid, plugin)
+    assert p.evidence or pid == "custom"
+
+
+def test_where_to_put_is_platform_specific():
+    wix, yoast = F.Platform("wix", "Wix"), F.Platform("wordpress", "WordPress + Yoast SEO", "yoast")
+    assert "Custom Code" in F.where_to_put(wix, "jsonld") and "Robots.txt Editor" in F.where_to_put(wix, "robots")
+    assert "Yoast SEO → Tools → File editor" in F.where_to_put(yoast, "robots")
+    assert "header-code plugin" in F.where_to_put(F.Platform("wordpress", "WordPress"), "jsonld")
+    assert "root folder" in F.where_to_put(None, "llms")                      # unknown -> custom steps
+    assert F.where_to_put(yoast, "llms") == F.WHERE["wordpress"]["llms"]      # falls back plugin -> platform
+
+
+def test_rank_fixes_by_impact_times_ease():
+    fixes = F.rank_fixes([F.make_fix("content", "content", 10, "fail"),            # 10 x 0.35 = 3.5
+                          F.make_fix("meta", "meta", 5, "warn"),                   # 5 x 1.0 = 5
+                          F.make_fix("faq", "faq", 6, "fail"),                     # 6 x 0.6 = 3.6
+                          F.make_fix("llms", "llms", 0, "optional")])
+    assert [f.id for f in fixes] == ["meta", "faq", "content", "llms"]
+    assert [f.priority for f in fixes] == [5.0, 3.6, 3.5, 0.0]
+
+
+def test_every_fix_has_english_and_hebrew_text():
+    for fid, (effort, en, he) in F.FIX_TEXT.items():
+        assert effort in F.EASE and all(en) and all(he)
+        assert all(re.search("[א-ת]", s) for s in he), fid
+        assert F.make_fix(fid, fid, 1, "warn").he["title"] == he[0]
 
 
 # ---------------------------------------------------------------- end to end
