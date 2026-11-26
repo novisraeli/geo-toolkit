@@ -193,7 +193,7 @@ PHONES_YES = [
 ]
 PHONES_NO = [
     "since 2019 2020 2021 awards", "גדלים 100 200 300 מ\"מ", "05 10 15 20 25", "כמות 100 500 1000 יחידות",
-    "Since 1998 1200 1500", "מק\"ט 0123456789", "Order #12345678",
+    "Since 1998 1200 1500", "מק\"ט 0123456789", "Order #12345678", "Batch sizes 100 200 500 1000 pieces",
 ]
 
 
@@ -728,9 +728,13 @@ def test_e2e_subpage_redirecting_to_another_domain_is_not_counted():
 def test_e2e_hebrew_clinic_good_data():
     r, s = run("hebrew_clinic")
     st = statuses(r)
-    for cid in ("crawlers", "crawler_view", "content", "schema", "phone", "address", "hours", "services", "prices",
-                "faq", "reviews", "meta", "headings", "https", "sitemap", "mobile", "links"):
+    assert r.profile["id"] == "clinic" and "schema type Dentist" in r.profile["reason"]
+    for cid in ("crawlers", "crawler_view", "content", "schema", "phone", "address", "hours", "services",
+                "faq", "reviews", "meta", "headings", "https", "sitemap", "mobile", "links", "phone_consistency",
+                "name_in_text"):
         assert st[cid] == "pass", (cid, check(r, cid).found)
+    # clinics rarely publish prices: reported, not scored
+    assert st["prices"] == "info" and check(r, "prices").base_status == "pass"
     assert r.score == 100
     assert check(r, "training").found == "Blocked: GPTBot, CCBot."
     assert not any("נגישות" in u or "privacy" in u for u in s.urls())
@@ -741,11 +745,18 @@ def test_e2e_hebrew_clinic_good_data():
 def test_e2e_b2b_no_hours_or_prices():
     r, _ = run("b2b_no_hours")
     st = statuses(r)
-    assert st["hours"] == "fail"
-    assert st["prices"] == "warn" and check(r, "prices").found == "No prices found."
-    assert st["schema"] == "warn" and "generic" in check(r, "schema").found
+    assert r.profile["id"] == "b2b" and r.profile["source"] == "detected"
+    # hours, prices and reviews barely apply to a B2B manufacturer: info, not scored, verdict kept
+    for cid, base in (("hours", "fail"), ("prices", "warn"), ("reviews", "warn")):
+        c = check(r, cid)
+        assert (c.status, c.base_status, c.weight) == ("info", base, 0)
+        assert c.profile_note == "Matters less for a B2B manufacturer or wholesaler, so it isn't scored."
+    assert check(r, "prices").found == "No prices found."
+    # Organization data is the right type for B2B; it just lacks address and phone
+    assert st["schema"] == "warn" and "Organization" in check(r, "schema").found
     assert st["services"] == "pass" and st["phone"] == "pass" and st["address"] == "pass"
-    assert st["faq"] == "fail" and st["reviews"] == "warn"
+    assert st["faq"] == "fail"
+    assert check(r, "phone_consistency").status == "pass"     # "100 200 500 1000 pieces" isn't a phone number
     assert st["sitemap"] == "warn"
     assert check(r, "phone").found.endswith("((555) 201-3344).")
 

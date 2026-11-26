@@ -269,7 +269,8 @@ def find_phone_spans(text: str) -> list[tuple[str, int]]:
     """(number as written, start offset) for every phone number in the text, in text order."""
     spans = [(m.group().strip(), m.start()) for m in IL_PHONE_RE.finditer(text) if _valid_il(m.group())]
     spans += [(m.group().strip(), m.start()) for m in STAR_PHONE_RE.finditer(text)]
-    spans += [(m.group().strip(), m.start()) for m in NANP_PHONE_RE.finditer(text)]
+    # North American numbers need a '(', '-' or '.': "100 200 500 1000 pieces" is a list of sizes
+    spans += [(m.group().strip(), m.start()) for m in NANP_PHONE_RE.finditer(text) if re.search(r"[(\-.]", m.group())]
     for m in INTL_PHONE_RE.finditer(text):
         if 8 <= len(re.sub(r"\D", "", m.group())) <= 15:
             spans.append((m.group().strip(), m.start()))
@@ -1510,12 +1511,12 @@ _KEYWORDS = {
          "pest control", "house painter", "drain cleaning", "water heater", "service area", "service areas",
          "areas we serve", "emergency service"],
         ["אינסטלטור", "אינסטלציה", "חשמלאי", "חשמלאים", "מנעולן", "שיפוצים", "שיפוצניק", "הנדימן",
-         "קבלן שיפוצים", "מיזוג אוויר", "טכנאי מזגנים", "הדברה", "מדביר", "איטום", "איטום גגות", "צבעי",
+         "קבלן שיפוצים", "מיזוג אוויר", "טכנאי מזגנים", "הדברה", "מדביר", "איטום גגות", "צבעי",
          "הובלות", "אזורי שירות", "אזורי פעילות", "שירות חירום", "פתיחת סתימות", "דוד שמש"]),
     "b2b": (
         ["manufacturer", "manufacturers", "manufacturing", "wholesale", "wholesaler", "importer", "importers",
          "distributor", "distributors", "factory", "b2b", "oem", "private label", "bulk orders",
-         "industrial supplier"],
+         "industrial supplier", "machining", "fabrication", "industries we serve"],
         ["יצרן", "יצרנית", "יצרנים", "יצרני", "ייצור", "מייצרת", "מייצרים", "מפעל", "מפעלים", "יבואן",
          "יבואנית", "יבואנים", "יבוא", "סיטונאי", "סיטונאות", "סיטונאית", "מפיץ", "מפיצים", "הפצה", "תעשייה",
          "תעשייתי", "הזמנות סיטונאיות", "כמויות גדולות"]),
@@ -1523,7 +1524,7 @@ _KEYWORDS = {
         ["shop", "store", "boutique", "add to cart", "buy now", "shop now", "free shipping", "in stock",
          "our collection", "new arrivals", "showroom"],
         ["חנות", "חנויות", "בוטיק", "הוסף לסל", "לרכישה", "קנו עכשיו", "משלוח חינם", "משלוחים", "במלאי",
-         "מבחר", "קולקציה", "אולם תצוגה", "קונים", "לקנות"]),
+         "מבחר", "קולקציה", "אולם תצוגה", "אולם התצוגה", "דגמים", "קונים", "לקנות"]),
 }
 
 
@@ -2054,6 +2055,320 @@ def check_phone(ctx: Context) -> Check:
                   "Put your phone number in the header or footer of every page, as a tap-to-call link.")
 
 
+@dataclass
+class PhoneHit:
+    key: str              # normalised number, e.g. '0524346148'
+    display: str          # '052-434-6148'
+    channel: str          # call | whatsapp | text | description | schema
+    page: str             # the page URL ('' for schema data)
+    raw: str
+    problem: str = ""     # why the number is malformed, if it is
+
+
+CHANNEL_WORDS = {"call": "tap-to-call link", "whatsapp": "WhatsApp button", "text": "page text",
+                 "description": "page description (meta description)", "schema": "business data (schema.org)"}
+BRANCH_RE = re.compile(r"\b(?:branch(?:es)?|locations|our (?:stores|shops|clinics|offices))\b"
+                       r"|סניף|סניפים|הסניפים|סניפי|הסניף", re.I)
+
+
+def collect_phone_hits(ctx: Context) -> list[PhoneHit]:
+    """Every phone number on the scanned pages: tel: links, WhatsApp links, visible text (not fax),
+    meta descriptions and schema.org telephone values."""
+    def make():
+        hits = []
+        for p in ctx.pages:
+            for a in p.soup.find_all("a", href=True):
+                href = str(a["href"]).strip()
+                if href.lower().startswith("tel:"):
+                    key, disp, prob = normalize_phone(href)
+                    if key:
+                        hits.append(PhoneHit(key, disp, "call", p.url, href[4:].strip(), prob))
+                elif WHATSAPP_RE.search(href) and whatsapp_number(href):
+                    num = whatsapp_number(href)
+                    key, disp, prob = normalize_phone(num, whatsapp=True)
+                    hits.append(PhoneHit(key, disp, "whatsapp", p.url, num, prob))
+            for channel, text in (("text", p.text), ("description", meta_content(p))):
+                for raw, start in find_phone_spans(text):
+                    if FAX_BEFORE_RE.search(text[max(0, start - 20):start]):
+                        continue
+                    key, disp, prob = normalize_phone(raw)
+                    if key and not prob:
+                        hits.append(PhoneHit(key, disp, channel, p.url, raw))
+        for it in ctx.schema.items:
+            tels = it.get("telephone")
+            for raw in (tels if isinstance(tels, list) else [tels]):
+                if isinstance(raw, str) and raw.strip():
+                    key, disp, prob = normalize_phone(raw)
+                    if key:
+                        hits.append(PhoneHit(key, disp, "schema", "", raw, prob))
+        return hits
+    return _cached(ctx, "phone_hits", make)
+
+
+def page_label(ctx: Context, url: str) -> str:
+    if not url:
+        return "your business data"
+    if ctx.home is not None and url_key(url) == url_key(ctx.home.url):
+        return "the homepage"
+    return unquote(urlsplit(url).path) or url
+
+
+def phone_where(ctx: Context, hits: list[PhoneHit]) -> str:
+    """'052-434-6148: WhatsApp button on the homepage; page text on /contact and /faq. 050-...: ...'"""
+    by_key: dict[str, dict[str, list[str]]] = {}
+    display = {}
+    for h in hits:
+        display.setdefault(h.key, h.display)
+        pages = by_key.setdefault(h.key, {}).setdefault(h.channel, [])
+        label = page_label(ctx, h.page)
+        if label not in pages:
+            pages.append(label)
+    out = []
+    for key, chans in by_key.items():
+        parts = []
+        for ch, pages in chans.items():
+            if ch == "schema":
+                parts.append(CHANNEL_WORDS[ch])
+            else:
+                shown = pages[:3] + ([f"{len(pages) - 3} more"] if len(pages) > 3 else [])
+                parts.append(f"{CHANNEL_WORDS[ch]} on {_human_list(shown)}")
+        out.append(f"{display[key]}: " + "; ".join(parts) + ".")
+    return " ".join(out)
+
+
+def _disjoint_pages(hits: list[PhoneHit], channels: set) -> tuple | None:
+    """Two pages whose numbers in these channels don't overlap at all: (page a, keys a, page b, keys b)."""
+    sets: dict[str, set] = {}
+    for h in hits:
+        if h.channel in channels and h.page:
+            sets.setdefault(h.page, set()).add(h.key)
+    items = list(sets.items())
+    for i, (pa, ka) in enumerate(items):
+        for pb, kb in items[i + 1:]:
+            if not ka & kb:
+                return pa, ka, pb, kb
+    return None
+
+
+def _branch_places(ctx: Context, keys: set) -> list[str]:
+    """For each number, a place name or branch name written next to it (empty when one has none)."""
+    places = []
+    for key in keys:
+        place = ""
+        for p in ctx.pages:
+            for raw, start in find_phone_spans(p.text):
+                if normalize_phone(raw)[0] != key:
+                    continue
+                window = p.text[max(0, start - 120): start + 40]
+                cities = find_cities(window)
+                m = (re.search(rf"סניף\s+([{HEB}\"'׳״\-]+(?:\s[{HEB}]+)?)", window)
+                     or re.search(r"([A-Z][a-z]+(?:\s[A-Z][a-z]+)?)\s+(?:branch|location|office|store)", window))
+                place = cities[-1] if cities else (m.group(1) if m else "")
+                if place:
+                    break
+            if place:
+                break
+        places.append(place)
+    return places
+
+
+def check_phone_consistency(ctx: Context) -> Check:
+    hits = collect_phone_hits(ctx)
+    why = ("AI assistants quote whatever number they find. When your pages disagree, some customers reach a "
+           "number nobody answers, and AI tools may trust your details less.")
+    if not hits:
+        return _check("phone_consistency", "info", "No phone numbers found to compare.")
+    where = phone_where(ctx, hits)
+    bad = list({(h.channel, h.page, h.raw): h for h in hits if h.problem}.values())
+    if bad:
+        found = " ".join(f"The {CHANNEL_WORDS[h.channel]} on {page_label(ctx, h.page)} {h.problem}." for h in bad[:3])
+        return _check("phone_consistency", "fail", found + " Where each number appears: " + where, why,
+                      "Correct the number in the link (or in your business data). Until then that button "
+                      "opens a call or chat with a number that doesn't exist.")
+    problems, conflict_keys = [], set()
+    for channels, word in (({"whatsapp"}, "WhatsApp numbers"), ({"call", "text"}, "phone numbers")):
+        d = _disjoint_pages(hits, channels)
+        if d:
+            pa, ka, pb, kb = d
+            shown = lambda ks: _human_list(sorted({h.display for h in hits if h.key in ks}))  # noqa: E731
+            problems.append(f"Different {word} on different pages: {page_label(ctx, pa)} uses {shown(ka)}, "
+                            f"but {page_label(ctx, pb)} uses {shown(kb)}.")
+            conflict_keys |= ka | kb
+    visible = {h.key for h in hits if h.channel in ("call", "whatsapp", "text")}
+    for ch in ("description", "schema"):
+        hidden = {h.key: h.display for h in hits if h.channel == ch and h.key not in visible}
+        if hidden and visible:
+            problems.append(f"Your {CHANNEL_WORDS[ch]} gives {_human_list(list(hidden.values()))}, which isn't "
+                            "on the pages themselves.")
+            conflict_keys |= set(hidden) | visible
+    if problems:
+        places = _branch_places(ctx, conflict_keys) if BRANCH_RE.search(ctx.all_text) else []
+        if places and all(places) and len(set(places)) == len(places):
+            return _check("phone_consistency", "info",
+                          f"Several numbers, but your site mentions branches and each number is written next to a "
+                          f"different place ({_human_list(places)}), so this looks like one number per branch. "
+                          "Where each number appears: " + where,
+                          fix="Fine as it is. Make sure each branch's number also appears in that branch's "
+                              "Google Business Profile.")
+        return _check("phone_consistency", "warn", " ".join(problems) + " Where each number appears: " + where, why,
+                      "Pick one main number and one WhatsApp number, and use them in every button, the page "
+                      "text, your page description and your business data. If two numbers are both right "
+                      "(say, sales and service), label each one.")
+    n = len({h.key for h in hits})
+    return _check("phone_consistency", "pass",
+                  ("The same number is used everywhere. " if n == 1 else f"{n} numbers, each used consistently. ")
+                  + where)
+
+
+TLD_PARTS = {"com", "co", "il", "org", "net", "biz", "info", "io", "uk", "us", "gov", "ac", "muni", "shop",
+             "store", "online", "site", "app", "test", "example", "local", "de", "fr", "eu", "me", "tv", "ltd"}
+GENERIC_NAME_RE = re.compile(r"^(?:home|home ?page|welcome|index|untitled|main|דף הבית|עמוד הבית|בית|ראשי|דף ראשי)$", re.I)
+FILENAME_ALT_RE = re.compile(r"\.(?:png|jpe?g|gif|svg|webp|avif)$|^(?:img|image|dsc|photo|logo|לוגו)[-_ ]?\d*$"
+                             r"|^[\w\-]+[-_]\d{1,4}$|_edited$", re.I)
+EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+SOCIAL_RE = re.compile(r"(?:^|//|\.)(?:facebook\.com|instagram\.com|linkedin\.com|youtube\.com|tiktok\.com|x\.com"
+                       r"|twitter\.com|pinterest\.com)/", re.I)
+URLISH_RE = re.compile(r"(?:https?://|www\.)\S+|\b[\w-]+\.(?:co\.il|org\.il|com|net|org|co|biz|info|io)\b", re.I)
+_LATIN_RUN = re.compile(r"[A-Za-z][A-Za-z0-9&'’.\-]*(?:\s+[A-Za-z0-9&'’.\-]+)*")
+_HEB_RUN = re.compile(rf"[{HEB}][{HEB}0-9\"'׳״\-]*(?:\s+[{HEB}0-9\"'׳״\-]+)*")
+
+
+def squash(s: str) -> str:
+    """Lowercase letters and digits only, so 'Pearl Dental', 'pearl-dental' and 'pearldental' compare equal."""
+    return re.sub(rf"[^0-9a-z{HEB}]+", "", (s or "").lower())
+
+
+def domain_label(url: str) -> str:
+    """'https://www.classerica.com/' -> 'classerica', 'pearldental.co.il' -> 'pearldental'."""
+    parts = [p for p in host_of(url).split(".") if p]
+    while len(parts) > 1 and parts[-1] in TLD_PARTS:
+        parts.pop()
+    return parts[-1] if parts else ""
+
+
+def is_logo(img: Tag) -> bool:
+    attrs = " ".join(str(img.get(a) or "") for a in ("alt", "src", "class", "id", "data-src"))
+    return bool(re.search(r"logo|לוגו", attrs, re.I))
+
+
+def business_names(ctx: Context) -> dict[str, tuple[str, str]]:
+    """{'he': (name, where we got it), 'en': (...)}: the business name in Hebrew and in Latin letters,
+    from schema.org names, the site-name tag, the homepage title and the logo's alt text. The web
+    address counts as the English name only when the site also uses it elsewhere (email, logo, social)."""
+    def make():
+        cands: list[tuple[str, str]] = []
+        for it in ctx.schema.items:
+            if set(schema_types(it)) & (ORG_TYPES | {"WebSite"}) or any(is_local_business(x) for x in schema_types(it)):
+                for k in ("name", "alternateName", "legalName"):
+                    vals = it.get(k) if isinstance(it.get(k), list) else [it.get(k)]
+                    cands += [(v, "business data") for v in vals if isinstance(v, str)]
+        if ctx.home is not None:
+            cands.append((meta_content(ctx.home, prop="og:site_name"), "site name tag"))
+            segs = [s for s in re.split(r"\s+[|\-–—:]\s+", ctx.home.title) if s.strip()]
+            if segs:
+                cands.append((segs[0], "page title"))
+            cands += [(str(img.get("alt") or ""), "logo") for img in ctx.home.soup.find_all("img")
+                      if is_logo(img) and not FILENAME_ALT_RE.search(str(img.get("alt") or "").strip())]
+        out: dict[str, tuple[str, str]] = {}
+        for text, src in cands:
+            text = (text or "").strip()
+            if not text or GENERIC_NAME_RE.match(text) or URLISH_RE.fullmatch(text):
+                continue
+            for lang, rx in (("he", _HEB_RUN), ("en", _LATIN_RUN)):
+                m = rx.search(text)
+                if lang not in out and m and len(squash(m.group())) >= 2 and not GENERIC_NAME_RE.match(m.group()):
+                    out[lang] = (m.group().strip(" -'’"), src)
+        label = domain_label(ctx.home.url if ctx.home else ctx.snap.requested_url)
+        if "en" not in out and label.isalpha() and len(label) >= 3:
+            used = [e for e in name_off_text_places(ctx) if re.search(rf"(?<![a-z]){label}(?![a-z])", e.lower())]
+            if used:
+                out["en"] = (label.capitalize(), "web address")
+        return out
+    return _cached(ctx, "names", make)
+
+
+def name_off_text_places(ctx: Context) -> list[str]:
+    """Places a name can hide outside readable text: email addresses, logo files / alt text, social links."""
+    out = []
+    for p in ctx.pages:
+        out += EMAIL_RE.findall(p.text)
+        for a in p.soup.find_all("a", href=True):
+            href = str(a["href"])
+            if href.lower().startswith("mailto:"):
+                out.append(unquote(href[7:]).split("?")[0])
+            elif SOCIAL_RE.search(href):
+                out.append(href)
+        out += [str(img.get("src") or "") + " " + str(img.get("alt") or "") for img in p.soup.find_all("img") if is_logo(img)]
+    return list(dict.fromkeys(out))
+
+
+def readable_places(ctx: Context) -> dict[str, str]:
+    """Readable text by place (titles, headings, page text without emails/links, schema names), squashed."""
+    def make():
+        titles = " ".join(p.title for p in ctx.pages)
+        heads = " ".join(h.get_text(" ", strip=True) for p in ctx.pages for h in p.soup.find_all(list(HEADING_TAGS)))
+        body = URLISH_RE.sub(" ", EMAIL_RE.sub(" ", ctx.all_text))
+        names = " ".join(str(it.get(k)) for it in ctx.schema.items for k in ("name", "alternateName", "legalName")
+                         if it.get(k) and (set(schema_types(it)) & (ORG_TYPES | {"WebSite"})
+                                           or any(is_local_business(x) for x in schema_types(it))))
+        return {"page titles": squash(titles), "headings": squash(heads), "page text": squash(body),
+                "business data (schema.org)": squash(names)}
+    return _cached(ctx, "readable", make)
+
+
+def check_name_in_text(ctx: Context) -> Check:
+    names = business_names(ctx)
+    why = ("AI assistants match your business by its name. If a name only appears in your logo image, web address "
+           "or email, people who search for it (or ask an AI about it) may not find you.")
+    if not names:
+        return _check("name_in_text", "info", "We couldn't work out the business name from the site.")
+    places = readable_places(ctx)
+    lang_word = {"he": "Hebrew", "en": "English"}
+    ok, missing = [], []
+    for lang, (name, _src) in names.items():
+        where = [pl for pl, text in places.items() if squash(name) in text]
+        if where:
+            ok.append(f"Your {lang_word[lang]} name “{name}” is in your {_human_list(where[:3])}.")
+        else:
+            hidden = [e for e in name_off_text_places(ctx) if squash(name) in squash(e)]
+            spots = []
+            if squash(name) == squash(domain_label(ctx.home.url if ctx.home else ctx.snap.requested_url)):
+                spots.append("web address")
+            if any("@" in h for h in hidden):
+                spots.append(f"email address ({next(h for h in hidden if '@' in h)})")
+            if any(SOCIAL_RE.search(h) for h in hidden):
+                spots.append("social media links")
+            if any("@" not in h and not SOCIAL_RE.search(h) for h in hidden):
+                spots.append("logo")
+            missing.append(f"Your {lang_word[lang]} name “{name}” appears only in your "
+                           f"{_human_list(spots or ['logo image'])}, not in any text AI tools read.")
+    img_notes = []
+    for img in (ctx.home.soup.find_all("img") if ctx.home else []):
+        if is_logo(img):
+            alt = str(img.get("alt") or "").strip()
+            if not alt:
+                img_notes.append("Your logo image has no alt text.")
+            elif FILENAME_ALT_RE.search(alt):
+                img_notes.append(f"Your logo's alt text is just the file name ('{alt}').")
+            break
+    brand_imgs = [a for p in ctx.pages[:1] for a in p.soup.find_all("a", href=True)
+                  if re.search(r"/(?:brands?|מותגים|מותג)/", unquote(str(a["href"])), re.I) and a.find("img")
+                  and not a.get_text(" ", strip=True)]
+    no_alt = [a for a in brand_imgs if not str(a.find("img").get("alt") or "").strip()
+              or FILENAME_ALT_RE.search(str(a.find("img").get("alt") or "").strip())]
+    if len(no_alt) >= 2:
+        img_notes.append(f"{len(no_alt)} brand images have no meaningful alt text (e.g. "
+                         f"{unquote(urlsplit(str(no_alt[0]['href'])).path)}), so the brand names are only in pictures.")
+    found = " ".join(missing + ok + img_notes)
+    fix = ("Write your name in every language you use at least once in the page text (the footer is a good place), "
+           "e.g. 'Name in Hebrew (Name in English)'. Give your logo alt text with the name, and give each brand "
+           "image the brand's name as alt text.")
+    if missing:
+        return _check("name_in_text", "fail" if not ok else "warn", found, why, fix)
+    return _check("name_in_text", "warn" if img_notes else "pass", found, why if img_notes else "",
+                  fix if img_notes else "")
+
+
 def map_links(pages: list[Page]) -> list[str]:
     out = []
     for p in pages:
@@ -2426,7 +2741,9 @@ CHECKS = [
     CheckSpec("crawler_view", check_crawler_view, needs_content=False),
     CheckSpec("content", check_content, needs_content=False),
     CheckSpec("schema", check_schema),
+    CheckSpec("name_in_text", check_name_in_text),
     CheckSpec("phone", check_phone),
+    CheckSpec("phone_consistency", check_phone_consistency),
     CheckSpec("address", check_address),
     CheckSpec("hours", check_hours),
     CheckSpec("services", check_services),
@@ -2444,10 +2761,15 @@ CHECKS = [
 
 
 def run_checks(snapshot: SiteSnapshot, checks: list[CheckSpec] | None = None,
-               weights: dict | None = None, ctx: Context | None = None) -> list[Check]:
-    """Pure: run every check on the snapshot. `weights` overrides WEIGHTS (e.g. per business type)."""
+               weights: dict | None = None, ctx: Context | None = None, profile=None) -> list[Check]:
+    """Pure: run every check on the snapshot. `profile` (an id or Profile; default: ctx.profile, which
+    is 'general' unless set) sets the weights and the checks that barely apply; `weights` overrides both."""
     ctx = ctx or build_context(snapshot)
-    weights = {**WEIGHTS, **(weights or {})}
+    if profile is not None:
+        ctx.profile = get_profile(profile)
+        ctx.cache.clear()
+    prof = ctx.profile
+    weights = {**WEIGHTS, **prof.weights, **(weights or {})}
     readable = ctx.home is not None and (ctx.problem is None or ctx.problem["kind"] == "placeholder")
     out = []
     for spec in checks or CHECKS:
@@ -2456,9 +2778,29 @@ def run_checks(snapshot: SiteSnapshot, checks: list[CheckSpec] | None = None,
             c = _check(spec.id, "unknown", f"Not checked: {reason}")
         else:
             c = spec.func(ctx)
+        c.base_status = c.status
+        if c.id in prof.less and c.status in POINTS:
+            c.status = "info"
+            c.profile_note = f"Matters less for {prof.noun}, so it isn't scored."
         c.weight = 0 if c.status == "info" else weights.get(c.id, 0)
         out.append(c)
     return out
+
+
+def choose_profile(ctx: Context, requested: str | None = None) -> None:
+    """Set ctx.profile: the one asked for with --type, else the detected one (see detect_profile)."""
+    if requested:
+        ctx.profile, ctx.profile_source = get_profile(requested), "chosen"
+        ctx.profile_reason = f"Chosen with --type {requested}."
+    elif ctx.home is None or (ctx.problem and ctx.problem["kind"] != "placeholder"):
+        ctx.profile, ctx.profile_source = PROFILES["general"], "default"
+        ctx.profile_reason = "We couldn't read the site, so we used the general profile."
+    else:
+        pid, reason = detect_profile(ctx)
+        ctx.profile = PROFILES[pid]
+        ctx.profile_source = "detected" if pid != "general" else "default"
+        ctx.profile_reason = reason
+    ctx.cache.clear()
 
 
 POINTS = {"pass": 1.0, "warn": 0.5, "fail": 0.0}
@@ -2506,11 +2848,16 @@ def _view_summary(v: CrawlerView, normal: Page | None) -> dict:
             "title": p.title if p else "", "words": p.words if p else None, "verdict": verdict, "summary": sentence}
 
 
-def audit(url: str, session=None, now: dt.datetime | None = None, max_pages: int = DEFAULT_MAX_PAGES) -> AuditResult:
-    """Crawl the site and run every check. Raises AuditError only for an unusable URL; sites that
-    block us, time out or have SSL errors still get a result that explains what happened."""
+def audit(url: str, session=None, now: dt.datetime | None = None, max_pages: int = DEFAULT_MAX_PAGES,
+          profile: str | None = None) -> AuditResult:
+    """Crawl the site and run every check. `profile` is a PROFILES id; None detects it from the site.
+    Raises AuditError only for an unusable URL or profile; sites that block us, time out or have SSL
+    errors still get a result that explains what happened."""
+    if profile is not None:
+        get_profile(profile)
     snap = crawl(url, max_pages=max_pages, session=session)
     ctx = build_context(snap)
+    choose_profile(ctx, profile)
     checks = run_checks(snap, ctx=ctx)
     site_url = snap.home.url if snap.home else snap.requested_url
     result = AuditResult(url=site_url, domain=host_of(site_url) or site_url,
@@ -2524,6 +2871,9 @@ def audit(url: str, session=None, now: dt.datetime | None = None, max_pages: int
     result.problem = ctx.problem
     result.audited_as = snap.audited_as
     result.notes = list(snap.notes)
+    result.profile = {"id": ctx.profile.id, "label": ctx.profile.label, "source": ctx.profile_source,
+                      "reason": ctx.profile_reason}
+    result.language = site_language(ctx)
     result.checks = checks
     result.score = score(checks)
     return result
