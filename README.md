@@ -4,7 +4,8 @@ Two tools for checking how visible a business is to AI assistants.
 
 | File | What it does |
 |---|---|
-| `geo_audit.py` | Scans a website for 15 things AI assistants look for and writes an HTML report. Understands English and Hebrew sites. |
+| `geo_audit.py` | Scans a website for the things AI assistants look for, ranks what to fix first for the kind of business, and writes an HTML report with ready-to-paste fixes. Understands English and Hebrew sites. |
+| `geo_fixes.py` | The fix generators the audit uses (robots.txt, schema.org JSON-LD, FAQ, title/description, llms.txt, platform steps). No network access; reusable on its own. |
 | `geo_visibility.py` | Asks ChatGPT, Claude, Gemini and Perplexity real customer questions (with web search on) and measures whether the business is mentioned, whether its site is cited, and who gets recommended instead. |
 | `classerica.json` | Test config for Classerica: 10 questions in Hebrew and English. Copy it to make configs for other businesses. |
 
@@ -20,9 +21,64 @@ pip install -r requirements.txt
 
 ```
 python geo_audit.py https://www.classerica.com/
+python geo_audit.py https://www.classerica.com/ --type b2b --html classerica.html --json classerica.json
 ```
 
 Opens nothing by itself; open `geo_report.html` in your browser.
+
+| Flag | What it does |
+|---|---|
+| `--type PROFILE` | The kind of business (see below). Without it the audit detects it and says why. |
+| `--max-pages N` | Pages to scan, including the homepage (default 6). |
+| `--html FILE` | Where to save the HTML report (default `geo_report.html`; `''` to skip). |
+| `--json FILE` | Also save the full results as JSON. |
+
+**Business types.** Each profile changes how much each check counts. Checks that barely apply
+are still shown but marked "matters less" (status `info`) and left out of the score.
+
+| `--type` | For | What changes |
+|---|---|---|
+| `general` | anything else (the fallback) | default weights |
+| `local_shop` | retail | hours and address count more; product or catalog pages count as "services" |
+| `restaurant` | food, cafe, bakery | hours, address, menu and prices count more; FAQ less |
+| `clinic` | medical, dental, beauty | hours, address and phone count more; prices matter less |
+| `professional_service` | lawyer, accountant, consultant | practice-area pages and FAQ count more; hours less; prices matter less |
+| `home_service` | plumber, electrician, trades | phone and reviews count more; towns served or a map count as the address (a PO box is fine) |
+| `b2b` | manufacturer, wholesaler, importer | FAQ, catalog pages, the name in text and Organization data count more; hours, prices and reviews matter less |
+
+Detection looks at schema.org types first (e.g. `Restaurant`, `Dentist`), then business words in
+Hebrew and English in titles, headings and text, then product signals (prices, shop features,
+catalog pages). The report says what it used, e.g. "Detected: restaurant, from schema type Restaurant".
+
+**Checks.** robots.txt access for AI search crawlers (training crawlers are reported, not scored),
+what simulated AI crawlers actually get, readable text, schema.org business data, the business
+name in readable text (each language it uses, plus logo and brand-image alt text), phone, phone
+and WhatsApp numbers matching across pages (malformed links such as `972` + `0...` fail; one
+number per branch is fine), address or service area, hours, services/products, prices, FAQ,
+reviews, title and description, headings, HTTPS, sitemap, mobile, broken menu links, llms.txt.
+
+**The HTML report**, top to bottom: the business type and why; **Fix these first** (the top 3-5
+fixes ranked by impact × ease, each with why it matters and how); the score; every fix with its
+**ready-to-paste snippet** (copy button) and where to put it on the detected platform (Wix,
+WordPress + Yoast / Rank Math, Shopify, Squarespace, Weebly / Square, GoDaddy, Webflow or a custom
+site); what's already working; what matters less for this type; technical details. The report
+text is English; snippet text follows the site's language (Hebrew snippets read right to left).
+Snippets: a merged robots.txt that lets the AI search crawlers in and keeps every existing rule,
+schema.org JSON-LD for the business type (prefilled, with `[FILL IN: ...]` for the rest), FAQPage
+JSON-LD from the site's own Q&As (or suggested questions when there's no FAQ), a title and meta
+description, a sentence with the business name, and an llms.txt draft.
+
+**JSON fields** (`--json`): `url`, `domain`, `scanned_at`, `score` (0-100, or `null` when nothing
+could be checked), `profile` (`id`, `label`, `source`: chosen / detected / default, `reason`),
+`language` (`he` / `en`), `platform` (`id`, `name`, `seo_plugin`, `evidence`), `fixes` (ranked:
+`id`, `check_id`, `title`, `why`, `how`, `effort`, `impact` = score points, `priority` = impact ×
+ease, `status`, `snippet`, `snippet_type`, `snippet_lang`, `where_to_put`, and `he` with the
+Hebrew title/why/how), `checks` (`id`, `title`, `status`: pass / warn / fail / info / unknown,
+`base_status` before the profile, `profile_note`, `weight`, `found`, `why`, `fix`, `snippet`),
+`pages`, `crawlers` (robots.txt verdict per crawler), `crawler_views` (what each simulated crawler
+got), `audited_as` (the crawler whose fuller view was audited, if any), `problem` (a site-wide
+problem such as a bot wall or placeholder page), `problems` (pages we couldn't check or broken
+links) and `notes`.
 
 ## 2. AI visibility check
 
@@ -96,13 +152,14 @@ replaced the old `sonar` model. Perplexity ended support for the Sonar chat API 
 ## Tests
 
 ```
-.venv\Scripts\python.exe -m pytest -q tests/test_visibility.py     # Windows
-python -m pytest -q tests/test_visibility.py                       # Mac / Linux
+.venv\Scripts\python.exe -m pytest -q          # Windows, everything
+python -m pytest -q tests/test_audit.py        # Mac / Linux, the audit only
 ```
 
 The tests run offline: they remove API keys from the environment and block network calls. The
 API replies they use are in `tests/fixtures/visibility/<engine>/`, shaped like the examples in
-each provider's docs. Replace them with real replies from `--save-raw` once you have some.
+each provider's docs. Replace them with real replies from `--save-raw` once you have some. The
+audit tests serve small synthetic sites from `tests/fixtures/audit/<site>/` through a fake session.
 
 ## Things to know
 
@@ -112,4 +169,5 @@ each provider's docs. Replace them with real replies from `--save-raw` once you 
   Perplexity. Gemini's Google Search grounding has no location setting.
 - API answers approximate what people see in the chat apps; they aren't identical.
 - AI answers vary between runs, which is why each question is asked more than once.
-- The audit's hours/prices checks matter less for B2B manufacturers like Classerica.
+- The audit's hours, prices and reviews checks matter less for B2B manufacturers like
+  Classerica; the `b2b` profile (detected automatically) leaves them out of the score.
