@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}{{ t('report_title', domain=r.domain) }} - {{ t('site_name') }}{% endblock %}
+{% block head %}<meta name="robots" content="noindex">{% endblock %}
+{% block main %}
+<section class="report-head">
+  <p class="eyebrow">{{ t('scanned_on', date=r.date) }}</p>
+  <h1>{{ t('report_title', domain=r.domain) }}</h1>
+  {% if r.business or r.profile %}
+  <p class="biz"><bdi>{{ r.business }}</bdi>{% if r.business and r.profile %} · {% endif %}{{ r.profile }}</p>
+  {% endif %}
+  {% if r.url %}<p><a class="site-link" href="{{ r.url }}" rel="nofollow noopener noreferrer" target="_blank" dir="ltr">{{ r.url }}</a></p>{% endif %}
+</section>
+
+{% if r.blocked %}
+<div class="alert" role="note"><p>{{ t('blocked_msg') }}</p></div>
+{% elif r.problem %}
+<div class="alert" role="note">
+  <h2>{{ t('problem_title') }}</h2>
+  <p lang="en" dir="ltr">{{ r.problem.message }}</p>
+</div>
+{% endif %}
+
+<section class="scores" aria-label="{{ t('score_seo') }} / {{ t('score_geo') }}">
+  {{ m.score_card('seo', t('score_seo'), r.seo) }}
+  {{ m.score_card('geo', t('score_geo'), r.geo) }}
+</section>
+
+<section class="card fixes" aria-labelledby="fixes-title">
+  <h2 id="fixes-title">{{ t('fixes_title') }}</h2>
+  {% if r.fixes %}
+  <ol class="fix-list">
+    {% for f in r.fixes %}
+    <li class="fix">
+      <h3>{{ f.title }}</h3>
+      {% if f.effort_label or f.impact %}
+      <p class="tags">
+        {% if f.impact %}<span class="tag tag--{{ f.impact }}">{{ t('impact_label') }}: {{ f.impact_label }}</span>{% endif %}
+        {% if f.effort_label %}<span class="tag">{{ t('effort_label') }}: {{ f.effort_label }}</span>{% endif %}
+      </p>
+      {% endif %}
+      {% if f.why %}<p>{{ f.why }}</p>{% endif %}
+      {% if f.how %}<p><strong>{{ t('fix_label') }}:</strong> {{ f.how }}</p>{% endif %}
+      {% if f.snippet %}
+      {{ m.code(f.snippet, f.snippet_type or t('code_label')) }}
+      {% if f.where %}<p class="small"><strong>{{ t('where_label') }}:</strong> <span dir="auto">{{ f.where }}</span></p>{% endif %}
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+  {% else %}
+  <p>{{ t('fixes_none') }}</p>
+  {% endif %}
+</section>
+
+{% for sec in r.sections %}
+<section class="card section" id="sec-{{ sec.id }}" aria-labelledby="sec-{{ sec.id }}-title">
+  <h2 id="sec-{{ sec.id }}-title">{{ sec.title }}</h2>
+  <p class="muted">{{ sec.intro }}</p>
+  {% if sec.id == 'speed' %}
+    {% if not r.speed.available %}
+    <p class="soon"><span class="tag">{{ t('coming_soon') }}</span> {{ t('speed_soon') }}</p>
+    {% elif r.speed.perf is not none %}
+    <div class="speed">
+      <p class="speed-perf speed--{{ 'good' if r.speed.perf >= 90 else 'ok' if r.speed.perf >= 50 else 'poor' }}">
+        <span class="speed-num">{{ r.speed.perf }}</span> <span>{{ t('speed_perf') }}</span></p>
+      {% if r.speed.metrics %}
+      <dl class="metrics">
+        {% for mt in r.speed.metrics %}
+        <div class="metric metric--{{ mt.band }}"><dt>{{ mt.label }}</dt><dd dir="ltr">{{ mt.value }}</dd></div>
+        {% endfor %}
+      </dl>
+      {% endif %}
+    </div>
+    {% elif not sec.checks %}
+    <p>{{ t('speed_error') }}</p>
+    {% endif %}
+  {% endif %}
+  {% if sec.id == 'seo' and not r.modules.seo %}
+  <p class="soon"><span class="tag">{{ t('coming_soon') }}</span> {{ t('seo_soon') }}</p>
+  {% endif %}
+  {% if sec.checks %}
+  <ul class="check-list">
+    {% for c in sec.checks %}{{ m.check_item(c) }}{% endfor %}
+  </ul>
+  {% endif %}
+</section>
+{% endfor %}
+
+{% if r.notes %}
+<section class="card notes" aria-labelledby="notes-title">
+  <h2 id="notes-title">{{ t('notes_title') }}</h2>
+  <ul>{% for n in r.notes %}<li lang="en" dir="ltr">{{ n }}</li>{% endfor %}</ul>
+</section>
+{% endif %}
+
+{% include "_ai.html" %}
+{% include "_contact.html" %}
+
+<section class="share">
+  <label class="field-label" for="share-url">{{ t('share_label') }}</label>
+  <div class="url-row">
+    <input id="share-url" type="text" readonly value="{{ share_url }}" dir="ltr">
+    <button type="button" class="btn btn-ghost" data-copy-input="share-url">{{ t('copy') }}</button>
+  </div>
+  <p><a href="{{ home_url }}">{{ t('new_check') }}</a></p>
+</section>
+{% endblock %}

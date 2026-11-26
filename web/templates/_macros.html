@@ -1,0 +1,49 @@
+{% macro code(snippet, label) %}
+<div class="code">
+  <div class="code-bar">
+    <span>{{ label }}</span>
+    <button type="button" class="btn-copy" data-copy>{{ t('copy') }}</button>
+  </div>
+  <pre dir="ltr" tabindex="0"><code>{{ snippet }}</code></pre>
+</div>
+{% endmacro %}
+
+{% macro score_card(kind, title, s) %}
+<div class="score score--{{ s.band }}">
+  <svg class="ring" viewBox="0 0 120 120" role="img"
+       aria-label="{{ title }}: {{ s.score if s.score is not none else '-' }} {{ t('out_of') }}">
+    <circle class="ring-track" cx="60" cy="60" r="52" fill="none" stroke-width="12"></circle>
+    {% if s.score is not none %}
+    <circle class="ring-value" cx="60" cy="60" r="52" fill="none" stroke-width="12" stroke-linecap="round"
+            stroke-dasharray="{{ '%.1f' % (s.score * 3.2673) }} 326.73" transform="rotate(-90 60 60)"></circle>
+    {% endif %}
+    <text x="60" y="58" text-anchor="middle" class="ring-num">{{ s.score if s.score is not none else '–' }}</text>
+    <text x="60" y="80" text-anchor="middle" class="ring-sub">{{ t('out_of') if s.score is not none else t('coming_soon') if s.band == 'soon' else '' }}</text>
+  </svg>
+  <div class="score-text">
+    <h2>{{ title }}</h2>
+    <p>{{ s.text }}</p>
+  </div>
+</div>
+{% endmacro %}
+
+{% macro check_item(c) %}
+<li class="check check--{{ c.status }}">
+  <details{% if c.status in ('fail', 'warn') %} open{% endif %}>
+    <summary>
+      <span class="badge badge--{{ c.status }}" aria-hidden="true">{{ c.icon }}</span>
+      <span class="check-title">{{ c.title }}</span>
+      <span class="status-label">{{ c.status_label }}</span>
+    </summary>
+    <div class="check-body">
+      {% if c.found %}
+      <p class="found"><strong>{{ t('found_label') }}:</strong>
+        <span{% if c.found_lang %} lang="{{ c.found_lang }}" dir="ltr"{% else %} dir="auto"{% endif %}>{{ c.found }}</span></p>
+      {% endif %}
+      {% if c.why and c.status != 'pass' %}<p><strong>{{ t('why_label') }}:</strong> {{ c.why }}</p>{% endif %}
+      {% if c.fix and c.status in ('fail', 'warn', 'info') %}<p><strong>{{ t('fix_label') }}:</strong> {{ c.fix }}</p>{% endif %}
+      {% if c.snippet and c.status in ('fail', 'warn') %}{{ code(c.snippet, t('code_label')) }}{% endif %}
+    </div>
+  </details>
+</li>
+{% endmacro %}

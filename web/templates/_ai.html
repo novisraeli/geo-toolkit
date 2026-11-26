@@ -1,0 +1,27 @@
+<section class="card ai-teaser" id="ai" aria-labelledby="ai-title" data-job="{{ job_id }}" data-lang="{{ lang }}"
+         data-state="{{ ai.state }}">
+  <h2 id="ai-title">{{ t('ai_title') }}</h2>
+  <div id="ai-body" aria-live="polite">
+  {% if ai.state == 'form' %}
+    <p>{{ t('ai_text') }}</p>
+    <form id="ai-form" class="form" novalidate>
+      <div class="hp" aria-hidden="true">
+        <label for="hp-ai">Website</label>
+        <input id="hp-ai" type="text" name="{{ honeypot }}" tabindex="-1" autocomplete="off">
+      </div>
+      <label class="field-label" for="ai-email">{{ t('email_label') }}</label>
+      <input id="ai-email" name="email" type="email" required autocomplete="email" inputmode="email" dir="ltr"
+             maxlength="254" placeholder="{{ t('email_placeholder') }}">
+      <div class="consent">
+        <input id="ai-consent" name="consent" type="checkbox" required>
+        <label for="ai-consent">{{ t('consent_label') }}</label>
+      </div>
+      <button class="btn btn-primary" type="submit">{{ t('ai_cta') }}</button>
+      <p class="form-msg" role="status"></p>
+    </form>
+    <noscript><p class="muted">{{ t('noscript') }}</p></noscript>
+  {% else %}
+    {% include "_ai_result.html" %}
+  {% endif %}
+  </div>
+</section>

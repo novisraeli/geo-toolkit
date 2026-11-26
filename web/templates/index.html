@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block main %}
+<section class="hero" aria-labelledby="hero-title">
+  <h1 id="hero-title">{{ t('hero_title') }}</h1>
+  <p class="lead">{{ t('hero_sub') }}</p>
+  <form id="audit-form" class="audit-form" action="/audit" method="post" novalidate>
+    <input type="hidden" name="lang" value="{{ lang }}">
+    <div class="hp" aria-hidden="true">
+      <label for="hp-audit">Website</label>
+      <input id="hp-audit" type="text" name="{{ honeypot }}" tabindex="-1" autocomplete="off">
+    </div>
+    <label class="field-label" for="url">{{ t('url_label') }}</label>
+    <div class="url-row">
+      <input id="url" name="url" type="text" inputmode="url" autocomplete="url" spellcheck="false" dir="ltr"
+             required maxlength="300" placeholder="{{ t('url_placeholder') }}" value="{{ url_value or '' }}"
+             aria-describedby="url-help url-error"{% if error %} aria-invalid="true"{% endif %}>
+      <button class="btn btn-primary" type="submit">{{ t('cta') }}</button>
+    </div>
+    <p id="url-error" class="form-msg is-error" role="alert">{{ error or '' }}</p>
+    <p id="url-help" class="muted small">{{ t('privacy_note') }}</p>
+  </form>
+</section>
+
+{% include "_progress.html" %}
+
+<section class="what" aria-labelledby="what-title">
+  <h2 id="what-title">{{ t('what_title') }}</h2>
+  <ul class="what-grid">
+    <li class="card">
+      <span class="what-icon what-icon--seo" aria-hidden="true">G</span>
+      <h3>{{ t('what1_title') }}</h3>
+      <p>{{ t('what1_text') }}</p>
+    </li>
+    <li class="card">
+      <span class="what-icon what-icon--ai" aria-hidden="true">AI</span>
+      <h3>{{ t('what2_title') }}</h3>
+      <p>{{ t('what2_text') }}</p>
+    </li>
+    <li class="card">
+      <span class="what-icon what-icon--fix" aria-hidden="true">1-2-3</span>
+      <h3>{{ t('what3_title') }}</h3>
+      <p>{{ t('what3_text') }}</p>
+    </li>
+  </ul>
+</section>
+
+<section class="explainer card" aria-labelledby="geo-title">
+  <h2 id="geo-title">{{ t('geo_title') }}</h2>
+  <p>{{ t('geo_p1') }}</p>
+  <p>{{ t('geo_p2') }}</p>
+</section>
+{% endblock %}

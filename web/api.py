@@ -97,7 +97,8 @@ def ai_message(check: dict, lang: str) -> str:
     if status == "refused":
         code = str((check.get("result") or {}).get("refused") or "")
         return t(lang, "ai_refused_recent" if code.endswith("_recent") else "ai_refused")
-    return t(lang, {"running": "ai_running", "unavailable": "ai_unavailable", "error": "ai_error"}.get(status, "ai_running"))
+    key = {"running": "ai_running", "unavailable": "ai_unavailable", "error": "ai_error"}.get(status)
+    return t(lang, key) if key else ""
 
 
 @router.post("/api/ai-check")

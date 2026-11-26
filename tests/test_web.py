@@ -410,7 +410,7 @@ def test_concurrency_caps(tmp_path):
 
 def test_security_headers_everywhere(tmp_path):
     client, _ = make_client(tmp_path)
-    for path in ("/healthz", "/api/audit/doesnotexist123"):
+    for path in ("/healthz", "/api/audit/doesnotexist123", "/static/app.css", "/", "/static/nope.css"):
         h = client.get(path).headers
         csp = h["Content-Security-Policy"]
         assert "script-src 'self'" in csp and "default-src 'none'" in csp and "unsafe-inline" not in csp
@@ -657,3 +657,211 @@ def test_default_settings_never_spend_money(tmp_path, monkeypatch):
     out = engine.run_ai_check(result, email="owner@example.co.il", lang="he")
     assert captured["keys"] == {} and captured["demo"] is True and captured["budget"] is None
     assert out["demo"] is True and out["ok"] is True and out["overall"]["verdict"]
+
+
+# ------------------------------------------------------------------- pages
+
+import json  # noqa: E402
+import re  # noqa: E402
+
+from web import i18n, i18n_checks  # noqa: E402
+
+EVIL = '<script>alert(1)</script>'
+EVIL_ATTR = '"><img src=x onerror=alert(2)>'
+
+
+def assert_csp_clean(html: str) -> None:
+    """No inline executable scripts, no external assets."""
+    for tag in re.findall(r"<script\b[^>]*>", html):
+        assert 'src="/static/' in tag or 'type="application/json"' in tag, tag
+    assert not re.search(r'(?:src|href)="(?:https?:)?//(?!testserver)', re.sub(r'class="site-link"[^>]*>', "", html)
+                         .replace('href="https://shop.example.com/"', "")), "external asset"
+    assert " style=" not in html and " on" + "click=" not in html
+
+
+def report_client(tmp_path, result=None, **kw):
+    client, ctx = make_client(tmp_path, engine=FakeEngine(result=result or sample_result()), demo_site=True, **kw)
+    job_id = finished_job(client)
+    return client, ctx, job_id
+
+
+def test_landing_pages_in_both_languages(tmp_path):
+    client, _ = make_client(tmp_path)
+    he, en = client.get("/"), client.get("/en")
+    assert he.status_code == en.status_code == 200
+    assert '<html lang="he" dir="rtl">' in he.text and '<html lang="en" dir="ltr">' in en.text
+    assert "בדקו איך העסק שלכם נראה בגוגל ובצ'אטבוטים של AI" in he.text.replace("&#39;", "'")
+    assert "See how your business looks on Google" in en.text
+    assert 'href="/en"' in he.text and 'href="/"' in en.text
+    for page in (he, en):
+        assert_csp_clean(page.text)
+        assert "default-src 'none'" in page.headers["Content-Security-Policy"]
+        assert 'name="website"' in page.text and 'for="url"' in page.text
+    strings = json.loads(re.search(r'<script type="application/json" id="strings">(.*?)</script>', en.text).group(1))
+    assert strings["copied"] == "Copied!"
+    assert client.get("/static/app.js").status_code == 200 and client.get("/static/app.css").status_code == 200
+
+
+def test_report_escapes_hostile_site_text(tmp_path):
+    hostile = sample_result(url="javascript:alert(3)", domain="shop.example.com")
+    hostile["business"]["name"] = EVIL
+    hostile["geo"]["checks"][0].update(title=EVIL, found=EVIL_ATTR, snippet="</code></pre>" + EVIL)
+    hostile["geo"]["checks"][1]["found"] = EVIL
+    hostile["geo"]["problem"] = {"kind": "blocked", "message": EVIL}
+    hostile["geo"]["notes"] = [EVIL_ATTR]
+    hostile["geo"]["has_fixes"] = True
+    hostile["geo"]["fixes"] = [{"id": "x", "title": EVIL, "why": EVIL_ATTR, "how": "h", "effort": "easy", "impact": 7,
+                                "status": "fail", "snippet": EVIL, "snippet_type": "json-ld", "where_to_put": EVIL,
+                                "he": {"title": EVIL, "why": EVIL_ATTR, "how": "h"}}]
+    client, _, job_id = report_client(tmp_path, hostile)
+    for path in (f"/r/{job_id}", f"/en/r/{job_id}"):
+        html = client.get(path).text
+        assert "<script>alert" not in html and "<img src=x" not in html and "</code></pre><script" not in html
+        assert "&lt;script&gt;alert(1)&lt;/script&gt;" in html
+        assert 'href="javascript:' not in html
+        assert_csp_clean(html)
+
+
+def test_report_sections_scores_and_fallback_fixes(tmp_path):
+    client, _, job_id = report_client(tmp_path)
+    he = client.get(f"/r/{job_id}").text
+    en = client.get(f"/en/r/{job_id}").text
+    assert '<html lang="he" dir="rtl">' in he and '<html lang="en" dir="ltr">' in en
+    for sec in ("crawlers", "content", "business", "speed", "seo"):
+        assert f'id="sec-{sec}"' in he and f'id="sec-{sec}"' in en
+    assert "Fix these first" in en and "תקנו את אלה קודם" in he
+    fixes = re.search(r'<ol class="fix-list">(.*?)</ol>', en, re.S).group(1)
+    assert fixes.index("Business details labeled") < fixes.index("AI and search tools")   # fail before warn
+    assert "פרטי העסק מסומנים למכונות" in he and "PerplexityBot is blocked." in he         # Hebrew title + English detail
+    assert 'lang="en" dir="ltr">PerplexityBot is blocked.' in he
+    assert "data-copy" in en and "User-agent: PerplexityBot" in en
+    assert "Coming soon" in en and "בקרוב" in he                                          # no geo_seo yet
+    assert 'stroke-dasharray="179.7 326.73"' in en                                       # GEO 55
+    assert "rel=\"nofollow noopener noreferrer\"" in en
+
+
+def test_report_uses_ranked_fixes_and_seo_and_speed_when_available(tmp_path):
+    r = sample_result()
+    r["geo"]["has_fixes"] = True
+    r["geo"]["fixes"] = [{"id": "schema", "title": "Describe your business in code", "why": "w", "how": "Paste it.",
+                          "effort": "easy", "impact": 7.0, "status": "fail", "snippet": '{"@type": "Bakery"}',
+                          "snippet_type": "json-ld", "where_to_put": "In the head",
+                          "he": {"title": "לתאר את העסק בקוד", "why": "ו", "how": "הדביקו."}}]
+    r["seo"] = {"available": True, "by_lang": {
+        "he": {"score": 81, "checks": [{"id": "title_length", "status": "fail", "title": "כותרת", "detail": "ארוכה",
+                                        "fix": "קצרו", "weight": 3},
+                                       {"id": "lcp", "status": "warn", "title": "LCP", "detail": "3.9s", "fix": "",
+                                        "weight": 4}]},
+        "en": {"score": 81, "checks": [{"id": "title_length", "status": "fail", "title": "Title too long",
+                                        "detail": "72 chars", "fix": "Shorten", "weight": 3}]}}}
+    r["pagespeed"] = {"available": True, "data": json.loads((Path_web() / "demo_site" / "pagespeed.json")
+                                                            .read_text(encoding="utf-8"))}
+    r["modules"].update(seo=True, pagespeed=True, fixes=True)
+    client, _, job_id = report_client(tmp_path, r)
+    he, en = client.get(f"/r/{job_id}").text, client.get(f"/en/r/{job_id}").text
+    assert "לתאר את העסק בקוד" in he and "Describe your business in code" in en
+    assert "השפעה: גבוהה" in he and "Effort: easy" in en
+    assert "Title too long" in en and "כותרת" in he
+    assert 'class="speed-num">62<' in en and "3.9 s" in en and "180 ms" in en
+    lcp_pos = he.index('id="sec-speed"')
+    assert he.index(">LCP<", lcp_pos) < he.index('id="sec-seo"')                        # speed checks in speed
+    assert 'stroke-dasharray="264.7 326.73"' in en                                       # SEO 81
+    assert "Coming soon" not in en
+
+
+def Path_web():
+    from pathlib import Path
+    return Path(__file__).resolve().parents[1] / "web"
+
+
+def test_ai_result_is_labelled_as_sample_data(tmp_path):
+    client, _, job_id = report_client(tmp_path)
+    assert 'id="ai-form"' in client.get(f"/r/{job_id}").text
+    client.post("/api/ai-check", json={"job_id": job_id, "email": "a@b.co", "consent": True})
+    wait_ai(client, job_id)
+    frag_he = client.get(f"/r/{job_id}/ai", params={"lang": "he"}).text
+    frag_en = client.get(f"/r/{job_id}/ai", params={"lang": "en"}).text
+    assert "נתונים לדוגמה - לא תשובות אמיתיות" in frag_he and "Sample data - not real answers" in frag_en
+    assert "25%" in frag_en and "Rival Ltd" in frag_en and "Gemini: mentioned in 1 of 4 answers" in frag_en
+    page = client.get(f"/en/r/{job_id}").text
+    assert "Sample data - not real answers" in page and 'id="ai-form"' not in page
+    assert client.get("/r/doesnotexist123/ai").status_code == 404
+
+
+def test_ai_refused_and_unavailable_render(tmp_path):
+    engine = FakeEngine(ai_result={"ok": False, "refused": "daily_limit", "demo": False})
+    client, _ = make_client(tmp_path, engine=engine, demo_site=True)
+    job_id = finished_job(client)
+    client.post("/api/ai-check", json={"job_id": job_id, "email": "a@b.co", "consent": True})
+    wait_ai(client, job_id)
+    assert "limit of checks" in client.get(f"/r/{job_id}/ai", params={"lang": "en"}).text
+    client, _ = make_client(tmp_path / "u", engine=FakeEngine(ai=False), demo_site=True)
+    job_id = finished_job(client)
+    client.post("/api/ai-check", json={"job_id": job_id, "email": "a@b.co", "consent": True})
+    assert "הבדיקה הזו תעלה בקרוב" in client.get(f"/r/{job_id}").text
+
+
+def test_progress_and_error_pages(tmp_path):
+    gate = threading.Event()
+    client, _ = make_client(tmp_path, engine=FakeEngine(gate=gate), demo_site=True)
+    job_id = start(client)
+    html = client.get(f"/r/{job_id}").text
+    assert 'http-equiv="refresh"' in html and 'data-step="fetch"' in html and f'data-job="{job_id}"' in html
+    assert "קוראים את האתר" in html and "Reading your site" in client.get(f"/en/r/{job_id}").text
+    gate.set()
+    client, _ = make_client(tmp_path / "e", engine=FakeEngine(fail=True), demo_site=True)
+    job_id = start(client)
+    wait_job(client, job_id)
+    html = client.get(f"/en/r/{job_id}").text
+    assert "Something went wrong" in html and "Try again" in html and 'http-equiv="refresh"' not in html
+
+
+def test_not_found_pages(tmp_path):
+    client, _ = make_client(tmp_path)
+    r = client.get("/r/doesnotexist123")
+    assert r.status_code == 404 and "הדף לא נמצא" in r.text and 'dir="rtl"' in r.text
+    r = client.get("/en/r/doesnotexist123")
+    assert r.status_code == 404 and "Page not found" in r.text
+    assert client.get("/en/some/where").status_code == 404 and "Page not found" in client.get("/en/x").text
+
+
+def test_form_post_without_javascript(tmp_path):
+    client, _ = make_client(tmp_path, demo_site=True)
+    r = client.post("/audit", data={"url": "shop.example.com", "lang": "en"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/en/r/")
+    r = client.post("/audit", data={"url": "http://127.0.0.1/", "lang": "en"}, follow_redirects=False)
+    assert r.status_code == 400 and "not an IP address" in r.text and 'value="http://127.0.0.1/"' in r.text
+    r = client.post("/audit", data={"url": "shop.example.com"}, headers={"Origin": "https://evil.example"},
+                    follow_redirects=False)
+    assert r.status_code == 404
+
+
+def test_i18n_keys_and_placeholders_in_sync():
+    he, en = i18n.STRINGS["he"], i18n.STRINGS["en"]
+    assert set(he) == set(en), set(he) ^ set(en)
+    fields = re.compile(r"\{(\w+)\}")
+    for key in he:
+        assert sorted(fields.findall(he[key])) == sorted(fields.findall(en[key])), key
+        assert he[key].strip() and en[key].strip(), key
+    assert set(i18n.JS_KEYS) <= set(he)
+    for code in ("empty", "invalid", "scheme", "port", "userinfo", "ip_literal", "local", "private", "dns",
+                 "rate_limited", "ip_busy", "server_busy", "not_found", "email", "consent", "phone"):
+        assert f"err_{code}" in he, code
+    import geo_audit
+    assert set(getattr(geo_audit, "TITLES", {})) <= set(i18n_checks.CHECKS_HE)
+    assert set(getattr(geo_audit, "PROFILES", {})) <= set(i18n_checks.PROFILE_LABELS)
+    assert all(len(v) == 3 and all(v) for v in i18n_checks.CHECKS_HE.values())
+
+
+def test_full_flow_with_real_engine_on_demo_site(tmp_path):
+    """The whole thing offline: real geo_audit through DEMO_SITE, then the report in both languages."""
+    app = create_app(Settings(data_dir=tmp_path, demo_site=True))
+    client = TestClient(app)
+    job_id = start(client, "www.demo-bakery.co.il")
+    st = wait_job(client, job_id, timeout=30)
+    assert st["status"] == "done", st
+    he, en = client.get(f"/r/{job_id}").text, client.get(f"/en/r/{job_id}").text
+    assert "מאפיית השקד" in he and "Report for demo-bakery.co.il" in en
+    assert "AI crawler access" in en and "גישה של סורקי AI" in he
+    assert_csp_clean(he)
+    assert_csp_clean(en)

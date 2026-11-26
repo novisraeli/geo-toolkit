@@ -11,7 +11,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .config import Settings, load_settings
 from .engine import Engine
@@ -81,8 +83,19 @@ def create_app(settings: Settings | None = None, *, engine: Engine | None = None
         return response
 
     from .api import router as api_router
+    from .pages import not_found
+    from .pages import router as pages_router
     app.include_router(api_router)
-    app.mount("/static", StaticFiles(directory=str(WEB_DIR / "static"), check_dir=False), name="static")
+    app.include_router(pages_router)
+    app.mount("/static", StaticFiles(directory=str(WEB_DIR / "static")), name="static")
+
+    @app.exception_handler(StarletteHTTPException)
+    async def http_error(request: Request, exc: StarletteHTTPException):
+        path = request.url.path
+        if exc.status_code == 404 and not path.startswith(("/api/", "/static/")):
+            return not_found(request, "en" if path == "/en" or path.startswith("/en/") else "he")
+        return JSONResponse({"error": "not_found" if exc.status_code == 404 else "error"},
+                            status_code=exc.status_code)
 
     @app.get("/healthz")
     def healthz():

@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}{{ t('progress_title') }} - {{ t('site_name') }}{% endblock %}
+{% block head %}
+{% if not error %}<noscript><meta http-equiv="refresh" content="5"></noscript>{% endif %}
+<meta name="robots" content="noindex">
+{% endblock %}
+{% block main %}
+<p class="eyebrow" dir="ltr">{{ url }}</p>
+{% include "_progress.html" %}
+<noscript><p class="muted">{{ t('noscript') }}</p></noscript>
+{% endblock %}

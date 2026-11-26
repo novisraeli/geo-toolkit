@@ -1,0 +1,28 @@
+<section class="card contact" id="contact" aria-labelledby="contact-title">
+  <h2 id="contact-title">{{ t('contact_title') }}</h2>
+  <p>{{ t('contact_text') }}</p>
+  <form id="contact-form" class="form" data-job="{{ job_id }}" data-lang="{{ lang }}" novalidate>
+    <div class="hp" aria-hidden="true">
+      <label for="hp-contact">Website</label>
+      <input id="hp-contact" type="text" name="{{ honeypot }}" tabindex="-1" autocomplete="off">
+    </div>
+    <div class="form-grid">
+      <div>
+        <label class="field-label" for="c-name">{{ t('name_label') }} <span class="muted">{{ t('optional') }}</span></label>
+        <input id="c-name" name="name" type="text" autocomplete="name" maxlength="100">
+      </div>
+      <div>
+        <label class="field-label" for="c-email">{{ t('email_label') }}</label>
+        <input id="c-email" name="email" type="email" required autocomplete="email" inputmode="email" dir="ltr" maxlength="254">
+      </div>
+      <div>
+        <label class="field-label" for="c-phone">{{ t('phone_label') }} <span class="muted">{{ t('optional') }}</span></label>
+        <input id="c-phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" dir="ltr" maxlength="30">
+      </div>
+    </div>
+    <label class="field-label" for="c-message">{{ t('message_label') }} <span class="muted">{{ t('optional') }}</span></label>
+    <textarea id="c-message" name="message" rows="3" maxlength="2000"></textarea>
+    <button class="btn btn-primary" type="submit">{{ t('contact_cta') }}</button>
+    <p class="form-msg" role="status"></p>
+  </form>
+</section>
