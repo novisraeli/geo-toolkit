@@ -167,3 +167,159 @@ def build_light_questions(business: dict, lang: str | None = "he", n: int = 4) -
     questions = [{"type": "discovery", "text": t} for t in discovery[:n_disc]]
     questions += [{"type": "brand", "text": t} for t in brand[:n_brand]]
     return list({q["text"]: q for q in questions}.values())
+
+
+# ------------------------------------------------------------------ cost guard
+
+DAY = 24 * 3600
+EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+class BudgetRefused(Exception):
+    """A light check was refused by the Budget. `code` is one of REFUSALS; `retry_after_s` may be None."""
+
+    def __init__(self, code: str, retry_after_s: float | None = None):
+        super().__init__(code)
+        self.code = code
+        self.retry_after_s = None if retry_after_s is None else max(0, int(retry_after_s + 0.999))
+
+
+def _env_number(name: str, default: float, kind=float) -> float:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return kind(default)
+    try:
+        value = kind(raw)
+    except ValueError:
+        raise ValueError(f"{name} must be a number, got {raw!r}") from None
+    if value < 0:
+        raise ValueError(f"{name} must be 0 or more, got {raw!r}")
+    return value
+
+
+def normalize_email(email: str) -> str:
+    """Lower-case, '+tag' removed, and Gmail dots removed, so one inbox counts once."""
+    email = (email or "").strip().lower()
+    if not EMAIL.match(email):
+        return ""
+    local, domain = email.rsplit("@", 1)
+    local = local.split("+", 1)[0]
+    if domain in ("gmail.com", "googlemail.com"):
+        local, domain = local.replace(".", ""), "gmail.com"
+    return f"{local}@{domain}" if local else ""
+
+
+def normalize_domain(domain: str) -> str:
+    return gv.parse_site(domain or "")[0]
+
+
+class Budget:
+    """SQLite-backed caps for paid light checks, safe across threads and processes.
+
+    Over any rolling 24 hours: at most `daily_limit` checks (env AI_CHECK_DAILY_LIMIT, default 20),
+    at most `daily_usd` dollars of estimated cost (env AI_CHECK_DAILY_USD, default 2.00), one check
+    per domain and one per email. A check whose calls all failed still counts toward the daily
+    count and dollars (it may have cost something) but frees its domain and email for a retry.
+    Emails are stored only as a SHA-256 hash."""
+
+    TABLE = "ai_light_checks"
+
+    def __init__(self, db_path: str, *, daily_limit: int | None = None, daily_usd: float | None = None,
+                 window_s: float = DAY, clock=time.time):
+        self.db_path = str(db_path)
+        self.daily_limit = int(_env_number("AI_CHECK_DAILY_LIMIT", 20, int) if daily_limit is None else daily_limit)
+        self.daily_usd = float(_env_number("AI_CHECK_DAILY_USD", 2.00) if daily_usd is None else daily_usd)
+        self.window_s = window_s
+        self.clock = clock
+        self._lock = threading.Lock()
+        folder = os.path.dirname(os.path.abspath(self.db_path))
+        os.makedirs(folder, exist_ok=True)
+        with self._tx() as db:
+            db.execute(f"""CREATE TABLE IF NOT EXISTS {self.TABLE} (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, created REAL NOT NULL, domain TEXT NOT NULL,
+                email_hash TEXT NOT NULL, cost_usd REAL NOT NULL, status TEXT NOT NULL)""")
+            db.execute(f"CREATE INDEX IF NOT EXISTS {self.TABLE}_created ON {self.TABLE}(created)")
+
+    class _Tx:
+        def __init__(self, budget: "Budget"):
+            self.budget = budget
+
+        def __enter__(self) -> sqlite3.Connection:
+            self.budget._lock.acquire()
+            try:
+                self.db = sqlite3.connect(self.budget.db_path, timeout=30, isolation_level=None)
+                self.db.execute("BEGIN IMMEDIATE")   # one writer at a time, also across processes
+            except BaseException:
+                self.budget._lock.release()
+                raise
+            return self.db
+
+        def __exit__(self, exc_type, exc, tb):
+            try:
+                self.db.execute("ROLLBACK" if exc_type else "COMMIT")
+            finally:
+                self.db.close()
+                self.budget._lock.release()
+
+    def _tx(self) -> "Budget._Tx":
+        return Budget._Tx(self)
+
+    @staticmethod
+    def _hash(email: str) -> str:
+        return hashlib.sha256(email.encode("utf-8")).hexdigest()
+
+    def _refusal(self, db: sqlite3.Connection, now: float, domain: str, email: str, cost_usd: float):
+        """(code, retry_after_s) for the first cap this check would break, or None."""
+        if not domain:
+            return "domain_required", None
+        if not email:
+            return "email_required", None
+        since, t = now - self.window_s, self.TABLE
+        row = db.execute(f"SELECT MAX(created) FROM {t} WHERE created > ? AND domain = ? AND status != 'failed'",
+                         (since, domain)).fetchone()
+        if row[0] is not None:
+            return "domain_recent", row[0] + self.window_s - now
+        row = db.execute(f"SELECT MAX(created) FROM {t} WHERE created > ? AND email_hash = ? AND status != 'failed'",
+                         (since, self._hash(email))).fetchone()
+        if row[0] is not None:
+            return "email_recent", row[0] + self.window_s - now
+        count, spent, oldest = db.execute(
+            f"SELECT COUNT(*), COALESCE(SUM(cost_usd), 0), MIN(created) FROM {t} WHERE created > ?", (since,)).fetchone()
+        wait = None if oldest is None else oldest + self.window_s - now
+        if count >= self.daily_limit:
+            return "daily_limit", wait
+        if spent + cost_usd > self.daily_usd + 1e-9:
+            return "daily_usd", wait
+        return None
+
+    def would_allow(self, domain: str, email: str, cost_usd: float = 0.0) -> tuple[str | None, int | None]:
+        """Check without reserving: (None, None) if a check would run now, else (code, retry_after_s)."""
+        with self._tx() as db:
+            refusal = self._refusal(db, self.clock(), normalize_domain(domain), normalize_email(email), cost_usd)
+        if not refusal:
+            return None, None
+        err = BudgetRefused(*refusal)
+        return err.code, err.retry_after_s
+
+    def reserve(self, domain: str, email: str, cost_usd: float) -> int:
+        """Atomically check every cap and record the check. Returns its id; raises BudgetRefused."""
+        domain, email, now = normalize_domain(domain), normalize_email(email), self.clock()
+        with self._tx() as db:
+            refusal = self._refusal(db, now, domain, email, max(0.0, float(cost_usd)))
+            if refusal:
+                raise BudgetRefused(*refusal)
+            cur = db.execute(f"INSERT INTO {self.TABLE} (created, domain, email_hash, cost_usd, status) "
+                             "VALUES (?, ?, ?, ?, 'running')", (now, domain, self._hash(email), max(0.0, float(cost_usd))))
+            return int(cur.lastrowid)
+
+    def finish(self, check_id: int, *, failed: bool = False) -> None:
+        """Mark a reserved check done, or failed (frees its domain and email for a retry)."""
+        with self._tx() as db:
+            db.execute(f"UPDATE {self.TABLE} SET status = ? WHERE id = ?", ("failed" if failed else "done", check_id))
+
+    def usage(self) -> dict:
+        """Checks and estimated dollars in the last 24 hours, with the caps."""
+        with self._tx() as db:
+            count, spent = db.execute(f"SELECT COUNT(*), COALESCE(SUM(cost_usd), 0) FROM {self.TABLE} WHERE created > ?",
+                                      (self.clock() - self.window_s,)).fetchone()
+        return {"checks": count, "usd": round(spent, 4), "daily_limit": self.daily_limit, "daily_usd": self.daily_usd}

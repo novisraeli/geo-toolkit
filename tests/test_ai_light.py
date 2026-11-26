@@ -6,6 +6,7 @@ geo_visibility response fixtures run through the real parsers.
 
 import json
 import threading
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -91,3 +92,158 @@ def test_missing_name_uses_domain_and_nothing_gives_nothing():
 def test_lang_auto_detects_from_business():
     assert hebrew(light.build_light_questions(CLASSERICA, None)[0]["text"])
     assert not hebrew(light.build_light_questions(SALON, "auto")[0]["text"])
+
+
+# ---------------------------------------------------------------------- budget
+
+class Clock:
+    def __init__(self, t=1_800_000_000.0):
+        self.t = t
+
+    def __call__(self):
+        return self.t
+
+
+@pytest.fixture
+def clock():
+    return Clock()
+
+
+@pytest.fixture
+def budget(tmp_path, clock):
+    return light.Budget(tmp_path / "data" / "app.db", daily_limit=3, daily_usd=1.00, clock=clock)
+
+
+def refused(budget, domain, email, cost=0.1):
+    with pytest.raises(light.BudgetRefused) as info:
+        budget.reserve(domain, email, cost)
+    return info.value
+
+
+def test_budget_defaults_and_env(tmp_path, monkeypatch):
+    b = light.Budget(tmp_path / "a.db")
+    assert (b.daily_limit, b.daily_usd) == (20, 2.00)
+    monkeypatch.setenv("AI_CHECK_DAILY_LIMIT", "5")
+    monkeypatch.setenv("AI_CHECK_DAILY_USD", "0.75")
+    b = light.Budget(tmp_path / "a.db")
+    assert (b.daily_limit, b.daily_usd) == (5, 0.75)
+    monkeypatch.setenv("AI_CHECK_DAILY_LIMIT", "lots")
+    with pytest.raises(ValueError, match="AI_CHECK_DAILY_LIMIT"):
+        light.Budget(tmp_path / "a.db")
+
+
+def test_budget_one_check_per_domain_per_24h(budget, clock):
+    budget.reserve("https://www.shop.co.il/", "a@x.com", 0.1)
+    err = refused(budget, "shop.co.il", "b@x.com")
+    assert err.code == "domain_recent" and err.retry_after_s == 24 * 3600
+    clock.t += 23 * 3600
+    assert refused(budget, "http://SHOP.co.il/about", "c@x.com").retry_after_s == 3600
+    clock.t += 3601
+    budget.reserve("shop.co.il", "d@x.com", 0.1)
+
+
+def test_budget_one_check_per_email_per_24h(budget, clock):
+    budget.reserve("one.com", "Dana.Levi+test@Gmail.com", 0.1)
+    assert refused(budget, "two.com", "danalevi@gmail.com").code == "email_recent"
+    assert refused(budget, "two.com", " DANA.LEVI+other@googlemail.com ").code == "email_recent"
+    clock.t += 24 * 3600 + 1
+    budget.reserve("two.com", "danalevi@gmail.com", 0.1)
+
+
+def test_budget_daily_count_cap(budget, clock):
+    for i in range(3):
+        budget.reserve(f"d{i}.com", f"u{i}@x.com", 0.01)
+    err = refused(budget, "d9.com", "u9@x.com")
+    assert err.code == "daily_limit" and err.retry_after_s == 24 * 3600
+    assert budget.usage()["checks"] == 3
+    clock.t += 24 * 3600 + 1
+    budget.reserve("d9.com", "u9@x.com", 0.01)
+
+
+def test_budget_daily_dollar_cap(budget):
+    budget.reserve("a.com", "a@x.com", 0.60)
+    assert refused(budget, "b.com", "b@x.com", 0.41).code == "daily_usd"
+    budget.reserve("b.com", "b@x.com", 0.40)                 # exactly at the cap is fine
+    assert budget.usage()["usd"] == pytest.approx(1.00)
+
+
+def test_budget_needs_domain_and_valid_email(budget):
+    assert refused(budget, "", "a@x.com").code == "domain_required"
+    assert refused(budget, "a.com", "not-an-email").code == "email_required"
+    assert refused(budget, "a.com", None).code == "email_required"
+
+
+def test_failed_check_frees_domain_and_email_but_still_counts(budget):
+    check = budget.reserve("a.com", "a@x.com", 0.3)
+    budget.finish(check, failed=True)
+    budget.reserve("a.com", "a@x.com", 0.3)
+    assert budget.usage() == {"checks": 2, "usd": 0.6, "daily_limit": 3, "daily_usd": 1.0}
+
+
+def test_would_allow_does_not_reserve(budget):
+    assert budget.would_allow("a.com", "a@x.com", 0.1) == (None, None)
+    assert budget.would_allow("a.com", "a@x.com", 0.1) == (None, None)
+    budget.reserve("a.com", "a@x.com", 0.1)
+    assert budget.would_allow("a.com", "b@x.com")[0] == "domain_recent"
+
+
+def test_emails_are_stored_hashed(budget, tmp_path):
+    import sqlite3
+    budget.reserve("a.com", "secret.person@x.com", 0.1)
+    with sqlite3.connect(budget.db_path) as db:
+        dump = "\n".join(db.iterdump())
+    assert "secret" not in dump and "a.com" in dump
+
+
+def test_budget_is_safe_under_concurrency(tmp_path, clock):
+    """Many threads, two Budget objects on one file (like two worker processes): caps still hold exactly."""
+    path = tmp_path / "app.db"
+    budgets = [light.Budget(path, daily_limit=20, daily_usd=1.50, clock=clock) for _ in range(2)]
+
+    def race(jobs):
+        start, ok, codes, lock = threading.Barrier(len(jobs)), [], [], threading.Lock()
+
+        def worker(i, domain, email):
+            start.wait()
+            try:
+                budgets[i % 2].reserve(domain, email, 0.05)
+                with lock:
+                    ok.append(domain)
+            except light.BudgetRefused as exc:
+                with lock:
+                    codes.append(exc.code)
+
+        threads = [threading.Thread(target=worker, args=(i, *job)) for i, job in enumerate(jobs)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        return ok, Counter(codes)
+
+    ok, codes = race([("same.com", f"u{i}@x.com") for i in range(25)])           # one domain
+    assert ok == ["same.com"] and codes == {"domain_recent": 24}
+    ok, codes = race([(f"s{i}.com", "same@x.com") for i in range(25)])           # one email
+    assert len(ok) == 1 and codes == {"email_recent": 24}
+    ok, codes = race([(f"d{i}.com", f"d{i}@x.com") for i in range(50)])          # daily count
+    assert len(ok) == 18 and codes == {"daily_limit": 32}
+    assert budgets[1].usage()["checks"] == 20
+
+
+def test_dollar_cap_is_safe_under_concurrency(tmp_path, clock):
+    budget = light.Budget(tmp_path / "app.db", daily_limit=100, daily_usd=1.00, clock=clock)
+    start, ok = threading.Barrier(40), []
+
+    def worker(i):
+        start.wait()
+        try:
+            budget.reserve(f"d{i}.com", f"d{i}@x.com", 0.15)
+            ok.append(i)
+        except light.BudgetRefused as exc:
+            assert exc.code == "daily_usd"
+
+    threads = [threading.Thread(target=worker, args=(i,)) for i in range(40)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(ok) == 6 and budget.usage()["usd"] <= 1.00
