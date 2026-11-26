@@ -265,20 +265,101 @@ def _valid_il(raw: str) -> bool:
     return bool(IL_DIGITS_RE.fullmatch(digits))
 
 
+def find_phone_spans(text: str) -> list[tuple[str, int]]:
+    """(number as written, start offset) for every phone number in the text, in text order."""
+    spans = [(m.group().strip(), m.start()) for m in IL_PHONE_RE.finditer(text) if _valid_il(m.group())]
+    spans += [(m.group().strip(), m.start()) for m in STAR_PHONE_RE.finditer(text)]
+    spans += [(m.group().strip(), m.start()) for m in NANP_PHONE_RE.finditer(text)]
+    for m in INTL_PHONE_RE.finditer(text):
+        if 8 <= len(re.sub(r"\D", "", m.group())) <= 15:
+            spans.append((m.group().strip(), m.start()))
+    return sorted(spans, key=lambda s: s[1])
+
+
 def find_phones(text: str) -> list[str]:
     """Phone numbers in visible text: Israeli (local, +972, *1234 and 1-700/1-800), North American,
     and other '+country' numbers. Year runs ('2019 2020 2021') and number tables don't count."""
-    out = [m.group().strip() for m in IL_PHONE_RE.finditer(text) if _valid_il(m.group())]
-    out += [m.group().strip() for m in STAR_PHONE_RE.finditer(text)]
-    out += [m.group().strip() for m in NANP_PHONE_RE.finditer(text)]
-    for m in INTL_PHONE_RE.finditer(text):
-        if 8 <= len(re.sub(r"\D", "", m.group())) <= 15:
-            out.append(m.group().strip())
-    return list(dict.fromkeys(out))
+    return list(dict.fromkeys(s for s, _ in find_phone_spans(text)))
+
+
+FAX_BEFORE_RE = re.compile(r"(?:fax|פקס|פקסימיליה)\W{0,12}$", re.I)
+
+
+def format_il(local: str) -> str:
+    """'0524346148' -> '052-434-6148', '097440724' -> '09-744-0724'."""
+    if re.fullmatch(r"0[57]\d{8}", local):
+        return f"{local[:3]}-{local[3:6]}-{local[6:]}"
+    if re.fullmatch(r"0\d{8}", local):
+        return f"{local[:2]}-{local[2:5]}-{local[5:]}"
+    if re.fullmatch(r"1(?:599|700|800)\d{6}", local):
+        return f"{local[0]}-{local[1:4]}-{local[4:7]}-{local[7:]}"
+    return local
+
+
+def normalize_phone(raw: str, whatsapp: bool = False) -> tuple[str, str, str]:
+    """(key, display, problem) for a phone number from a link, text, meta tag or schema.
+    Israeli numbers become their local form ('+972-52-434-6148', '972524346148' and '052 434 6148'
+    all give key '0524346148'). `problem` explains a malformed number in plain language, e.g. a
+    WhatsApp link with 972 followed by a leading 0. key is '' when there are no digits at all."""
+    s = unquote(raw or "").strip()
+    s = re.sub(r"^(?:tel|callto|sms):", "", s, flags=re.I).strip()
+    star = re.fullmatch(r"\*(\d{4})|(\d{4})\*", s.replace(" ", ""))
+    if star:
+        n = "*" + (star.group(1) or star.group(2))
+        return n, n, ""
+    plus = s.startswith("+")
+    digits = re.sub(r"\D", "", s.replace("(0)", ""))
+    if not digits:
+        return "", "", ""
+    if digits.startswith("00"):
+        digits, plus = digits[2:], True
+    if digits.startswith("972") and (plus or whatsapp or len(digits) >= 11):
+        rest = digits[3:]
+        problem = ""
+        if rest.startswith("0"):
+            problem = (f"has an extra 0 after the country code ({digits}). After 972 the leading 0 is "
+                       f"dropped: it should be 972{rest.lstrip('0')}")
+            rest = rest.lstrip("0")
+        local = "0" + rest
+        if not problem and not IL_DIGITS_RE.fullmatch(local):
+            problem = f"isn't a valid Israeli number ({digits} has the wrong number of digits)"
+        return local, format_il(local), problem
+    if digits.startswith("0") and not plus:
+        problem = ""
+        if not IL_DIGITS_RE.fullmatch(digits):
+            problem = f"doesn't look like a valid phone number ({digits})"
+        elif whatsapp:
+            problem = (f"is missing the country code ({digits}). WhatsApp links need the international "
+                       f"form: 972{digits[1:]}")
+        return digits, format_il(digits), problem
+    if re.fullmatch(r"1(?:599|700|800)\d{6}", digits) and not plus:
+        return digits, format_il(digits), ""
+    if (len(digits) == 10 and not plus) or (len(digits) == 11 and digits.startswith("1")):
+        d = digits[-10:]
+        return "+1" + d, f"({d[:3]}) {d[3:6]}-{d[6:]}", ""
+    problem = "" if 8 <= len(digits) <= 15 else f"doesn't look like a valid phone number ({digits})"
+    return "+" + digits, "+" + digits, problem
+
+
+def intl_phone(key: str) -> str:
+    """'0524346148' -> '+972-52-434-6148' (schema.org and wa.me want the international form)."""
+    if re.fullmatch(r"0\d{8,9}", key):
+        local = format_il(key)
+        return "+972-" + local[1:]
+    if key.startswith("+1") and len(key) == 12:
+        return f"+1-{key[2:5]}-{key[5:8]}-{key[8:]}"
+    return key
 
 
 WHATSAPP_RE = re.compile(r"(?:^|//)(?:wa\.me/|api\.whatsapp\.com/send|web\.whatsapp\.com/send|chat\.whatsapp\.com/)"
                          r"|^whatsapp://send", re.I)
+
+
+def whatsapp_number(href: str) -> str:
+    """The phone number in a WhatsApp link ('' for group invites or links without one)."""
+    h = unquote(str(href or "")).strip()
+    m = re.search(r"wa\.me/\+?([\d\s\-]{6,})", h, re.I) or re.search(r"[?&]phone=\+?([\d\s\-]{6,})", h, re.I)
+    return re.sub(r"\D", "", m.group(1)) if m else ""
 
 # --- addresses
 IL_CITIES = [
@@ -312,6 +393,33 @@ STREET_RE = re.compile(
 MAPS_RE = re.compile(
     r"google\.[a-z.]+/maps(?!/contrib)|maps\.google\.[a-z.]+|maps\.app\.goo\.gl|goo\.gl/maps|g\.page/"
     r"|waze\.com/(?:[a-z]{2}/)?(?:ul|live-map)|ul\.waze\.com|^waze://|maps\.apple\.com|bing\.com/maps", re.I)
+# Trades that come to the customer list the towns they cover instead of a shop address.
+SERVICE_AREA_RE = re.compile(
+    r"\b(?:service areas?|areas? (?:we|that we) (?:serve|cover)|we (?:proudly )?serve|serving|proudly serving"
+    r"|we cover|coverage area)\b"
+    rf"|{NOT_HEB_BEFORE}(?:ו|ה|ב){{0,2}}(?:אזורי|אזור)\s+(?:ה)?(?:שירות|פעילות|עבודה|כיסוי)"
+    r"|נותנים שירות ב|נותן שירות ב|משרתים את|עובדים ב(?:כל )?(?:אזור|ערים)|פריסה ארצית|בכל רחבי הארץ", re.I)
+PO_BOX_RE = re.compile(r"\bP\.?\s?O\.?\s?Box\s*\d+|ת\.\s?ד\.?\s*\d+|תא דואר\s*\d+", re.I)
+_CITY_RE = re.compile(rf"{NOT_HEB_BEFORE}[בול]?({_CITY_ALT}){NOT_HEB_AFTER}")
+
+
+def find_cities(text: str) -> list[str]:
+    """Known Israeli towns named in the text, in order, without duplicates."""
+    return list(dict.fromkeys(m.group(1) for m in _CITY_RE.finditer(text)))
+
+
+def service_area_towns(text: str) -> list[str]:
+    """Towns listed right after a 'service area' phrase ('We serve Springfield, Shelbyville and Ogden',
+    'אזורי שירות: רעננה, כפר סבא, הרצליה')."""
+    towns: list[str] = []
+    for m in SERVICE_AREA_RE.finditer(text):
+        window = text[m.end(): m.end() + 220]
+        found = find_cities(window)
+        if not found:     # English: capitalised names separated by commas / 'and'
+            found = re.findall(r"(?<![\w.])([A-Z][a-z]+(?:\s[A-Z][a-z]+)?)(?=\s*(?:,|\band\b|&|\.|$))", window)
+            found = [f for f in found if f.lower() not in {"we", "our", "call", "the", "and", "contact"}]
+        towns += found
+    return list(dict.fromkeys(towns))[:20]
 
 # --- services
 SERVICE_RE = re.compile(
@@ -347,6 +455,36 @@ SERVICE_PATH_RE = re.compile(
     r"(?:our\s+|ה)?(?:services?|products?|menu|pricing|prices?|price\s+list|treatments?|practice\s+areas?"
     r"|areas of practice|catalog(?:ue)?|what we do|שירותים|שרותים|שירותינו|שרותינו|מוצרים|מוצרינו|קטלוג|מחירון"
     r"|תפריט|טיפולים|תחומי\s+(?:ה)?(?:עיסוק|התמחות|פעילות)|התמחויות)(?:\s|$)", re.I)
+
+# --- products and catalogs (a shop's or manufacturer's 'services' are its products)
+PRODUCT_PATH_RE = re.compile(
+    r"(?:^|/)(?:products?|product-category|product-categories|shop|store|catalog(?:ue)?|collections?|brands?"
+    r"|items?|מוצרים|מוצר|קטלוג|חנות|מותגים|קטגוריה)(?:/|$)", re.I)
+PRODUCT_SCHEMA_TYPES = {"Product", "ProductGroup", "ProductModel", "Offer", "AggregateOffer", "OfferCatalog",
+                        "IndividualProduct", "ProductCollection"}
+ECOMMERCE_RE = re.compile(
+    r"woocommerce|add_to_cart|add-to-cart|data-product_id|cdn\.shopify\.com|ShopifyAnalytics"
+    r"|wixstores|wix-stores|\"productPageApp\"|ecwid|snipcart|הוסף לסל|הוספה לסל|הוספה לעגלה", re.I)
+# First path segments that are never a catalog: blogs, languages, system folders.
+NOT_CATALOG_SEGMENT_RE = re.compile(
+    r"^(?:blog|blogs|post|posts|news|article|articles|magazine|press|events?|tag|tags|author|authors|page|feed"
+    r"|category|wp-[\w-]+|cdn-cgi|search|account|cart|checkout|[a-z]{2}(?:[-_][a-z]{2})?|בלוג|מאמרים|כתבות"
+    r"|מגזין|חדשות|תגית)$", re.I)
+
+
+def catalog_sections(urls: Iterable[str], home_url: str) -> dict[str, list[str]]:
+    """First path segment -> distinct deeper same-site URLs under it, for segments with 2+ such URLs.
+    Several pages under one folder (/main/binders, /main/paper; /brands/x, /brands/y; /דלתות-פנים/x)
+    usually means a catalog of products, categories or brands."""
+    out: dict[str, dict[str, str]] = {}
+    for u in urls:
+        if not same_site(u, home_url):
+            continue
+        segs = [s for s in unquote(urlsplit(u).path).split("/") if s]
+        if len(segs) < 2 or NOT_CATALOG_SEGMENT_RE.match(segs[0]) or EXCLUDE_PAGE_RE.search("/".join(segs)):
+            continue
+        out.setdefault(segs[0], {})[url_key(u)] = u
+    return {seg: list(v.values()) for seg, v in out.items() if len(v) >= 2}
 
 
 # --- reviews
@@ -524,6 +662,8 @@ class Check:
     why: str = ""         # why it matters to AI assistants
     fix: str = ""         # what the owner should do
     snippet: str = ""     # optional ready-to-paste fix
+    base_status: str = ""     # the verdict before the business-type profile was applied
+    profile_note: str = ""    # why the profile made this check 'info' (e.g. "Matters less for ...")
 
 
 @dataclass
@@ -538,7 +678,11 @@ class AuditResult:
     problem: dict | None = None                      # site-wide problem: {"kind", "message"}
     audited_as: str = ""
     notes: list = field(default_factory=list)
+    profile: dict = field(default_factory=dict)      # {"id", "label", "source", "reason"}
+    language: str = ""                               # the site's main language: "he" or "en"
+    platform: dict = field(default_factory=dict)     # {"id", "name", "seo_plugin", "evidence"}
     checks: list = field(default_factory=list)
+    fixes: list = field(default_factory=list)        # [geo_fixes.Fix], ranked by impact x ease
     score: int | None = 0
 
 
@@ -994,6 +1138,13 @@ def pick_key_pages(home: Page, limit: int, sitemap_urls: Iterable[str] = ()) -> 
             if t in types and key not in taken:
                 take(key, url, text, "menu link")
                 break
+    # one page from each of the two biggest catalog sections (products, categories, brands), which
+    # often have image-only links that the link-text matching above can't see
+    sections = catalog_sections([v[0] for v in cands.values()], home.url)
+    for seg, urls in sorted(sections.items(), key=lambda kv: -len(kv[1]))[:2]:
+        if not any(url_key(u) in taken for u in urls):
+            u = urls[0]
+            take(url_key(u), u, cands[url_key(u)][1], "catalog link")
     for key, (url, text, types) in sorted(cands.items(), key=lambda kv: -len(kv[1][2])):
         if types:
             take(key, url, text, "menu link")
@@ -1274,6 +1425,126 @@ def guess_business_name(home: Page) -> str:
     return re.split(r"\s+[|\-–—:]\s+", title)[0] if title else ""
 
 
+# ---------------------------------------------------------- business-type profiles
+
+@dataclass(frozen=True)
+class Profile:
+    """How much each check matters for one kind of business."""
+    id: str
+    label: str                       # "B2B (manufacturer, wholesaler, importer)"
+    noun: str                        # used in "Matters less for <noun>"
+    weights: dict = field(default_factory=dict)       # overrides on WEIGHTS
+    less: tuple = ()                 # checks that barely apply: reported as 'info', not scored
+    products_count_as_services: bool = False          # product / catalog pages satisfy "services"
+    service_area_counts_as_address: bool = False      # towns served / a map / PO box are enough
+    organization_schema_ok: bool = False              # Organization data is the right type, not "generic"
+
+
+PROFILES = {p.id: p for p in [
+    Profile("general", "General business", "this kind of business"),
+    Profile("local_shop", "Local shop (retail)", "a shop",
+            weights={"hours": 8, "address": 8, "prices": 5, "reviews": 6},
+            products_count_as_services=True),
+    Profile("restaurant", "Restaurant (food, cafe, bakery)", "a restaurant or cafe",
+            weights={"hours": 9, "address": 9, "phone": 8, "services": 7, "prices": 6, "reviews": 6, "faq": 3}),
+    Profile("clinic", "Clinic (medical, dental, beauty)", "a clinic",
+            weights={"hours": 9, "address": 9, "phone": 8, "services": 7, "reviews": 6},
+            less=("prices",)),
+    Profile("professional_service", "Professional service (lawyer, accountant, consultant)",
+            "a professional service such as a law or accounting office",
+            weights={"services": 9, "faq": 8, "address": 6, "reviews": 5, "hours": 3},
+            less=("prices",)),
+    Profile("home_service", "Home service (plumber, electrician, trades)", "a trades business that comes to you",
+            weights={"phone": 9, "reviews": 7, "services": 7, "address": 6, "hours": 5, "prices": 5},
+            service_area_counts_as_address=True),
+    Profile("b2b", "B2B (manufacturer, wholesaler, importer)", "a B2B manufacturer or wholesaler",
+            weights={"schema": 9, "faq": 8, "services": 8, "name_in_text": 7, "address": 5},
+            less=("hours", "prices", "reviews"),
+            products_count_as_services=True, organization_schema_ok=True),
+]}
+
+# schema.org types that settle the profile. "Weak" ones are parent types that SEO plugins pick by
+# default (a door shop tagged HomeAndConstructionBusiness), so words on the page can outvote them.
+SCHEMA_PROFILES = {
+    "restaurant": {"FoodEstablishment", "Restaurant", "Bakery", "CafeOrCoffeeShop", "BarOrPub", "Brewery",
+                   "Distillery", "FastFoodRestaurant", "IceCreamShop", "Winery"},
+    "clinic": {"MedicalBusiness", "MedicalClinic", "Physician", "Dentist", "Optician", "Physiotherapy",
+               "HealthAndBeautyBusiness", "BeautySalon", "DaySpa", "HairSalon", "NailSalon", "TattooParlor",
+               "VeterinaryCare", "DiagnosticLab", "Dermatology", "Pediatric", "PlasticSurgery", "Podiatric",
+               "PrimaryCare", "Psychiatric", "Optometric", "Hospital", "Pharmacy"},
+    "professional_service": {"LegalService", "Attorney", "Notary", "AccountingService", "FinancialService",
+                             "InsuranceAgency", "RealEstateAgent", "EmploymentAgency", "ProfessionalService"},
+    "home_service": {"HomeAndConstructionBusiness", "Plumber", "Electrician", "HVACBusiness", "Locksmith",
+                     "RoofingContractor", "GeneralContractor", "HousePainter", "MovingCompany"},
+    "local_shop": {t for t in LOCAL_BUSINESS_TYPES if t.endswith("Store") and t != "WholesaleStore"}
+                  | {"Store", "Florist", "PawnShop", "HobbyShop", "ShoppingCenter", "TireShop", "AutoDealer"},
+    "b2b": {"WholesaleStore"},
+}
+WEAK_SCHEMA_TYPES = {"HomeAndConstructionBusiness", "ProfessionalService", "MedicalBusiness",
+                     "HealthAndBeautyBusiness", "FinancialService"}
+
+_KEYWORDS = {
+    "restaurant": (
+        ["restaurant", "cafe", "café", "coffee shop", "bakery", "bistro", "pizzeria", "brasserie", "patisserie",
+         "diner", "eatery", "steakhouse", "food truck", "book a table", "our menu", "catering"],
+        ["מסעדה", "מסעדת", "מסעדות", "בית קפה", "בית הקפה", "מאפייה", "מאפיית", "מאפיה", "קונדיטוריה", "פטיסרי",
+         "ביסטרו", "פיצרייה", "פיצריה", "הזמנת שולחן", "הזמנת מקום", "תפריט אוכל", "תפריט המסעדה",
+         "התפריט שלנו", "שף", "קייטרינג", "בית אוכל"]),
+    "clinic": (
+        ["clinic", "dental", "dentist", "dentistry", "orthodontist", "orthodontics", "physician", "doctor",
+         "medical center", "physiotherapy", "physical therapy", "optometrist", "dermatologist", "dermatology",
+         "beauty salon", "hair salon", "nail salon", "day spa", "veterinary", "patients"],
+        ["מרפאה", "מרפאת", "מרפאות", "רופא", "רופאה", "רופאת", "רופאי", "רפואת שיניים", "שיניים", "דנטל",
+         "אורתודונטיה", "יישור שיניים", "קליניקה", "קוסמטיקאית", "קוסמטיקה", "אסתטיקה", "מכון יופי", "מספרה",
+         "ספא", "פיזיותרפיה", "וטרינר", "וטרינרית", "מטופלים", "מטופלות", "טיפולי פנים"]),
+    "professional_service": (
+        ["lawyer", "lawyers", "attorney", "attorneys", "law firm", "law office", "legal services", "accountant",
+         "accountants", "accounting firm", "cpa", "bookkeeping", "tax advisor", "consultant", "consulting",
+         "notary", "insurance agent", "insurance agency", "financial advisor", "architect", "practice areas"],
+        ["עורך דין", "עורכת דין", "עורכי דין", 'עו"ד', "עו״ד", "משרד עורכי", "רואה חשבון", "רואת חשבון",
+         "רואי חשבון", 'רו"ח', "רו״ח", "יועץ מס", "יועצי מס", "נוטריון", "סוכן ביטוח", "סוכנות ביטוח",
+         "תכנון פיננסי", "אדריכל", "אדריכלית", "תחומי עיסוק", "ייצוג משפטי", "ליטיגציה"]),
+    "home_service": (
+        ["plumber", "plumbers", "plumbing", "electrician", "electricians", "electrical contractor", "hvac",
+         "roofing", "roofer", "locksmith", "handyman", "general contractor", "renovation", "remodeling",
+         "pest control", "house painter", "drain cleaning", "water heater", "service area", "service areas",
+         "areas we serve", "emergency service"],
+        ["אינסטלטור", "אינסטלציה", "חשמלאי", "חשמלאים", "מנעולן", "שיפוצים", "שיפוצניק", "הנדימן",
+         "קבלן שיפוצים", "מיזוג אוויר", "טכנאי מזגנים", "הדברה", "מדביר", "איטום", "איטום גגות", "צבעי",
+         "הובלות", "אזורי שירות", "אזורי פעילות", "שירות חירום", "פתיחת סתימות", "דוד שמש"]),
+    "b2b": (
+        ["manufacturer", "manufacturers", "manufacturing", "wholesale", "wholesaler", "importer", "importers",
+         "distributor", "distributors", "factory", "b2b", "oem", "private label", "bulk orders",
+         "industrial supplier"],
+        ["יצרן", "יצרנית", "יצרנים", "יצרני", "ייצור", "מייצרת", "מייצרים", "מפעל", "מפעלים", "יבואן",
+         "יבואנית", "יבואנים", "יבוא", "סיטונאי", "סיטונאות", "סיטונאית", "מפיץ", "מפיצים", "הפצה", "תעשייה",
+         "תעשייתי", "הזמנות סיטונאיות", "כמויות גדולות"]),
+    "local_shop": (
+        ["shop", "store", "boutique", "add to cart", "buy now", "shop now", "free shipping", "in stock",
+         "our collection", "new arrivals", "showroom"],
+        ["חנות", "חנויות", "בוטיק", "הוסף לסל", "לרכישה", "קנו עכשיו", "משלוח חינם", "משלוחים", "במלאי",
+         "מבחר", "קולקציה", "אולם תצוגה", "קונים", "לקנות"]),
+}
+
+
+def _keyword_re(word: str) -> re.Pattern:
+    if HEB_LETTER_RE.search(word):      # Hebrew: allow prefix letters (ה, ו, ב, ל, מ, ש, כ)
+        return re.compile(rf"{NOT_HEB_BEFORE}[והבלמשכ]{{0,2}}{re.escape(word)}{NOT_HEB_AFTER}")
+    return re.compile(rf"(?<![\w-]){re.escape(word)}(?:s|es)?(?![\w-])", re.I)
+
+
+HEB_LETTER_RE = re.compile(f"[{HEB}]")
+PROFILE_KEYWORDS = {pid: [(w, _keyword_re(w)) for w in en + he] for pid, (en, he) in _KEYWORDS.items()}
+
+
+def get_profile(profile) -> Profile:
+    if isinstance(profile, Profile):
+        return profile
+    if profile not in PROFILES:
+        raise AuditError(f"Unknown business type '{profile}'. Choose one of: {', '.join(PROFILES)}.")
+    return PROFILES[profile]
+
+
 # ------------------------------------------------------------------------- context
 
 @dataclass
@@ -1291,6 +1562,10 @@ class Context:
     tel_links: list
     whatsapp_links: list
     text_phones: list
+    profile: Profile = field(default_factory=lambda: PROFILES["general"])
+    profile_source: str = "default"  # chosen | detected | default
+    profile_reason: str = ""
+    cache: dict = field(default_factory=dict)       # values the checks share, computed on first use
 
 
 def site_problem(snap: SiteSnapshot) -> dict | None:
@@ -1349,6 +1624,118 @@ def build_context(snap: SiteSnapshot) -> Context:
                    crawler_access=access, tel_links=tel, whatsapp_links=wa, text_phones=find_phones(all_text))
 
 
+def _cached(ctx: Context, key: str, make: Callable):
+    if key not in ctx.cache:
+        ctx.cache[key] = make()
+    return ctx.cache[key]
+
+
+def meta_content(page: Page, name: str = "description", prop: str = "") -> str:
+    tag = (page.soup.find("meta", property=prop) if prop
+           else page.soup.find("meta", attrs={"name": re.compile(f"^{name}$", re.I)}))
+    return re.sub(r"\s+", " ", str(tag.get("content") or "")).strip() if tag else ""
+
+
+def site_links(ctx: Context) -> list[str]:
+    """Same-site page URLs linked from the scanned pages, plus the sitemap's pages."""
+    def make():
+        home_url = ctx.home.url if ctx.home else ctx.snap.requested_url
+        out = []
+        for p in ctx.pages:
+            for a in p.soup.find_all("a", href=True):
+                u = clean_link(p.url, a["href"])
+                if u and same_site(u, home_url):
+                    out.append(u)
+        out += [u for u in ctx.snap.sitemap.page_urls if same_site(u, home_url)]
+        return list(dict.fromkeys(out))
+    return _cached(ctx, "site_links", make)
+
+
+def ctx_catalog_sections(ctx: Context) -> dict[str, list[str]]:
+    home_url = ctx.home.url if ctx.home else ctx.snap.requested_url
+    return _cached(ctx, "catalog", lambda: catalog_sections(site_links(ctx), home_url))
+
+
+def site_language(ctx: Context) -> str:
+    """'he' when Hebrew is a big share of the homepage's letters (or the page says lang="he"), else 'en'."""
+    def make():
+        if ctx.home is None:
+            return "en"
+        sample = ctx.home.title + " " + " ".join(p.text for p in ctx.pages)[:30000]
+        heb = len(HEB_LETTER_RE.findall(sample))
+        lat = len(re.findall(r"[A-Za-z]", sample))
+        html_tag = ctx.home.soup.find("html")
+        lang_attr = str(html_tag.get("lang") or "").lower() if html_tag else ""
+        if heb + lat < 20:
+            return "he" if lang_attr.startswith(("he", "iw")) else "en"
+        return "he" if heb >= 0.3 * (heb + lat) else "en"
+    return _cached(ctx, "lang", make)
+
+
+def prominent_text(ctx: Context) -> str:
+    """Where a business says what it is: titles, h1s, descriptions, site name, schema names."""
+    parts = []
+    for p in ctx.pages:
+        parts += [p.title, meta_content(p), meta_content(p, prop="og:site_name"),
+                  meta_content(p, prop="og:description")]
+        parts += [h.get_text(" ", strip=True) for h in p.soup.find_all("h1")]
+    for it in ctx.schema.items:
+        for k in ("name", "description", "alternateName"):
+            if isinstance(it.get(k), str):
+                parts.append(it[k])
+    return "\n".join(x for x in parts if x)
+
+
+def detect_profile(ctx: Context) -> tuple[str, str]:
+    """(profile id, plain-language reason). Schema.org types count most, then business words in titles,
+    headings and descriptions, then words in the body text and product signals (prices, shop features,
+    catalog pages). Falls back to 'general' when nothing stands out."""
+    scores = {pid: 0 for pid in _KEYWORDS}
+    why: dict[str, list[str]] = {pid: [] for pid in _KEYWORDS}
+    for pid, types in SCHEMA_PROFILES.items():
+        hits = sorted(ctx.schema.types & types)
+        if hits:
+            strong = [x for x in hits if x not in WEAK_SCHEMA_TYPES]
+            scores[pid] += 6 if strong else 2
+            why[pid].append(f"schema type {(strong or hits)[0]}")
+    prom, body = prominent_text(ctx), ctx.all_text
+    for pid, kws in PROFILE_KEYWORDS.items():
+        in_prom = [w for w, rx in kws if rx.search(prom)]
+        in_body = [w for w, rx in kws if w not in in_prom and rx.search(body)]
+        scores[pid] += 2 * min(len(in_prom), 4) + min(len(in_body), 3)
+        words = in_prom + in_body
+        if words:
+            why[pid].append("the words " + _human_list([f"“{w}”" for w in words[:3]]) + " on the site")
+    signals = []
+    if any(ECOMMERCE_RE.search(p.html) for p in ctx.pages):
+        scores["local_shop"] += 3
+        signals.append("online-shop features")
+    if PRODUCT_SCHEMA_TYPES & ctx.schema.types:
+        scores["local_shop"] += 3
+        signals.append("product data")
+    prices = find_prices(ctx.all_text)
+    if len(prices) >= 5 or has_price_range(ctx.all_text):
+        scores["local_shop"] += 2
+        signals.append(f"{len(prices)} prices")
+    if signals:
+        why["local_shop"].append(_human_list(signals))
+    if ctx_catalog_sections(ctx):
+        for pid in ("local_shop", "b2b"):
+            scores[pid] += 1
+            why[pid].append("catalog pages")
+    ranked = sorted(scores.items(), key=lambda kv: -kv[1])
+    (best, s1), (second, s2) = ranked[0], ranked[1]
+    if s1 < 3:
+        return "general", "No clear signs of one business type, so we used the general profile."
+    if s1 == s2:
+        strong = [pid for pid in (best, second) if any(w.startswith("schema type") for w in why[pid])]
+        if len(strong) != 1:
+            return "general", (f"Signs of both {best} and {second}, so we used the general profile. "
+                               "Choose one with --type.")
+        best = strong[0]
+    return best, f"Detected: {best}, from " + " and ".join(why[best][:2]) + "."
+
+
 # ------------------------------------------------------------------------- checks
 
 TITLES = {
@@ -1371,12 +1758,14 @@ TITLES = {
     "mobile": "Your site works on phones",
     "links": "Your menu links work",
     "llms": "llms.txt file",
+    "phone_consistency": "Your phone and WhatsApp numbers match everywhere",
+    "name_in_text": "Your business name is written in the text",
 }
-# Importance for the score. A business-type profile can pass its own dict to run_checks().
+# Importance for the score. Each business-type profile (PROFILES) overrides some of these.
 WEIGHTS = {
     "crawlers": 10, "crawler_view": 8, "content": 9, "schema": 8, "phone": 7, "address": 7, "hours": 7,
-    "services": 6, "faq": 6, "reviews": 5, "meta": 5, "prices": 4, "https": 4, "headings": 3,
-    "sitemap": 3, "links": 3, "mobile": 2, "training": 0, "llms": 0,
+    "services": 6, "faq": 6, "reviews": 5, "meta": 5, "name_in_text": 5, "phone_consistency": 4, "prices": 4,
+    "https": 4, "headings": 3, "sitemap": 3, "links": 3, "mobile": 2, "training": 0, "llms": 0,
 }
 
 
@@ -1594,17 +1983,44 @@ def _has_address_value(v) -> bool:
     return bool(str(v or "").strip())
 
 
+ORG_TYPES = {"Organization", "Corporation", "NGO", "OnlineBusiness", "OnlineStore", "Manufacturer"}
+
+
+def merge_items(items: list[dict]) -> dict:
+    merged: dict = {}
+    for it in items:
+        for k, v in it.items():
+            if v not in (None, "", [], {}) and k not in merged:
+                merged[k] = v
+    return merged
+
+
+def business_items(ctx: Context) -> tuple[list[dict], dict]:
+    """The schema.org items that describe the business, and their fields merged. For profiles where
+    Organization is the right type (B2B), Organization data counts too."""
+    sd = ctx.schema
+    if sd.biz_items:
+        return sd.biz_items, sd.merged
+    if ctx.profile.organization_schema_ok:
+        orgs = [it for it in sd.items if set(schema_types(it)) & ORG_TYPES]
+        return orgs, merge_items(orgs)
+    return [], {}
+
+
 def check_schema(ctx: Context) -> Check:
     sd = ctx.schema
     needed = {"name": "name", "address": "address", "telephone": "phone",
               "openingHours|openingHoursSpecification": "opening hours"}
+    if "hours" in ctx.profile.less:
+        needed.pop("openingHours|openingHoursSpecification")
     snippet = build_schema_snippet(ctx)
     invalid_note = f" {sd.invalid} block(s) of structured data have errors." if sd.invalid else ""
     why = "Labeled data lets AI tools read your name, address, phone and hours without guessing."
-    if sd.biz_items:
+    items, merged = business_items(ctx)
+    if items:
         missing = [label for keys, label in needed.items()
-                   if not any(_has_address_value(sd.merged.get(k)) for k in keys.split("|"))]
-        types_found = sorted({t for it in sd.biz_items for t in schema_types(it)})
+                   if not any(_has_address_value(merged.get(k)) for k in keys.split("|"))]
+        types_found = sorted({t for it in items for t in schema_types(it)})
         return _check("schema", "warn" if (missing or sd.invalid) else "pass",
                       f"Found {', '.join(types_found)} data." + (f" Missing: {', '.join(missing)}." if missing else "")
                       + invalid_note, why,
@@ -1662,12 +2078,36 @@ def check_address(ctx: Context) -> Check:
     m = STREET_RE.search(ctx.all_text)
     if m:
         found.append(f"in the text ({m.group().strip()[:60]})")
+    if not found and ctx.profile.service_area_counts_as_address:
+        towns = service_area_towns(ctx.all_text) or _schema_area(ctx.schema.merged)
+        po_box = PO_BOX_RE.search(ctx.all_text)
+        if len(towns) >= 2 or (towns and po_box):
+            return _check("address", "pass", f"Service area listed ({', '.join(towns[:6])})"
+                          + (f" and a PO box ({po_box.group()})" if po_box else "")
+                          + ". For a business that comes to the customer, that's enough.")
+        if po_box:
+            return _check("address", "warn", f"Only a PO box ({po_box.group()}), and no list of the towns you serve.",
+                          "AI tools answer 'plumber near me' by matching towns. A PO box doesn't say where you work.",
+                          "List the towns or areas you serve on the homepage or contact page, e.g. 'We serve "
+                          "Ra'anana, Kfar Saba and Herzliya'.")
     return _check("address", "pass" if found else "warn",
                   ("Address found " + _human_list(found) + ".") if found
                   else "We couldn't detect a street address or map link.",
                   "Questions like 'print shop near me' are about location. AI tools need to know where you are.",
                   "Show your full address on the contact page and footer, and embed a map. "
                   "If you serve customers at their location, list the towns or areas you cover.")
+
+
+def _schema_area(merged: dict) -> list[str]:
+    """Town names from schema.org areaServed (strings or {'name': ...} items)."""
+    v = merged.get("areaServed")
+    vals = v if isinstance(v, list) else [v] if v else []
+    out = []
+    for x in vals:
+        name = x.get("name") if isinstance(x, dict) else x
+        if isinstance(name, str) and name.strip():
+            out.append(name.strip())
+    return out
 
 
 def _schema_hours(merged: dict) -> str:
@@ -1698,6 +2138,42 @@ def check_hours(ctx: Context) -> Check:
     return _check("hours", "fail", "No opening hours found on the pages we scanned.", why, fix)
 
 
+def link_labels(ctx: Context) -> dict[str, str]:
+    """url_key -> the first non-empty link text pointing there, over all scanned pages."""
+    def make():
+        out: dict[str, str] = {}
+        for p in ctx.pages:
+            for a in p.soup.find_all("a", href=True):
+                u = clean_link(p.url, a["href"])
+                text = a.get_text(" ", strip=True)
+                if u and text and url_key(u) not in out:
+                    out[url_key(u)] = text
+        return out
+    return _cached(ctx, "link_labels", make)
+
+
+def product_evidence(ctx: Context) -> list[str]:
+    """Signs that the site lists products or a catalog (a shop's or manufacturer's 'services')."""
+    ev = []
+    if PRODUCT_SCHEMA_TYPES & ctx.schema.types:
+        ev.append("product data (schema.org Product)")
+    prod = [p.url for p in ctx.pages[1:] if PRODUCT_PATH_RE.search(unquote(urlsplit(p.url).path))]
+    if prod:
+        ev.append(f"product pages ({unquote(urlsplit(prod[0]).path)})")
+    sections = ctx_catalog_sections(ctx)
+    if sections:
+        labels = link_labels(ctx)
+        home = ctx.home.url if ctx.home else ctx.snap.requested_url
+        named = []
+        for seg, urls in sorted(sections.items(), key=lambda kv: -len(kv[1]))[:4]:
+            label = labels.get(url_key(urljoin(home, "/" + seg)), "") or f"/{seg}/"
+            named.append(f"'{label}' ({len(urls)} pages)")
+        ev.append("catalog sections " + _human_list(named))
+    if any(ECOMMERCE_RE.search(p.html) for p in ctx.pages):
+        ev.append("an online shop")
+    return ev
+
+
 def check_services(ctx: Context) -> Check:
     service_pages = [p.url for p in ctx.pages if is_service_path(p.url)]
     headings = [t for p in ctx.pages for h in p.soup.find_all(["h1", "h2", "h3", "h4"])
@@ -1708,6 +2184,10 @@ def check_services(ctx: Context) -> Check:
         return _check("services", "pass",
                       f"Services described on {len(service_pages)} page(s)." if service_pages
                       else f"Services or products section found ('{headings[0][:60]}').")
+    if ctx.profile.products_count_as_services:
+        ev = product_evidence(ctx)
+        if ev:
+            return _check("services", "pass", "Your products are spelled out: " + _human_list(ev) + ".")
     return _check("services", "fail", "No clear services or products section found.",
                   "AI tools match businesses to specific requests, like 'same-day poster printing'. "
                   "If a service isn't written down, you won't be matched to it.",
