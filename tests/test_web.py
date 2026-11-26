@@ -612,6 +612,25 @@ def test_real_engine_audits_the_snapshot_without_replaying_the_crawl(tmp_path, m
     assert all(parsed.count(u) == 1 for u in set(parsed) - {home}), parsed
 
 
+def test_real_engine_passes_business_facts_to_the_ai_check(tmp_path):
+    out = run_real(Engine(demo_settings(tmp_path), seo_mod=None, ai_mod=None))
+    b = out["business"]
+    assert (b["name"], b["category_he"], b["category_en"], b["city"]) == ("מאפיית השקד", "מאפייה", "bakery", "רעננה")
+    assert b["profile"] == "restaurant" and b["country"] == "IL" and b["phone"]
+    seen = {}
+    real = __import__("geo_ai_light")
+
+    def spy(business, **kw):
+        seen.update(business)
+        return real.run_light_check(business, **kw)
+
+    engine = Engine(demo_settings(tmp_path), seo_mod=None, ai_mod=types.SimpleNamespace(run_light_check=spy))
+    res = engine.run_ai_check(out, email="owner@example.co.il", lang="he")
+    assert seen["category_he"] == "מאפייה" and seen["city"] == "רעננה" and seen["email"] == "owner@example.co.il"
+    assert res["demo"] and res["overall"]["verdict"] != "no_category"
+    assert sum(q["type"] == "discovery" for q in res["questions"]) == 3
+
+
 def test_broken_seo_module_does_not_sink_the_report(tmp_path):
     def boom(*a, **k):
         raise ValueError("half-written module")

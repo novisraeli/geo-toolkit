@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import random
 import re
 import sqlite3
 import threading
@@ -81,7 +82,9 @@ def _field(business: dict, key: str, lang: str) -> str:
 
 
 def _location(business: dict, lang: str) -> str:
-    loc = _field(business, "city", lang) or _field(business, "location", lang)
+    """The city, else the country. B2B suppliers sell nationwide, so they're asked about by country."""
+    loc = "" if _profile_id(business) in B2B_PROFILES else (
+        _field(business, "city", lang) or _field(business, "location", lang))
     if loc:
         return loc
     country = str(business.get("country") or ("IL" if lang == "he" else "")).upper()
@@ -332,8 +335,6 @@ LIGHT_QUESTIONS = 4
 WORKERS = 4
 VISIBLE_RATE = 0.67        # recommended in at least 2 of 3 recommendation answers = "visible"
 GENERIC_DOMAINS = {"google.com", "vertexaisearch.cloud.google.com", "bing.com", "youtube.com", "wikipedia.org"}
-DEMO_COMPETITORS = {"he": ["משרד פלוס", "ספקי המרכז", "נייר ועוד", "קו כחול אספקה", "צפון ציוד משרדי"],
-                    "en": []}  # [] = geo_visibility's own English demo names
 NOT_KNOWN = re.compile(r"(?:could ?n[o']t|can ?n[o']t|cannot|was ?n[o']t able to|unable to) find|no (?:specific |reliable "
                        r"|public )?information|not familiar with|do ?n[o']t have (?:any )?(?:specific |reliable )?information"
                        r"|not aware of|לא מצאתי|אין לי מידע|לא מכיר|לא הצלחתי למצוא|אין מידע", re.I)
@@ -416,6 +417,68 @@ def _excerpt(text: str, pats: list, limit: int = EXCERPT_CHARS) -> str:
     return ("…" if start else "") + out
 
 
+# ------------------------------------------------------------------ sample data
+# Demo mode (no keys, nothing spent): made-up answers shaped like a typical small business's result,
+# so the page shows what a real check looks like. Every name here is invented for the demo.
+DEMO_NAME_PATTERNS = {"he": ["{t} פלוס", "{t} ישראל", "א.ב. {t}", "{t} 2000", "{t} אקספרס"],
+                      "en": ["{t} Plus", "{t} Center", "A.B. {t}", "{t} 2000", "Express {t}"]}
+DEMO_TOPIC = {"he": "שירותים", "en": "Services"}
+DEMO_SOURCES = {"he": ["zap.co.il", "b144.co.il", "easy.co.il", "d.co.il", "facebook.com"],
+                "en": ["yelp.com", "facebook.com", "bbb.org", "yellowpages.com", "reddit.com"]}
+DEMO_LINES = {"he": ("הנה כמה אפשרויות:", "אפשרות טובה עם מבחר רחב.", "{name} – {category}.", "עסקים דומים:"),
+              "en": ("Here are a few options:", "a solid option with a wide selection.", "{name} – {category}.",
+                     "Similar businesses:")}
+
+
+def demo_names(business: dict, lang: str) -> list[str]:
+    """Five invented, plausible business names built from the business's main product word."""
+    products = business.get(f"products_{lang}") or []
+    topic = str(products[0]).strip() if products else ""
+    category = _field(business, "category", lang)
+    if not topic and category and len(category.split()) <= 2:
+        topic = category
+    topic = topic or DEMO_TOPIC[lang]
+    if lang == "en":
+        topic = topic.title()
+    return [p.format(t=topic) for p in DEMO_NAME_PATTERNS[lang]]
+
+
+def _demo_plan(questions: list[dict], engines: list[str]) -> set[tuple[str, str]]:
+    """(question, engine) pairs whose sample answer names the business: every question by name, and
+    one recommendation question per engine (a different one on each), i.e. 'mentioned in 1 of 3'."""
+    disc = [q["text"] for q in questions if q.get("type", "discovery") == "discovery"]
+    plan = {(q["text"], e) for q in questions if q.get("type") == "brand" for e in engines}
+    if disc:
+        plan |= {(disc[i % len(disc)], e) for i, e in enumerate(engines)}
+    return plan
+
+
+def demo_answer(job: dict, biz: dict, names: list[str], mentioned: bool, lang: str, category: str = "",
+                display: str = "") -> dict:
+    """A made-up answer: a short list of invented businesses, with this business (as `display`, the name
+    in the question's script) in it when `mentioned`. Questions by name get a sentence about the
+    business first. Sources are local directories for the business's country. Deterministic."""
+    prompt, engine = job["prompt"], job["engine"]
+    rnd = random.Random(hashlib.md5(f"{prompt}|{engine}".encode()).hexdigest())
+    intro, blurb, about, similar = DEMO_LINES[lang]
+    display = display or biz["name"]
+    is_brand = biz["name"] in prompt or any(a and a in prompt for a in biz["aliases"])
+    picks = rnd.sample(names, k=min(3, len(names)))
+    lines = []
+    if is_brand:
+        lines += [about.format(name=display, category=category or "?"), "", similar]
+    else:
+        lines.append(intro)
+        if mentioned:
+            picks.insert(rnd.randint(1, len(picks)), display)
+    lines += [f"{i}. {n} - {blurb}" for i, n in enumerate(picks, 1)]
+    sources = rnd.sample(DEMO_SOURCES["he" if biz.get("country") == "IL" else "en"], 3)
+    cites = [{"url": f"https://{d}/page{rnd.randint(1, 99)}", "title": d} for d in sources]
+    if is_brand and biz["domain"]:
+        cites.append({"url": f"https://www.{biz['domain']}/", "title": biz["name"]})
+    return {"text": "\n".join(lines), "citations": cites, "retrieved": list(cites), "finish": "demo"}
+
+
 def _refusal(code: str, lang: str, retry_after_s: int | None = None) -> dict:
     return {"ok": False, "refused": code, "reason": text(lang, "refused_" + code, hours=_hours(retry_after_s)),
             "retry_after_s": retry_after_s, "demo": False}
@@ -453,8 +516,10 @@ def run_light_check(business: dict, *, engines=DEFAULT_ENGINES, keys: dict | Non
     demo = bool(demo or not keys)
     if demo:
         keys = {e: "demo" for e in engines}
-        competitors = DEMO_COMPETITORS[lang]
-        ask = lambda job: gv.ask_demo(job, biz, competitors)  # noqa: E731
+        names, plan = demo_names(business, lang), _demo_plan(questions, engines)
+        category, display = _field(business, "category", lang), _name(business, lang)
+        ask = lambda job: demo_answer(job, biz, names, (job["prompt"], job["engine"]) in plan,  # noqa: E731
+                                      lang, category, display)
     elif ask is None:
         ask = gv.live_ask
     used = [e for e in engines if e in keys]

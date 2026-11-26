@@ -539,3 +539,35 @@ def test_no_category_verdict():
 ])
 def test_simple_names(answer, names):
     assert light.simple_names(answer) == names
+
+
+# ------------------------------------------------------------------- demo data
+
+AUDITED = dict(CLASSERICA, category="", category_he="יצרן קלסרים וציוד משרדי", city="קיבוץ עין השלושה",
+               products_he=["קלסרים", "ציוד משרדי"], products_en=["binder", "office supplies"])
+
+
+@pytest.mark.parametrize("lang", ["he", "en"])
+def test_demo_for_a_business_with_a_category_asks_for_recommendations(lang):
+    r = light.run_light_check(AUDITED, demo=True, lang=lang)
+    assert [q["type"] for q in r["questions"]] == ["discovery"] * 3 + ["brand"]
+    assert r["overall"]["verdict"] == "sometimes" and r["overall"]["basis"] == "discovery"
+    for engine in r["engines_used"]:                         # named in 1 of 3 recommendation answers
+        p = r["per_engine"][engine]
+        assert (p["discovery_asked"], p["recommended_count"], p["brand_known"]) == (3, 1, True)
+    names = [c["name"] for c in r["competitors_named"]]
+    assert names and all(("קלסרים" if lang == "he" else "Binder") in n for n in names)
+    assert all(hebrew(a["excerpt"]) == (lang == "he") for a in r["answers"])     # Classerica in English
+    assert all(s["domain"].endswith((".co.il", ".com")) for s in r["sources"])
+
+
+def test_b2b_is_asked_about_by_country_not_city():
+    qs = [q["text"] for q in light.build_light_questions(AUDITED, "he")]
+    assert "בישראל" in qs[0] and "עין השלושה" not in " ".join(qs)
+    local = light.build_light_questions(dict(AUDITED, profile="local_shop"), "he")
+    assert "בקיבוץ עין השלושה" in local[0]["text"]
+
+
+def test_demo_names_fall_back_to_a_generic_word():
+    assert light.demo_names({"category": "hair salon"}, "en")[0] == "Hair Salon Plus"
+    assert light.demo_names({"category": "יצרן קלסרים וציוד משרדי"}, "he")[0] == "שירותים פלוס"

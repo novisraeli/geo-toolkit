@@ -1450,3 +1450,43 @@ def test_audit_error_for_bad_url():
         G.audit("", session=FakeSession(routes={}))
     with pytest.raises(G.AuditError):
         G.audit("http://[bad", session=FakeSession(routes={}))
+
+
+# ------------------------------------------------------------- business facts
+
+@pytest.mark.parametrize("site, he, en", [
+    ("b2b_manufacturer_he", "יצרן קלסרים וציוד משרדי", "binder and office supplies manufacturer"),
+    ("hebrew_clinic", "מרפאת שיניים", "dental clinic"),
+    ("restaurant_branches", "מסעדת חומוס", "hummus restaurant"),
+    ("doors_shop", "חנות דלתות", "door shop"),
+    ("plumber_area", "אינסטלטור", "plumber"),
+])
+def test_business_category_is_specific_enough_to_ask_about(site, he, en):
+    b = run(site)[0].business
+    assert (b["category_he"], b["category_en"]) == (he, en)
+
+
+def test_business_facts_for_a_hebrew_manufacturer():
+    result, _ = run("b2b_manufacturer_he")
+    b = result.business
+    assert b["name"] == b["name_he"] == "פפירה" and b["name_en"] == "Papira" and b["aliases"] == ["Papira"]
+    assert b["profile"] == "b2b" and b["country"] == "IL" and b["city"] and b["phone"]
+    assert b["domain"] == result.domain and b["products_he"][:2] == ["קלסרים", "ציוד משרדי"]
+    assert G.result_to_json(result)["business"] == b
+
+
+def test_business_facts_when_the_site_cannot_be_read():
+    b = run("cloudflare_403", url="https://www.blocked-plumbing.test/")[0].business
+    assert b["name"] == "" and b["category_he"] == "" and b["domain"]
+
+
+def test_product_terms_count_menu_title_and_headings():
+    snap = G.SiteSnapshot("https://ex.test/", home=page(
+        "<html><head><title>Shoe Hub | Shoes and bags</title></head><body><h1>Shoe Hub</h1>"
+        "<nav><a href='/shoes'>Shoes</a><a href='/kids'>Kids shoes</a><a href='/toys'>Toys</a></nav>"
+        "<h2>Is it worth it?</h2><p>" + "words " * 300 + "</p></body></html>"))
+    snap.pages = [snap.home]
+    ctx = G.build_context(snap)
+    G.choose_profile(ctx, "local_shop")
+    assert G.product_terms(ctx) == [("נעליים", "shoe"), ("צעצועים", "toy")]
+    assert G.business_category(ctx) == ("חנות נעליים וצעצועים", "shoe and toy shop")

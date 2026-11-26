@@ -42,6 +42,7 @@ import re
 import sys
 import textwrap
 import time
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Callable, Iterable
 from urllib.parse import quote, unquote, urldefrag, urljoin, urlsplit, urlunsplit
@@ -688,6 +689,7 @@ class AuditResult:
     checks: list = field(default_factory=list)
     fixes: list = field(default_factory=list)        # [geo_fixes.Fix], ranked by impact x ease
     score: int | None = 0
+    business: dict = field(default_factory=dict)     # name, category, city ... (see business_summary)
 
 
 # ------------------------------------------------------------------- URL helpers
@@ -3055,6 +3057,169 @@ def extract_facts(ctx: Context) -> F.BusinessFacts:
     return _cached(ctx, "facts", make)
 
 
+# ------------------------------------------- business facts (website, AI check)
+
+# Product and service words a small business uses in its menu, headings and title:
+# (Hebrew pattern, English pattern, Hebrew label, English label as a modifier: "binder manufacturer").
+PRODUCT_TERMS = [
+    (r"קלסר(?:ים)?", r"binders?", "קלסרים", "binder"),
+    (r"ציוד\s+ה?משרד(?:י)?", r"office\s+(?:supplies|products|equipment)", "ציוד משרדי", "office supplies"),
+    (r"מחבר(?:ת|ות)|דפדפ(?:ת|ות)", r"notebooks?|notepads?", "מחברות", "notebook"),
+    (r"נייר(?:ות)?", r"paper", "נייר", "paper"),
+    (r"מכשירי\s+ה?כתיבה|עטים|טושים", r"writing\s+(?:instruments|supplies)|pens", "מכשירי כתיבה", "writing supplies"),
+    (r"קרטון|אריזות", r"packaging|cardboard", "אריזות", "packaging"),
+    (r"הובי|ציוד\s+ל?יצירה|ציוד\s+ל?אומנות", r"arts?\s+(?:and|&)\s+crafts|craft\s+supplies", "ציוד יצירה",
+     "arts and crafts"),
+    (r"ציוד\s+ל?בית\s+ה?ספר", r"school\s+supplies", "ציוד לבית הספר", "school supplies"),
+    (r"הנהלת\s+חשבונות", r"bookkeeping", "הנהלת חשבונות", "bookkeeping"),
+    (r"דפוס|בית\s+דפוס", r"printing", "דפוס", "printing"),
+    (r"דלת(?:ות)?", r"doors?", "דלתות", "door"),
+    (r"חלונ(?:ות)?|חלון", r"windows?", "חלונות", "window"),
+    (r"מטבח(?:ים)?", r"kitchens?", "מטבחים", "kitchen"),
+    (r"רהיט(?:ים)?|ריהוט", r"furniture", "רהיטים", "furniture"),
+    (r"ריצוף|אריחים|קרמיקה", r"tiles?|flooring", "ריצוף", "flooring"),
+    (r"גופי\s+תאורה|תאורה", r"lighting|lamps?", "תאורה", "lighting"),
+    (r"אלומיניום", r"alumin(?:i)?um", "אלומיניום", "aluminium"),
+    (r"מזרנ(?:ים)?|מזרן", r"mattress(?:es)?", "מזרנים", "mattress"),
+    (r"פרגול(?:ה|ות)", r"pergolas?", "פרגולות", "pergola"),
+    (r"וילונות|וילון", r"curtains?|blinds", "וילונות", "curtain"),
+    (r"בגדי(?:ם)?|אופנה|הלבשה", r"clothing|clothes|fashion|apparel", "בגדים", "clothing"),
+    (r"נעליים|נעלי", r"shoes?|footwear", "נעליים", "shoe"),
+    (r"תכשיט(?:ים)?", r"jewel(?:le)?ry", "תכשיטים", "jewellery"),
+    (r"צעצוע(?:ים)?", r"toys?", "צעצועים", "toy"),
+    (r"פרח(?:ים)?", r"flowers?", "פרחים", "flower"),
+    (r"אופניים", r"bicycles?|bikes?", "אופניים", "bicycle"),
+    (r"מחשב(?:ים)?", r"computers?|laptops?", "מחשבים", "computer"),
+    (r"סלולר|טלפונים\s+ניידים", r"(?:mobile|cell)\s*phones?|smartphones?", "טלפונים ניידים", "mobile phone"),
+    (r"מוצרי\s+חשמל", r"appliances|electronics", "מוצרי חשמל", "electronics"),
+    (r"קוסמטיקה|מוצרי\s+טיפוח", r"cosmetics|skin\s*care", "קוסמטיקה", "cosmetics"),
+    (r"חיות\s+מחמד", r"pet\s+(?:food|supplies)", "מוצרים לחיות מחמד", "pet supplies"),
+    (r"יינות|יין", r"wines?", "יינות", "wine"),
+    (r"משקפיים|משקפי|עדשות\s+מגע", r"glasses|eyewear|contact\s+lenses", "משקפיים", "eyewear"),
+    (r"צמיג(?:ים)?", r"tires|tyres", "צמיגים", "tyre"),
+    (r"חלקי\s+חילוף", r"(?:spare|auto)\s+parts", "חלקי חילוף", "spare parts"),
+    (r"צמח(?:ים)?|משתלה", r"plants|plant\s+nursery", "צמחים", "plant"),
+    (r"עוג(?:ה|ות)", r"cakes?", "עוגות", "cake"),
+    (r"פיצ(?:ה|ות)", r"pizzas?", "פיצה", "pizza"),
+    (r"סושי", r"sushi", "סושי", "sushi"),
+    (r"המבורגר(?:ים)?", r"burgers?", "המבורגרים", "burger"),
+    (r"חומוס", r"hummus", "חומוס", "hummus"),
+    (r"גלידה|גלידות", r"ice\s*cream|gelato", "גלידה", "ice cream"),
+    (r"קייטרינג", r"catering", "קייטרינג", "catering"),
+    (r"צילום|צלם", r"photograph(?:y|er)", "צילום", "photography"),
+    (r"בניית\s+אתרים|עיצוב\s+אתרים", r"web\s*(?:design|development)", "בניית אתרים", "web design"),
+    (r"שיווק\s+דיגיטלי|קידום\s+אתרים", r"digital\s+marketing|seo", "שיווק דיגיטלי", "digital marketing"),
+    (r"ניקיון|ניקוי", r"cleaning", "ניקיון", "cleaning"),
+    (r"הובל(?:ה|ות)", r"moving|removals", "הובלות", "moving"),
+    (r"גינון|גננות", r"gardening|landscaping", "גינון", "gardening"),
+    (r"שיפוצ(?:ים)?", r"renovations?|remodel(?:l)?ing", "שיפוצים", "renovation"),
+    (r"מיזוג\s+(?:אוויר|אויר)|מזגנ(?:ים)?", r"air\s+condition(?:ing|ers?)|hvac", "מיזוג אוויר", "air conditioning"),
+    (r"אינסטלציה", r"plumbing", "אינסטלציה", "plumbing"),
+    (r"עבודות\s+חשמל", r"electrical\s+work", "עבודות חשמל", "electrical"),
+    (r"הדברה", r"pest\s+control", "הדברה", "pest control"),
+    (r"(?:אנרגיה|מערכות|פאנלים)\s+סולארי(?:ת|ות|ים)", r"solar", "אנרגיה סולארית", "solar energy"),
+    (r"ביטוח(?:ים)?", r"insurance", "ביטוח", "insurance"),
+    (r"נדל[\"״]?ן", r"real\s+estate", "נדל\"ן", "real estate"),
+    (r"השתלות\s+שיניים|שתלים", r"dental\s+implants?", "השתלות שיניים", "dental implant"),
+    (r"יישור\s+שיניים", r"orthodontics|braces", "יישור שיניים", "orthodontics"),
+    (r"הסרת\s+שיער", r"hair\s+removal", "הסרת שיער", "hair removal"),
+    (r"ציפורניים|מניקור|פדיקור", r"nails|manicure|pedicure", "ציפורניים", "nail"),
+    (r"פיזיותרפיה", r"physiotherapy|physical\s+therapy", "פיזיותרפיה", "physiotherapy"),
+    (r"יוגה", r"yoga", "יוגה", "yoga"),
+    (r"פילאטיס", r"pilates", "פילאטיס", "pilates"),
+    (r"שיעורי\s+נהיגה|לימוד\s+נהיגה", r"driving\s+(?:lessons|school)", "שיעורי נהיגה", "driving lesson"),
+    (r"שיעורים\s+פרטיים|שיעורי\s+עזר", r"tutoring", "שיעורים פרטיים", "tutoring"),
+]
+_TERM_RES = [(re.compile(rf"{NOT_HEB_BEFORE}[והבלמשכ]{{0,2}}(?:{he}){NOT_HEB_AFTER}"),
+              re.compile(rf"(?<![\w-])(?:{en})(?![\w-])", re.I), he_label, en_label)
+             for he, en, he_label, en_label in PRODUCT_TERMS]
+# The kind of B2B business, from words anywhere on the site, first match wins.
+B2B_ROLES = [(r"יצרן|יצרנ|מפעל|ייצור|מייצר|manufactur|factory", "יצרן", "manufacturer"),
+             (r"יבואן|יבואנ|יבוא|import", "יבואן", "importer"),
+             (r"סיטונא|wholesal", "סיטונאי", "wholesaler"),
+             (r"מפיץ|מפיצ|הפצה|distribut", "מפיץ", "distributor")]
+# How a category reads per profile with product words: Hebrew "{role} {terms}", English "{terms} {role}".
+CATEGORY_TEMPLATES = {"local_shop": ("חנות {t}", "{t} shop"), "restaurant": ("מסעדת {t}", "{t} restaurant"),
+                      "clinic": ("מרפאה ל{t}", "{t} clinic"), "home_service": ("שירותי {t}", "{t} services"),
+                      "professional_service": ("שירותי {t}", "{t} services"), "general": ("עסק ל{t}", "{t} business")}
+
+
+def product_terms(ctx: Context, limit: int = 2) -> list[tuple[str, str]]:
+    """The product or service words the site leads with, most frequent first: [(Hebrew, English)].
+    Counted in the homepage title (x3), menu links (x2), headings and the homepage description (x1)."""
+    texts: list[tuple[str, int]] = []
+    if ctx.home is not None:
+        name_seg = title_name_segment(ctx.home)
+        texts += [(s, 3) for s in TITLE_SPLIT_RE.split(ctx.home.title) if s.strip() and s.strip() != name_seg]
+        texts.append((meta_content(ctx.home), 1))
+    texts += [(label, 2) for label in link_labels(ctx).values() if len(label.split()) <= 5]
+    for p in ctx.pages:
+        for h in p.soup.find_all(["h1", "h2", "h3"]):
+            t = h.get_text(" ", strip=True)
+            if t and "?" not in t and len(t.split()) <= 8:
+                texts.append((t, 1))
+    counts: Counter = Counter()
+    for text, weight in texts:
+        for he_rx, en_rx, he, en in _TERM_RES:
+            if he_rx.search(text) or en_rx.search(text):
+                counts[(he, en)] += weight
+    return [term for term, _ in counts.most_common(limit)]
+
+
+def _join(terms: list[str], lang: str) -> str:
+    if lang == "he":
+        return " ו".join(terms)
+    return " and ".join(terms)
+
+
+def business_category(ctx: Context) -> tuple[str, str]:
+    """(Hebrew, English) words for what the business is, specific enough to ask an AI assistant
+    for a recommendation: the profile plus the site's main product or service words
+    ('יצרן קלסרים וציוד משרדי' / 'binder and office supplies manufacturer'). Falls back to the
+    specific schema.org type (Dentist, Plumber ...), then a generic word for the profile."""
+    pid = ctx.profile.id
+    terms = product_terms(ctx)
+    he_terms, en_terms = [t[0] for t in terms], [t[1] for t in terms]
+    stype = choose_schema_type(ctx)
+    specific = stype != DEFAULT_SCHEMA_TYPE.get(pid) and stype not in GENERIC_BIZ_TYPES and stype in F.CATEGORY
+    if pid == "b2b":
+        text = prominent_text(ctx) + " " + ctx.all_text[:20000]
+        role = next(((he, en) for rx, he, en in B2B_ROLES if re.search(rx, text, re.I)), ("ספק", "supplier"))
+        if terms:
+            return f"{role[0]} {_join(he_terms, 'he')}", f"{_join(en_terms, 'en')} {role[1]}"
+        return role
+    if specific:
+        return F.CATEGORY[stype]
+    if terms:
+        he_t, en_t = CATEGORY_TEMPLATES.get(pid, CATEGORY_TEMPLATES["general"])
+        return he_t.format(t=_join(he_terms, "he")), en_t.format(t=_join(en_terms, "en"))
+    if pid != "general":
+        return F.CATEGORY.get(DEFAULT_SCHEMA_TYPE.get(pid, ""), ("", ""))
+    names = [n for n, _ in business_names(ctx).values()]
+    title_cat = _category(ctx, site_language(ctx), names) if ctx.home is not None else ""
+    return (title_cat, "") if site_language(ctx) == "he" else ("", title_cat)
+
+
+def business_summary(ctx: Context) -> dict:
+    """The business facts the website shows and the AI check asks about."""
+    site_url = ctx.home.url if ctx.home else ctx.snap.requested_url
+    out = {"name": "", "name_he": "", "name_en": "", "aliases": [], "domain": host_of(site_url) or site_url,
+           "category_he": "", "category_en": "", "city": "", "country": "", "phone": "", "email": "",
+           "profile": ctx.profile.id, "products_he": [], "products_en": []}
+    if ctx.home is None or (ctx.problem and ctx.problem["kind"] != "placeholder"):
+        return out
+    facts = extract_facts(ctx)
+    names = business_names(ctx)
+    he_cat, en_cat = business_category(ctx)
+    terms = product_terms(ctx)
+    aliases = [n for n in [facts.alt_name, *(n for n, _ in names.values())] if n and n != facts.name]
+    out.update(name=facts.name, name_he=names.get("he", ("", ""))[0], name_en=names.get("en", ("", ""))[0],
+               aliases=list(dict.fromkeys(aliases))[:5], category_he=he_cat, category_en=en_cat,
+               city=facts.city, country=facts.country, phone=facts.phone, email=facts.email,
+               products_he=[t[0] for t in terms], products_en=[t[1] for t in terms])
+    return out
+
+
 def suggest_robots(ctx: Context) -> F.RobotsSuggestion:
     """robots.txt that lets the AI search crawlers read the homepage and the key pages we scanned."""
     sitemap = ctx.snap.sitemap.url if ctx.snap.sitemap.ok else ""
@@ -3188,6 +3353,7 @@ def audit_from_snapshot(snap: SiteSnapshot, *, profile: str | None = None,
             c.snippet = fx.snippet
     result.checks = checks
     result.score = score(checks)
+    result.business = business_summary(ctx)
     return result
 
 

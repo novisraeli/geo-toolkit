@@ -21,6 +21,8 @@ from .recording import RecordingSession
 log = logging.getLogger("geo_web.engine")
 _DEFAULT = object()
 HEBREW = re.compile(r"[א-ת]")
+BUSINESS_FIELDS = ("name", "name_he", "name_en", "domain", "category_he", "category_en", "city", "country", "phone",
+                   "email", "profile")
 
 
 class EngineError(RuntimeError):
@@ -164,22 +166,22 @@ class Engine:
         return {"available": True, "by_lang": by_lang}
 
     def _business(self, ga, geo: dict, snap) -> dict:
-        facts = geo.get("facts") or geo.get("business") or {}
-        facts = facts if isinstance(facts, dict) else {}
-        name = str(facts.get("name") or "")
-        if not name and getattr(snap, "home", None) is not None and hasattr(ga, "guess_business_name"):
+        """geo_audit's business facts (name, category, city ...), cleaned up for storage."""
+        b = geo.get("business") if isinstance(geo.get("business"), dict) else {}
+        out = {k: str(b.get(k) or "")[:120] for k in BUSINESS_FIELDS}
+        if not out["name"] and getattr(snap, "home", None) is not None and hasattr(ga, "guess_business_name"):
             try:
-                name = ga.guess_business_name(snap.home) or ""
+                out["name"] = (ga.guess_business_name(snap.home) or "")[:120]
             except Exception:  # noqa: BLE001
-                name = ""
+                pass
+        for k in ("aliases", "products_he", "products_en"):
+            out[k] = [str(a)[:80] for a in (b.get(k) or []) if isinstance(a, str) and a][:5]
         profile = geo.get("profile")
-        if isinstance(profile, dict):
-            profile = profile.get("id") or profile.get("name")
-        return {"name": name[:120], "domain": geo.get("domain") or "",
-                "aliases": [a for a in (facts.get("aliases") or facts.get("names") or []) if isinstance(a, str)][:5],
-                "category": str(facts.get("category") or "")[:80],
-                "city": str(facts.get("city") or facts.get("location") or "")[:80],
-                "profile": str(profile or facts.get("profile") or "")}
+        profile = profile.get("id") if isinstance(profile, dict) else profile
+        out["profile"] = out["profile"] or str(profile or "")
+        out["domain"] = out["domain"] or str(geo.get("domain") or "")
+        out["category"] = out["category_he"] if geo.get("language") == "he" else out["category_en"]
+        return out
 
     # --------------------------------------------------------------- AI check
     def run_ai_check(self, result: dict, *, email: str, lang: str, budget=None) -> dict:
@@ -187,10 +189,14 @@ class Engine:
         if ai is None or not hasattr(ai, "run_light_check"):
             raise EngineError("geo_ai_light is not available")
         b = result.get("business") or {}
-        business = {"name": b.get("name") or result.get("domain"), "aliases": b.get("aliases") or [],
-                    "domain": result.get("domain") or b.get("domain"), "category": b.get("category") or "",
-                    "city": b.get("city") or "", "country": "IL", "profile": b.get("profile") or "",
-                    "email": email}
+        names = [b.get("name"), b.get("name_he"), b.get("name_en"), *(b.get("aliases") or [])]
+        names = list(dict.fromkeys(str(n) for n in names if n)) or [result.get("domain") or b.get("domain")]
+        business = {"name": names[0], "aliases": names[1:], "domain": result.get("domain") or b.get("domain"),
+                    "category": b.get("category") or "", "category_he": b.get("category_he") or "",
+                    "category_en": b.get("category_en") or "", "products_he": b.get("products_he") or [],
+                    "products_en": b.get("products_en") or [], "city": b.get("city") or "",
+                    "country": b.get("country") or ("IL" if result.get("site_lang") == "he" else ""),
+                    "profile": b.get("profile") or "", "email": email}
         live = self.settings.ai_live
         # keys ALWAYS passed explicitly: keys=None would make the module read the environment.
         keys = dict(self.settings.ai_keys) if live else {}

@@ -18,6 +18,7 @@
   {% endif %}
   {% if ai.competitors %}
   <h3>{{ t('ai_competitors') }}</h3>
+  {% if ai.demo %}<p class="muted small">{{ t('ai_demo_names') }}</p>{% endif %}
   <p class="chips">{% for c in ai.competitors %}<span class="chip" dir="auto">{{ c }}</span>{% endfor %}</p>
   {% endif %}
   {% if ai.sources %}
