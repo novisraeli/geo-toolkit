@@ -181,6 +181,8 @@ async def contact(request: Request):
     phone = valid_phone(data.get("phone"))
     if phone is None:
         return err(lang, "phone", 400)
+    if data.get("consent") not in (True, "true", "on", "1", 1):
+        return err(lang, "consent", 400)
     ip = client_ip(request, c.settings.trust_proxy)
     ok, retry = c.limiter.hit("lead:" + ip, c.settings.leads_per_ip_per_hour, 3600)
     if not ok:

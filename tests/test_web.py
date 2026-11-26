@@ -518,20 +518,23 @@ def test_ai_check_rate_limit(tmp_path):
 def test_contact_lead(tmp_path):
     client, ctx = make_client(tmp_path, demo_site=True, leads_per_ip_per_hour=3)
     job_id = finished_job(client)
+    no_consent = client.post("/api/contact", json={"job_id": job_id, "email": "dana@example.co.il"})
+    assert no_consent.status_code == 400 and no_consent.json()["error"] == "consent"
     r = client.post("/api/contact", json={"job_id": job_id, "email": "dana@example.co.il", "name": " Dana‮ ",
-                                          "phone": "052-123-4567", "message": "Please call", "lang": "he"})
+                                          "phone": "052-123-4567", "message": "Please call", "lang": "he",
+                                          "consent": True})
     assert r.status_code == 200 and r.json()["ok"] is True and r.json()["message"]
     lead = ctx.store.leads("contact")[0]
     assert (lead["email"], lead["name"], lead["phone"], lead["job_id"]) == \
         ("dana@example.co.il", "Dana", "052-123-4567", job_id)
     assert lead["url"] == "https://shop.example.com/" and len(lead["ip_hash"]) == 32
     assert client.post("/api/contact", json={"email": "nope"}).status_code == 400
-    assert client.post("/api/contact", json={"email": "a@b.co", "phone": "call me"}).json()["error"] == "phone"
+    assert client.post("/api/contact", json={"email": "a@b.co", "phone": "call me", "consent": True}).json()["error"] == "phone"
     r = client.post("/api/contact", json={"email": "bot@b.co", "website": "spam.example"})
     assert r.status_code == 200 and len(ctx.store.leads("contact")) == 1   # honeypot: looks fine, not stored
-    client.post("/api/contact", json={"email": "b@b.co"})
-    assert client.post("/api/contact", json={"email": "c@b.co"}).status_code == 200
-    assert client.post("/api/contact", json={"email": "d@b.co"}).status_code == 429
+    client.post("/api/contact", json={"email": "b@b.co", "consent": True})
+    assert client.post("/api/contact", json={"email": "c@b.co", "consent": True}).status_code == 200
+    assert client.post("/api/contact", json={"email": "d@b.co", "consent": True}).status_code == 429
 
 
 # ------------------------------------------- real engine, optional modules
@@ -1000,3 +1003,23 @@ def test_ai_result_follows_the_page_language(tmp_path):
     assert geo_ai_light.text("en", "verdict_" + real["overall"]["verdict"]) in en
     assert real["by_lang"]["en"]["insights"][0].split(":")[0] in en
     assert real["overall"]["verdict_text"] not in en
+
+
+def test_privacy_page_in_both_languages_linked_from_footer_and_consent_boxes(tmp_path):
+    client, _, job_id = report_client(tmp_path)
+    he, en = client.get("/privacy"), client.get("/en/privacy")
+    assert he.status_code == en.status_code == 200
+    assert '<html lang="he" dir="rtl">' in he.text and "מדיניות פרטיות" in he.text and "טיוטה" in he.text
+    assert "DRAFT" in en.text and "Israeli privacy law" in en.text
+    for page in (he.text, en.text):
+        assert "[FILL IN: contact email]" in page and "30" in page and "hash" in page
+        assert_csp_clean(page)
+    assert 'href="/en/privacy"' in he.text and 'href="/privacy"' in en.text          # language switch
+    for path, link in (("/", "/privacy"), ("/en", "/en/privacy"), (f"/r/{job_id}", "/privacy"),
+                       (f"/en/r/{job_id}", "/en/privacy")):
+        page = client.get(path).text
+        assert f'href="{link}"' in page                                              # footer
+    report = client.get(f"/r/{job_id}").text
+    for box in ("ai-consent", "c-consent"):
+        label = re.search(rf'<label for="{box}">(.*?)</label>', report, re.S).group(1)
+        assert 'href="/privacy"' in label

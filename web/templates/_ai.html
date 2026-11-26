@@ -14,7 +14,8 @@
              maxlength="254" placeholder="{{ t('email_placeholder') }}">
       <div class="consent">
         <input id="ai-consent" name="consent" type="checkbox" required>
-        <label for="ai-consent">{{ t('consent_label') }}</label>
+        <label for="ai-consent">{{ t('consent_label') }}
+          <a href="{{ privacy_url }}" target="_blank" rel="noopener">{{ t('privacy_link') }}</a></label>
       </div>
       <button class="btn btn-primary" type="submit">{{ t('ai_cta') }}</button>
       <p class="form-msg" role="status"></p>

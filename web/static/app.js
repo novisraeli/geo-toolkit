@@ -178,10 +178,12 @@
       var out = contact.querySelector(".form-msg"), email = $("#c-email");
       var btn = contact.querySelector("button[type=submit]");
       if (!email.value || email.validity.typeMismatch) { msg(out, S.err_email, true); email.focus(); return; }
+      var consent = $("#c-consent");
+      if (!consent.checked) { msg(out, S.err_consent, true); consent.focus(); return; }
       btn.disabled = true;
       msg(out, S.sending);
       postJSON("/api/contact", {
-        job_id: contact.getAttribute("data-job"), lang: lang, email: email.value,
+        job_id: contact.getAttribute("data-job"), lang: lang, email: email.value, consent: true,
         name: $("#c-name").value, phone: $("#c-phone").value, message: $("#c-message").value,
         website: honeypot(contact)
       }).then(function (res) {

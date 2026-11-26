@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block title %}{{ t('privacy_title') }} - {{ t('site_name') }}{% endblock %}
+{% block main %}
+<article class="card narrow privacy">
+  <h1>{{ t('privacy_title') }}</h1>
+  <div class="alert" role="note"><p><strong>{{ t('privacy_draft') }}</strong></p></div>
+{% if lang == 'he' %}
+  <p>זה הסבר קצר ופשוט על המידע שאנחנו אוספים באתר הזה ומה אנחנו עושים איתו.</p>
+
+  <h2>מה אנחנו אוספים</h2>
+  <ul>
+    <li>את כתובת האתר שביקשתם לבדוק, ואת הדוח שהכנו עליו.</li>
+    <li>את כתובת המייל שלכם, אם ביקשתם את בדיקת ה-AI או השארתם פרטים.</li>
+    <li>שם, טלפון והודעה, רק אם בחרתם למלא אותם בטופס יצירת הקשר.</li>
+    <li>"טביעת אצבע" מוצפנת (hash) של כתובת ה-IP שלכם. את כתובת ה-IP עצמה אנחנו לא שומרים.</li>
+  </ul>
+
+  <h2>למה</h2>
+  <ul>
+    <li>כדי להכין ולהציג לכם את הדוח.</li>
+    <li>כדי להריץ את בדיקת ה-AI ולשלוח לכם את התוצאה.</li>
+    <li>כדי לחזור אליכם לגבי תיקון האתר, אם ביקשתם.</li>
+    <li>כדי למנוע שימוש לרעה (הגבלת מספר הבדיקות לכל מבקר).</li>
+  </ul>
+
+  <h2>עם מי המידע משותף</h2>
+  <p>אנחנו לא מוכרים את הפרטים שלכם. כשבדיקת ה-AI פעילה, אנחנו שולחים לספקי AI (כמו Google Gemini ו-Perplexity)
+    שאלות על העסק: השם, התחום והעיר. את המייל שלכם אנחנו לא שולחים אליהם. האתר לא משתמש בעוגיות מעקב או בכלי
+    סטטיסטיקה של צד שלישי.</p>
+
+  <h2>כמה זמן אנחנו שומרים</h2>
+  <ul>
+    <li>דוחות ותוצאות של בדיקות AI נמחקים אחרי 30 יום.</li>
+    <li>פרטי קשר (מייל, שם, טלפון, הודעה) נשמרים עד שתבקשו למחוק אותם.</li>
+  </ul>
+
+  <h2>הזכויות שלכם</h2>
+  <p>אפשר לבקש לראות, לתקן או למחוק את הפרטים שלכם, או להפסיק לקבל מאיתנו מיילים, בכל זמן.</p>
+
+  <h2>יצירת קשר</h2>
+  <p>בכל שאלה או בקשה: <span dir="ltr">[FILL IN: contact email]</span></p>
+{% else %}
+  <p>A short, plain explanation of what this site collects and what we do with it.</p>
+
+  <h2>What we collect</h2>
+  <ul>
+    <li>The website address you ask us to check, and the report we make about it.</li>
+    <li>Your email address, if you ask for the AI check or leave your details.</li>
+    <li>Your name, phone number and message, only if you choose to fill them in on the contact form.</li>
+    <li>A one-way hash of your IP address. We don't store the IP address itself.</li>
+  </ul>
+
+  <h2>Why</h2>
+  <ul>
+    <li>To make and show your report.</li>
+    <li>To run the AI check and send you the result.</li>
+    <li>To contact you about fixing your site, if you asked us to.</li>
+    <li>To prevent abuse (a limit on checks per visitor).</li>
+  </ul>
+
+  <h2>Who we share it with</h2>
+  <p>We don't sell your details. When the AI check is live, we send AI providers (such as Google Gemini and Perplexity)
+    questions about your business: its name, category and city. We don't send them your email. The site uses no
+    tracking cookies and no third-party analytics.</p>
+
+  <h2>How long we keep it</h2>
+  <ul>
+    <li>Reports and AI check results are deleted after 30 days.</li>
+    <li>Contact details (email, name, phone, message) are kept until you ask us to delete them.</li>
+  </ul>
+
+  <h2>Your rights</h2>
+  <p>You can ask to see, correct or delete your details, or to stop our emails, at any time.</p>
+
+  <h2>Contact</h2>
+  <p>For any question or request: [FILL IN: contact email]</p>
+{% endif %}
+  <p><a href="{{ home_url }}">{{ t('back_home') }}</a></p>
+</article>
+{% endblock %}

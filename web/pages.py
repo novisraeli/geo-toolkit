@@ -1,4 +1,5 @@
-"""HTML pages: landing (/ and /en), report (/r/{id} and /en/r/{id}), the AI-result fragment,
+"""HTML pages: landing (/ and /en), report (/r/{id} and /en/r/{id}), privacy (/privacy, /en/privacy),
+the AI-result fragment,
 a no-JavaScript form fallback (POST /audit), and the 404 page."""
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ def render(request: Request, name: str, lang: str, status: int = 200, **ctx) -> 
         "lang": lang, "dir": DIR[lang], "t": lambda key, **kw: t(lang, key, **kw),
         "js_strings": js_strings(lang), "demo_site": c.settings.demo_site, "honeypot": HONEYPOT_FIELD,
         "home_url": "/en" if lang == "en" else "/", "other_lang": "he" if lang == "en" else "en",
+        "privacy_url": "/en/privacy" if lang == "en" else "/privacy",
     }
     page.update(ctx)
     page.setdefault("other_url", "/" if lang == "en" else "/en")
@@ -53,6 +55,16 @@ def index_he(request: Request):
 @router.get("/en", response_class=HTMLResponse)
 def index_en(request: Request):
     return render(request, "index.html", "en", steps=pending_steps("en"))
+
+
+@router.get("/privacy", response_class=HTMLResponse)
+def privacy_he(request: Request):
+    return render(request, "privacy.html", "he", other_url="/en/privacy")
+
+
+@router.get("/en/privacy", response_class=HTMLResponse)
+def privacy_en(request: Request):
+    return render(request, "privacy.html", "en", other_url="/privacy")
 
 
 @router.post("/audit")

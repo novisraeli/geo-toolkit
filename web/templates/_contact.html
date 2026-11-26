@@ -22,6 +22,11 @@
     </div>
     <label class="field-label" for="c-message">{{ t('message_label') }} <span class="muted">{{ t('optional') }}</span></label>
     <textarea id="c-message" name="message" rows="3" maxlength="2000"></textarea>
+    <div class="consent">
+      <input id="c-consent" name="consent" type="checkbox" required>
+      <label for="c-consent">{{ t('contact_consent_label') }}
+        <a href="{{ privacy_url }}" target="_blank" rel="noopener">{{ t('privacy_link') }}</a></label>
+    </div>
     <button class="btn btn-primary" type="submit">{{ t('contact_cta') }}</button>
     <p class="form-msg" role="status"></p>
   </form>
