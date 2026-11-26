@@ -1,0 +1,8 @@
+{
+  "_about": "An English WordPress + Yoast plumber with no storefront: a PO box, a list of towns served, and a meta-description phone number that differs from the tap-to-call link (as seen live on a plumber's site). robots.txt blocks every crawler except Googlebot.",
+  "routes": {
+    "https://plumber-example.test/": {"file": "home.html"},
+    "https://plumber-example.test/robots.txt": {"headers": {"Content-Type": "text/plain"},
+      "body": "User-agent: *\nDisallow: /\n\nUser-agent: Googlebot\nAllow: /\nDisallow: /wp-admin/\n"}
+  }
+}

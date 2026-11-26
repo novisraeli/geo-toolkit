@@ -1,0 +1,13 @@
+User-agent: *
+Allow: /
+Disallow: *?lightbox=
+
+# AI bots
+User-agent: GPTBot
+User-agent: OAI-SearchBot
+Disallow: /
+
+User-agent: PetalBot
+Disallow: /
+
+Sitemap: https://www.papira.test/sitemap.xml

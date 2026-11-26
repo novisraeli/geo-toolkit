@@ -1,0 +1,7 @@
+{
+  "_about": "A Hebrew law office whose WhatsApp link has 972 followed by a leading 0 (phone=9720722828882), as seen live on a lawyer's site. No prices (normal for lawyers).",
+  "routes": {
+    "https://lawyer-example.test/": {"file": "home.html"},
+    "https://lawyer-example.test/robots.txt": {"headers": {"Content-Type": "text/plain"}, "body": "User-agent: *\nAllow: /\n"}
+  }
+}

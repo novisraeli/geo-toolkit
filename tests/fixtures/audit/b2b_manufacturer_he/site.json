@@ -1,0 +1,12 @@
+{
+  "_about": "A Hebrew Wix-like B2B manufacturer (synthetic, modelled on the live Classerica findings): WhatsApp on the homepage differs from the contact/FAQ pages, the English name appears only in the domain and email, the logo alt is a file name, brand images have no alt text, an FAQ without FAQPage data, no business schema, and a robots.txt group that blocks OAI-SearchBot together with GPTBot.",
+  "routes": {
+    "https://www.papira.test/": {"file": "home.html"},
+    "https://www.papira.test/contact": {"file": "contact.html"},
+    "https://www.papira.test/faq": {"file": "faq.html"},
+    "https://www.papira.test/brands/alpha": {"file": "brand.html"},
+    "https://www.papira.test/main/folders": {"file": "brand.html"},
+    "https://www.papira.test/robots.txt": {"headers": {"Content-Type": "text/plain"}, "file": "robots.txt"},
+    "https://www.papira.test/llms.txt": {"status": 404, "body": "<html><body>Not found</body></html>"}
+  }
+}

@@ -659,6 +659,202 @@ def test_run_checks_is_pure_and_repeatable():
     assert first == second
 
 
+# ------------------------------------------------------------ phone numbers
+
+@pytest.mark.parametrize("raw,wa,key,display,problem", [
+    ("+972-52-434-6148", False, "0524346148", "052-434-6148", ""),
+    ("972524346148", True, "0524346148", "052-434-6148", ""),
+    ("tel:052 434 6148", False, "0524346148", "052-434-6148", ""),
+    ("00972-3-1234567", False, "031234567", "03-123-4567", ""),
+    ("+972 (0) 4 123 4567", False, "041234567", "04-123-4567", ""),
+    ("97297440724", True, "097440724", "09-744-0724", ""),
+    ("9720722828882", True, "0722828882", "072-282-8882", "972722828882"),     # 972 + leading 0
+    ("0501234567", True, "0501234567", "050-123-4567", "972501234567"),        # WhatsApp without country code
+    ("tel:*2700", False, "*2700", "*2700", ""),
+    ("1-700-70-70-70", False, "1700707070", "1-700-707-070", ""),
+    ("+1 (555) 201-3344", False, "+15552013344", "(555) 201-3344", ""),
+    ("tel:5552013344", False, "+15552013344", "(555) 201-3344", ""),
+    ("+44 20 7946 0958", False, "+442079460958", "+442079460958", ""),
+    ("972 52 12", True, "05212", "05212", "wrong number of digits"),
+])
+def test_normalize_phone(raw, wa, key, display, problem):
+    k, d, p = G.normalize_phone(raw, whatsapp=wa)
+    assert (k, d) == (key, display)
+    assert (problem in p) if problem else p == ""
+
+
+@pytest.mark.parametrize("href,num", [
+    ("https://wa.me/972501234567", "972501234567"), ("https://wa.me/+972-50-123-4567?text=hi", "972501234567"),
+    ("https://api.whatsapp.com/send?phone=972524346148", "972524346148"),
+    ("https://api.whatsapp.com/send?text=x&phone=9720722828882", "9720722828882"),
+    ("whatsapp://send?phone=972501234567", "972501234567"), ("https://chat.whatsapp.com/AbCdEf", ""),
+])
+def test_whatsapp_number(href, num):
+    assert G.whatsapp_number(href) == num
+
+
+def test_intl_phone():
+    assert G.intl_phone("0524346148") == "+972-52-434-6148"
+    assert G.intl_phone("097440724") == "+972-9-744-0724"
+    assert G.intl_phone("+15552013344") == "+1-555-201-3344"
+
+
+def test_phone_mismatch_between_pages_warns():
+    r, _ = run("b2b_manufacturer_he")
+    c = check(r, "phone_consistency")
+    assert c.status == "warn"
+    assert ("Different WhatsApp numbers on different pages: the homepage uses 052-111-2233, but /contact uses "
+            "050-999-8877.") in c.found
+    assert "050-999-8877: WhatsApp button on /contact, /faq" in c.found     # where each number appears
+    assert "04-999-0000" not in c.found                                     # the fax number is skipped
+
+
+def test_malformed_whatsapp_number_fails():
+    r, _ = run("lawyer_malformed")
+    c = check(r, "phone_consistency")
+    assert c.status == "fail"
+    assert "The WhatsApp button on the homepage has an extra 0 after the country code (9720722828882)" in c.found
+    assert "it should be 972722828882" in c.found
+
+
+def test_meta_description_phone_differs_from_call_link():
+    c = check(run("plumber_area")[0], "phone_consistency")
+    assert c.status == "warn"
+    assert "Your page description (meta description) gives (555) 300-1234, which isn't on the pages" in c.found
+
+
+def test_one_number_per_branch_is_info():
+    r, _ = run("restaurant_branches")
+    c = check(r, "phone_consistency")
+    assert c.status == "info" and c.weight == 0
+    assert "one number per branch" in c.found and "(תל אביב and חיפה)" in c.found
+
+
+def test_landline_plus_whatsapp_mobile_is_fine():
+    c = check(run("hebrew_clinic")[0], "phone_consistency")
+    assert c.status == "pass" and c.found.startswith("2 numbers, each used consistently.")
+
+
+def test_no_phone_numbers_is_info():
+    c = check(run("doors_shop")[0], "phone_consistency")
+    assert (c.status, c.weight) == ("info", 0)
+
+
+# ------------------------------------------------------------ business name
+
+def test_english_name_only_in_domain_and_email():
+    r, _ = run("b2b_manufacturer_he")
+    c = check(r, "name_in_text")
+    assert c.status == "warn"
+    assert ("Your English name “Papira” appears only in your web address, email address (sales@papira.test)"
+            in c.found)
+    assert "Your Hebrew name “פפירה” is in your page titles, headings and page text." in c.found
+    assert "file name ('logo-papira1.jpg')" in c.found
+    assert "3 brand images have no meaningful alt text (e.g. /brands/alpha)" in c.found
+
+
+@pytest.mark.parametrize("site,name", [("hebrew_clinic", "מרפאת שיניים לדוגמה"), ("b2b_no_hours", "Example Precision Parts"),
+                                       ("plumber_area", "Example Plumbing")])
+def test_name_in_readable_text_passes(site, name):
+    c = check(run(site)[0], "name_in_text")
+    assert c.status == "pass" and f"“{name}”" in c.found
+
+
+def test_name_only_in_logo_fails():
+    r, _ = run("hebrew_clinic", overrides={"https://www.clinic.test/": {"bytes": (
+        '<html><head><title>Home</title><meta property="og:site_name" content="Smile Studio"></head><body>'
+        '<img class="logo" src="/logo.png" alt="Smile Studio"><h1>Welcome</h1><p>We fix teeth.</p></body></html>'
+    ).encode()}})
+    c = check(r, "name_in_text")
+    assert c.status == "fail" and "“Smile Studio” appears only in your logo" in c.found
+
+
+@pytest.mark.parametrize("url,label", [("https://www.classerica.com/", "classerica"), ("pearldental.co.il", "pearldental"),
+                                       ("https://shop.example.org.il/x", "example"), ("https://clinic.test/", "clinic")])
+def test_domain_label(url, label):
+    assert G.domain_label(url if "://" in url else "https://" + url) == label
+
+
+# ------------------------------------------------------------------ profiles
+
+@pytest.mark.parametrize("site,profile,reason", [
+    ("hebrew_clinic", "clinic", "schema type Dentist"),
+    ("bakery_sections", "restaurant", "schema type Bakery"),
+    ("restaurant_branches", "restaurant", "from schema type Restaurant"),
+    ("broken_about", "professional_service", "“עורכת דין”"),
+    ("lawyer_malformed", "professional_service", "“עורכי דין”"),
+    ("plumber_area", "home_service", "“plumbing”"),
+    ("offsite_redirect", "home_service", "“plumbing”"),
+    ("b2b_no_hours", "b2b", "“machining”"),
+    ("b2b_manufacturer_he", "b2b", "“יצרנית”"),
+    ("wix_like", "b2b", "“יצרן”"),
+    ("doors_shop", "local_shop", "5 prices"),
+    ("duplicate_urls", "general", "general profile"),
+    ("placeholder", "general", "general profile"),
+])
+def test_profile_detection(site, profile, reason):
+    r, _ = run(site)
+    assert r.profile["id"] == profile, r.profile
+    assert reason in r.profile["reason"]
+    assert r.profile["reason"].startswith("Detected: " + profile) or profile == "general"
+
+
+def test_profile_chosen_overrides_detection():
+    r, _ = run("hebrew_clinic", profile="b2b")
+    assert r.profile == {"id": "b2b", "label": G.PROFILES["b2b"].label, "source": "chosen",
+                         "reason": "Chosen with --type b2b."}
+    assert check(r, "hours").status == "info"
+
+
+def test_unknown_profile_is_an_audit_error():
+    with pytest.raises(G.AuditError, match="Unknown business type"):
+        G.audit("https://ex.test/", session=FakeSession(routes={}), profile="bakery")
+
+
+@pytest.mark.parametrize("pid", list(G.PROFILES))
+def test_profile_weights_and_less_checks(pid):
+    prof = G.PROFILES[pid]
+    snap = G.crawl("https://www.clinic.test/", session=FakeSession("hebrew_clinic"))
+    checks = {c.id: c for c in G.run_checks(snap, profile=pid)}
+    for cid, c in checks.items():
+        if cid in prof.less:
+            assert c.status == "info" and c.weight == 0 and c.profile_note.startswith("Matters less for")
+        elif c.status in G.POINTS:
+            assert c.weight == prof.weights.get(cid, G.WEIGHTS[cid])
+
+
+def test_profile_info_checks_are_left_out_of_the_score():
+    snap = G.crawl("https://b2b-parts.test/", session=FakeSession("b2b_no_hours"))
+    general = G.run_checks(snap, profile="general")
+    b2b = G.run_checks(snap, profile="b2b")
+    assert {c.id: c.status for c in general}["hours"] == "fail"
+    assert G.score(b2b) > G.score(general)
+    # the score is exactly the weighted share of the checks that still count
+    counted = [c for c in b2b if c.weight and c.status in G.POINTS]
+    assert G.score(b2b) == round(100 * sum(G.POINTS[c.status] * c.weight for c in counted)
+                                 / sum(c.weight for c in counted))
+    assert not any(c.id in ("hours", "prices", "reviews") for c in counted)
+
+
+def test_products_count_as_services_only_for_shops_and_b2b():
+    snap = G.crawl("https://www.papira.test/", session=FakeSession("b2b_manufacturer_he", overrides={
+        "https://www.papira.test/": {"bytes": G.decode_html(
+            (SITES / "b2b_manufacturer_he" / "home.html").read_bytes()).replace("המותגים שלנו", "מותגים").encode()}}))
+    st = {p: {c.id: c for c in G.run_checks(snap, profile=p)}["services"] for p in ("b2b", "local_shop", "clinic")}
+    assert st["b2b"].status == st["local_shop"].status == "pass"
+    assert "catalog sections" in st["b2b"].found and "/brands/" in st["b2b"].found
+    assert st["clinic"].status == "fail"
+
+
+def test_service_area_counts_as_address_for_trades():
+    snap = G.crawl("https://plumber-example.test/", session=FakeSession("plumber_area"))
+    trades = {c.id: c for c in G.run_checks(snap, profile="home_service")}["address"]
+    general = {c.id: c for c in G.run_checks(snap, profile="general")}["address"]
+    assert trades.status == "pass" and "Springfield, Shelbyville, Ogden, Capital City" in trades.found
+    assert "P.O. Box 123" in trades.found
+    assert general.status == "warn"
+
+
 # ---------------------------------------------------------------- end to end
 
 def test_e2e_wix_like_crawler_view_is_richer():

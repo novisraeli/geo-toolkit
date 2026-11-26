@@ -2150,20 +2150,27 @@ def _disjoint_pages(hits: list[PhoneHit], channels: set) -> tuple | None:
     return None
 
 
-def _branch_places(ctx: Context, keys: set) -> list[str]:
-    """For each number, a place name or branch name written next to it (empty when one has none)."""
+def _nearest_city(window: str) -> str:
+    """The last known town in the text before a phone number. 'שדרות' followed by a name is a
+    boulevard ('שדרות הנשיא'), not the town of Sderot."""
+    found = [m.group(1) for m in _CITY_RE.finditer(window)
+             if not (m.group(1) == "שדרות" and re.match(rf"\s+[{HEB}]", window[m.end():]))]
+    return found[-1] if found else ""
+
+
+def _branch_places(ctx: Context, keys: Iterable[str]) -> list[str]:
+    """For each number, the place or branch name written just before it (empty when one has none)."""
     places = []
-    for key in keys:
+    for key in sorted(keys):
         place = ""
         for p in ctx.pages:
             for raw, start in find_phone_spans(p.text):
                 if normalize_phone(raw)[0] != key:
                     continue
-                window = p.text[max(0, start - 120): start + 40]
-                cities = find_cities(window)
+                window = p.text[max(0, start - 120): start]
                 m = (re.search(rf"סניף\s+([{HEB}\"'׳״\-]+(?:\s[{HEB}]+)?)", window)
                      or re.search(r"([A-Z][a-z]+(?:\s[A-Z][a-z]+)?)\s+(?:branch|location|office|store)", window))
-                place = cities[-1] if cities else (m.group(1) if m else "")
+                place = _nearest_city(window) or (m.group(1) if m else "")
                 if place:
                     break
             if place:
@@ -2220,8 +2227,7 @@ def check_phone_consistency(ctx: Context) -> Check:
                   + where)
 
 
-TLD_PARTS = {"com", "co", "il", "org", "net", "biz", "info", "io", "uk", "us", "gov", "ac", "muni", "shop",
-             "store", "online", "site", "app", "test", "example", "local", "de", "fr", "eu", "me", "tv", "ltd"}
+SECOND_LEVEL = {"co", "org", "net", "ac", "gov", "muni", "ltd", "com", "edu", "k12", "plc"}
 GENERIC_NAME_RE = re.compile(r"^(?:home|home ?page|welcome|index|untitled|main|דף הבית|עמוד הבית|בית|ראשי|דף ראשי)$", re.I)
 FILENAME_ALT_RE = re.compile(r"\.(?:png|jpe?g|gif|svg|webp|avif)$|^(?:img|image|dsc|photo|logo|לוגו)[-_ ]?\d*$"
                              r"|^[\w\-]+[-_]\d{1,4}$|_edited$", re.I)
@@ -2241,7 +2247,9 @@ def squash(s: str) -> str:
 def domain_label(url: str) -> str:
     """'https://www.classerica.com/' -> 'classerica', 'pearldental.co.il' -> 'pearldental'."""
     parts = [p for p in host_of(url).split(".") if p]
-    while len(parts) > 1 and parts[-1] in TLD_PARTS:
+    if len(parts) > 1:
+        parts.pop()                                   # the top-level domain (.com, .il, .shop)
+    if len(parts) > 1 and parts[-1] in SECOND_LEVEL:  # .co.il, .org.uk
         parts.pop()
     return parts[-1] if parts else ""
 

@@ -1,0 +1,8 @@
+{
+  "_about": "A Hebrew restaurant with Restaurant schema and two branches, each branch page showing only its own phone number (one number per branch is fine). No robots.txt.",
+  "routes": {
+    "https://www.hummus-example.test/": {"file": "home.html"},
+    "https://www.hummus-example.test/סניפים/תל-אביב": {"file": "branch_tlv.html"},
+    "https://www.hummus-example.test/סניפים/חיפה": {"file": "branch_haifa.html"}
+  }
+}
