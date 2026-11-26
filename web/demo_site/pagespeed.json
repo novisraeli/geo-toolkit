@@ -1,0 +1,23 @@
+{
+  "id": "https://demo-bakery.co.il/",
+  "loadingExperience": {
+    "overall_category": "AVERAGE",
+    "metrics": {
+      "LARGEST_CONTENTFUL_PAINT_MS": {"percentile": 3100, "category": "AVERAGE"},
+      "INTERACTION_TO_NEXT_PAINT": {"percentile": 180, "category": "FAST"},
+      "CUMULATIVE_LAYOUT_SHIFT_SCORE": {"percentile": 12, "category": "AVERAGE"}
+    }
+  },
+  "lighthouseResult": {
+    "requestedUrl": "https://demo-bakery.co.il/",
+    "finalUrl": "https://demo-bakery.co.il/",
+    "categories": {"performance": {"id": "performance", "title": "Performance", "score": 0.62}},
+    "audits": {
+      "largest-contentful-paint": {"id": "largest-contentful-paint", "title": "Largest Contentful Paint", "score": 0.45, "numericValue": 3900, "displayValue": "3.9 s"},
+      "cumulative-layout-shift": {"id": "cumulative-layout-shift", "title": "Cumulative Layout Shift", "score": 0.82, "numericValue": 0.12, "displayValue": "0.12"},
+      "total-blocking-time": {"id": "total-blocking-time", "title": "Total Blocking Time", "score": 0.7, "numericValue": 320, "displayValue": "320 ms"},
+      "first-contentful-paint": {"id": "first-contentful-paint", "title": "First Contentful Paint", "score": 0.6, "numericValue": 2400, "displayValue": "2.4 s"},
+      "speed-index": {"id": "speed-index", "title": "Speed Index", "score": 0.55, "numericValue": 4800, "displayValue": "4.8 s"}
+    }
+  }
+}

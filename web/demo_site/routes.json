@@ -1,0 +1,10 @@
+{
+  "/": {"file": "home.html"},
+  "/about": {"file": "about.html"},
+  "/contact": {"file": "contact.html"},
+  "/faq": {"file": "faq.html"},
+  "/old-menu": {"redirect": "/about"},
+  "/robots.txt": {"file": "robots.txt"},
+  "/sitemap.xml": {"file": "sitemap.xml"},
+  "@pagespeed": {"file": "pagespeed.json"}
+}

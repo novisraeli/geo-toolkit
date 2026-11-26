@@ -20,3 +20,9 @@ reports/
 *_visibility.json
 *.jsonl
 raw/
+
+# Website data: SQLite with jobs, results and leads (personal data - never commit)
+data/
+*.db
+*.db-wal
+*.db-shm

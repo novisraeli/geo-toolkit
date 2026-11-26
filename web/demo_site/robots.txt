@@ -1,0 +1,10 @@
+User-agent: *
+Allow: /
+
+User-agent: PerplexityBot
+Disallow: /
+
+User-agent: GPTBot
+Disallow: /
+
+Sitemap: https://demo-bakery.co.il/sitemap.xml
