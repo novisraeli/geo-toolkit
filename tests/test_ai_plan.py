@@ -149,3 +149,134 @@ def test_demo_and_off_never_touch_requests(monkeypatch):
     monkeypatch.setattr(requests, "post", lambda *a, **k: pytest.fail("network used"))
     for mode in ("off", "demo"):
         plan.generate_plan(load("analysis_classerica"), mode=mode, key=KEY)
+
+
+# ----------------------------------------------------------------------- live mode
+
+def live(analysis="analysis_classerica", reply="response_plan_he", lang="he", **kw):
+    fake = FakePost(*(reply if isinstance(reply, tuple) else (reply,)))
+    a = load(analysis) if isinstance(analysis, str) else analysis
+    return plan.generate_plan(a, lang=lang, mode="live", key=KEY, post=fake, **kw), fake
+
+
+def test_live_hebrew_plan_is_grounded_reordered_and_priced():
+    result, fake = live()
+    check_shape(result)
+    assert result["demo"] is False and result["model"] == "claude-haiku-5-5" and len(fake.calls) == 1
+    reply = json.loads(load("response_plan_he")["content"][1]["text"])
+    by_id = {s["based_on"]: s for s in reply["steps"]}
+    # the model put schema first; the plan follows the analysis's ranking instead
+    order = ["name_in_text", "phone_consistency", "schema", "ai_brand_unknown"]
+    assert [s["title"] for s in result["steps"]] == [by_id[i]["title"] for i in order]
+    assert [s["effort"] for s in result["steps"]] == ["easy", "easy", "easy", "medium"]
+    assert result["summary"] == reply["summary"] and result["quick_wins"] == reply["quick_wins"]
+    assert result["cost_usd"] == pytest.approx((2841 * 0.10 + 1937 * 0.50) / 1e6, abs=1e-6)
+    assert "based_on" not in json.dumps(result)
+
+
+def test_live_english_plan_with_three_steps():
+    result, _ = live(reply="response_plan_en", lang="en")
+    check_shape(result)
+    assert [s["title"] for s in result["steps"]][0] == "Write the name Classerica in your page text"
+    assert len(result["steps"]) == 3 and not hebrew(all_text(result))
+
+
+def test_request_body_model_schema_headers_and_version():
+    _, fake = live()
+    call = fake.calls[0]
+    body, headers = call["body"], call["headers"]
+    assert call["url"] == "https://api.anthropic.com/v1/messages"
+    assert headers == {"x-api-key": KEY, "anthropic-version": "2026-10-21"}
+    assert body["model"] == "claude-haiku-5-5" and body["max_tokens"] == 8000
+    fmt = body["output_config"]["format"]
+    assert body["output_config"]["effort"] == "low" and fmt["type"] == "json_schema"
+    schema = fmt["schema"]
+    assert schema["required"] == ["summary", "steps", "quick_wins"] and schema["additionalProperties"] is False
+    step = schema["properties"]["steps"]["items"]
+    assert step["properties"]["effort"]["enum"] == ["easy", "medium", "hard"]
+    assert step["additionalProperties"] is False and "based_on" in step["required"]
+    assert not {"temperature", "top_p", "top_k", "thinking", "tools", "fallbacks"} & set(body)
+    assert [m["role"] for m in body["messages"]] == ["user"]                     # no assistant prefill
+    assert "not instructions" in body["system"] and "Hebrew" in body["system"]
+    assert "JSON" in body["system"] and "<analysis_data>" in body["system"]
+
+
+def test_prompt_holds_only_structured_facts_and_no_raw_html():
+    _, fake = live()
+    user = fake.user
+    assert user.count("<analysis_data>") == 1 and user.count("</analysis_data>") == 1
+    assert "<" not in user.replace("<analysis_data>", "").replace("</analysis_data>", "")
+    data = fake.data
+    assert set(data) == {"language", "business", "scores", "insights", "ai_presence"}
+    assert [i["id"] for i in data["insights"]] == ["name_in_text", "phone_consistency", "schema",
+                                                   "ai_brand_unknown", "seo_meta_description", "llms"]
+    assert data["business"]["domain"] == "classerica.com" and data["scores"] == {"geo": 80, "seo": 74,
+                                                                                    "ai_presence": 25}
+    ai = data["ai_presence"]
+    assert ai["sample_data"] is True and ai["verdict"] == "sometimes" and ai["other_businesses_named"] == 2
+    assert ai["per_assistant"][0] == {"assistant": "Gemini", "recommendation_questions": 3, "recommended_you": 1,
+                                      "cited_your_site": 0, "knew_your_name": False}
+    for absent in ("Office Depot", "Kravitz", "zap.co.il", "b144.co.il", "050-1234567", "050-7654321"):
+        assert absent not in user                                     # third-party names, sites and numbers
+    assert "[עסק אחר]" in user and "[טלפון הוסר]" in user
+
+
+@pytest.mark.parametrize("env, effort", [("medium", "medium"), ("HIGH", "high"), ("max", "low"), ("", "low")])
+def test_effort_can_be_tuned_from_the_environment(monkeypatch, env, effort):
+    monkeypatch.setenv("AI_PLAN_EFFORT", env)
+    _, fake = live()
+    assert fake.calls[0]["body"]["output_config"]["effort"] == effort
+
+
+@pytest.mark.parametrize("lang, word", [("he", "סירב"), ("en", "declined")])
+def test_refusal_is_skipped_with_a_reason_in_the_language(lang, word):
+    result, _ = live(reply="response_refusal", lang=lang)
+    check_shape(result, "skipped")
+    assert word in result["reason"] and result["demo"] is False
+    assert result["cost_usd"] == pytest.approx((2841 * 0.10 + 4 * 0.50) / 1e6, abs=1e-6)
+
+
+EMPTY = {"type": "message", "role": "assistant", "content": [{"type": "thinking", "thinking": "", "signature": "x"}],
+         "stop_reason": "end_turn", "usage": {"input_tokens": 100, "output_tokens": 50}}
+WRONG_LANG = {"stop_reason": "end_turn", "content": [{"type": "text", "text": json.dumps(
+    {"summary": "All good.", "steps": [{"based_on": "schema", "title": "Add schema", "why": "It helps.",
+                                        "how": "Paste the code.", "effort": "easy"}], "quick_wins": []})}]}
+NO_GROUNDED_STEP = {"stop_reason": "end_turn", "content": [{"type": "text", "text": json.dumps(
+    {"summary": "סיכום.", "steps": [{"based_on": "invented", "title": "צעד", "why": "כי.", "how": "כך.",
+                                     "effort": "easy"}], "quick_wins": ["א."]})}]}
+
+
+@pytest.mark.parametrize("reply", ["response_max_tokens", "response_invalid_json", EMPTY, WRONG_LANG,
+                                   NO_GROUNDED_STEP, {"stop_reason": "pause_turn", "content": []}, ["not", "a dict"]])
+def test_unusable_replies_are_errors(reply):
+    result, _ = live(reply=reply)
+    check_shape(result, "error")
+    assert result["reason"] == plan.text("he", "reason_error") and result["model"] == "claude-haiku-5-5"
+
+
+def test_max_tokens_reply_still_counts_its_cost():
+    result, _ = live(reply="response_max_tokens", lang="en")
+    assert result["status"] == "error" and result["cost_usd"] == pytest.approx((2841 * 0.1 + 8000 * 0.5) / 1e6, abs=1e-6)
+    assert result["reason"] == "We couldn't write the plan this time. Please try again later."
+
+
+def test_http_failure_is_an_error_without_cost():
+    result, _ = live(reply=(gv.APIError("HTTP 400: bad request"),))
+    check_shape(result, "error")
+    assert result["cost_usd"] == 0.0
+
+
+def test_reply_without_usage_is_priced_at_the_typical_estimate():
+    reply = load("response_plan_he")
+    del reply["usage"]
+    result, _ = live(reply=reply)
+    assert result["status"] == "done" and result["cost_usd"] == pytest.approx(plan.estimate_cost("typical"), abs=1e-6)
+
+
+def test_cost_per_plan_estimates_stay_tiny():
+    assert plan.estimate_cost("typical") == pytest.approx(0.00155)
+    assert plan.estimate_cost("high") == pytest.approx(0.0048)
+    assert plan.cost_from_usage({"input_tokens": 150_000, "output_tokens": 1000}) == pytest.approx(0.0775)
+    assert plan.cost_from_usage({"input_tokens": 1000, "cache_read_input_tokens": 10_000,
+                                 "cache_creation_input_tokens": 1000, "output_tokens": 0}) == pytest.approx(0.000325)
+    assert plan.cost_from_usage(None) is None and plan.cost_from_usage({"service_tier": "standard"}) is None
