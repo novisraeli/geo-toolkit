@@ -1,0 +1,27 @@
+{
+  "id": "msg_01PlanFixture",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-haiku-5-5",
+  "content": [
+    {
+      "type": "thinking",
+      "thinking": "",
+      "signature": "EqQBCkYIBxgCKkDexampleSignatureOnlyForOfflineTests"
+    },
+    {
+      "type": "text",
+      "text": "{\"summary\": \"Classerica's website is in good shape for AI assistants, but in the sample check they recommended you in only some answers. What matters most now is getting the name Classerica into your page text and keeping your contact details the same everywhere.\", \"steps\": [{\"based_on\": \"name_in_text\", \"title\": \"Write the name Classerica in your page text\", \"why\": \"AI assistants recognise businesses by name, and right now your English name is almost only in your web address.\", \"how\": \"Add a short sentence to your footer with your name in Hebrew and English and what you make. Use the same name in your logo's alt text.\", \"effort\": \"easy\"}, {\"based_on\": \"phone_consistency\", \"title\": \"Use one WhatsApp number on every page\", \"why\": \"When your site shows two different numbers, AI assistants can't tell which one is right.\", \"how\": \"Check the WhatsApp button on your homepage and FAQ page and set both to the same number.\", \"effort\": \"easy\"}, {\"based_on\": \"schema\", \"title\": \"Add a business card in code (schema.org)\", \"why\": \"It hands AI tools your name, phone and address without guessing.\", \"how\": \"Copy the ready-made code from the report into Wix's custom code area. Fill in the missing fields first.\", \"effort\": \"easy\"}], \"quick_wins\": [\"Write a one- or two-sentence description for your homepage in the SEO settings.\", \"Upload the llms.txt file from the report if Wix allows it.\"]}"
+    }
+  ],
+  "stop_reason": "end_turn",
+  "stop_sequence": null,
+  "stop_details": null,
+  "usage": {
+    "input_tokens": 2530,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "output_tokens": 1104,
+    "service_tier": "standard"
+  }
+}

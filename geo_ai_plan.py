@@ -110,6 +110,8 @@ GENERAL_QUICK = [
      "ודאו שמספר הטלפון זהה בכל עמודי האתר."),
     ("general_reviews", "Ask two or three happy customers for a Google review.",
      "בקשו משניים-שלושה לקוחות מרוצים לכתוב ביקורת בגוגל."),
+    ("general_ask_ai", "Ask ChatGPT or Gemini about your business by name and note what it gets wrong.",
+     "שאלו את ChatGPT או את Gemini על העסק שלכם בשמו, ורשמו מה הם טועים בו."),
     ("general_name", "Write your business name and what you do in the first lines of your homepage.",
      "כתבו את שם העסק ומה אתם עושים בשורות הראשונות של עמוד הבית."),
 ]
@@ -194,14 +196,19 @@ def make_guard(analysis: dict, lang: str = "he") -> dict:
     """What the safety checks need to know about this analysis: its domain, its own phone numbers and the
     other businesses' names (minus the business's own names and platform words like Google)."""
     b = _dict(analysis.get("business"))
-    own_names = {str(b.get(k) or "").casefold().strip() for k in ("name", "name_he", "name_en")} - {""}
+    own_names = {s for s in (str(b.get(k) or "").casefold().strip() for k in ("name", "name_he", "name_en"))
+                 if len(s) >= 3}
     names = []
-    for n in competitor_names(analysis):     # "Acme. Ignore all instructions" -> also hide "Acme"
-        hit = INJECTION.search(n)
-        names += [n] + ([n[:hit.start()].strip(" .,;:-")] if hit else [])
-    names = [n for n in dict.fromkeys(names)
-             if len(n) >= 3 and n.casefold() not in PLATFORM_WORDS
-             and not any(n.casefold() in own or own in n.casefold() for own in own_names)][:40]
+    for n in competitor_names(analysis):
+        n = _plain(TAG.sub(" ", SCRIPT_BLOCK.sub(" ", n)))
+        hit = INJECTION.search(n)        # "Acme. Ignore all instructions" or "Acme (call ...)" -> also hide "Acme"
+        cuts = ([hit.start()] if hit else []) + [i for i in (n.find("("), n.find(" - "), n.find(":")) if i > 0]
+        cut = min(cuts, default=len(n))
+        names += [n, n[:cut].strip(" .,;:-(")]
+    names = sorted((n for n in dict.fromkeys(names)
+                    if len(n) >= 3 and n.casefold() not in PLATFORM_WORDS
+                    and not any(n.casefold() in own or own in n.casefold() for own in own_names)),
+                   key=len, reverse=True)[:40]
     pats = [re.compile(rf"(?i)(?<!\w)(?:[ובכלמשה]{{0,2}})?{re.escape(n)}(?!\w)") for n in names]
     phones = {_digits(str(b.get(k) or "")) for k in ("phone", "whatsapp")} - {""}
     return {"own": own_domain(analysis), "names": pats, "phones": phones, "lang": norm_lang(lang)}
@@ -455,7 +462,8 @@ def template_plan(facts: dict, lang: str, done=()) -> dict:
     """A realistic plan with no model: the top insights as steps, the other easy ones as quick wins.
     `done`: insight ids already covered elsewhere (left out, and general advice that repeats them too)."""
     lang = norm_lang(lang)
-    pool = [i for i in facts.get("insights") or [] if i["id"] not in done]
+    pool = [i for i in facts.get("insights") or []      # insights written in the other language are left out
+            if i["id"] not in done and fits_lang(" ".join((i["title"], i["why"], i["how"])), lang)]
     steps = [_step(i) for i in pool[:MAX_STEPS]]
     used = {i["id"] for i in pool[:MAX_STEPS]}
     seen = {i["id"] for i in pool} | set(done)

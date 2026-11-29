@@ -1,0 +1,60 @@
+{
+  "business": {
+    "name": "קלסריקה", "name_he": "קלסריקה", "name_en": "Classerica",
+    "category": {"he": "יצרן קלסרים וציוד משרדי", "en": "binder and office supplies manufacturer"},
+    "city": "עין השלושה", "country": "IL", "profile": "b2b", "platform": "wix",
+    "domain": "classerica.com", "phone": "08-9985555"
+  },
+  "scores": {"geo": 80, "seo": 74, "ai_presence": 25},
+  "insights": [
+    {"id": "name_in_text", "source": "geo", "priority": 1, "impact": 8, "effort": "easy",
+     "title": "לכתוב את שם העסק בטקסט של האתר",
+     "why": "עוזרי בינה מלאכותית מזהים אתכם לפי השם. השם Classerica מופיע כמעט רק בכתובת האתר.",
+     "how": "הוסיפו את המשפט שלמטה לפוטר או לעמוד אודות, והשתמשו בטקסט החלופי המוצע ללוגו.",
+     "evidence": "Classerica appears 1 time in the homepage text",
+     "en": {"title": "Write your business name in the page text",
+            "why": "AI assistants match you by name. 'Classerica' appears almost only in your web address.",
+            "how": "Add the sentence below to your footer or About page, and use the suggested alt text for your logo."}},
+    {"id": "phone_consistency", "source": "geo", "priority": 2, "impact": 6, "effort": "easy",
+     "title": "להשתמש באותו מספר וואטסאפ בכל העמודים",
+     "why": "כשמספרי הטלפון באתר שונים, כלי AI לא יודעים איזה מהם נכון.",
+     "how": "בדקו את כפתורי הוואטסאפ בעמוד הבית ובעמוד השאלות הנפוצות ותנו לשניהם את אותו מספר.",
+     "evidence": ["homepage: 050-1234567", "FAQ page: 050-7654321"]},
+    {"id": "schema", "source": "geo", "priority": 3, "impact": 7, "effort": "easy",
+     "title": "לתאר את העסק בקוד שכלי בינה מלאכותית קוראים (schema.org)",
+     "why": "נתונים מובנים מוסרים לכלי הבינה המלאכותית את השם, הכתובת, הטלפון והשעות בלי לנחש.",
+     "how": "הדביקו את הקוד המוכן שלמטה ב-head של האתר. קודם החליפו כל [FILL IN: ...].",
+     "evidence": {"found": "no JSON-LD on the homepage"}},
+    {"id": "ai_brand_unknown", "source": "ai_presence", "priority": 4, "impact": "high", "effort": "medium",
+     "title": "לחזק את הנוכחות של העסק מחוץ לאתר",
+     "why": "עוזרי ה-AI לא הכירו את קלסריקה כששאלנו עליה בשמה, והמליצו על Office Depot ו-Kravitz.",
+     "how": "דאגו לרישום מלא באינדקסים עסקיים ובפרופיל העסק בגוגל, עם אותו שם, טלפון וכתובת.",
+     "evidence": "named instead: Office Depot, Kravitz (see zap.co.il)"},
+    {"id": "seo_meta_description", "source": "seo", "priority": 5, "impact": 3, "effort": "easy",
+     "title": "לכתוב תיאור קצר לעמוד הבית",
+     "why": "תיאור העמוד הוא מה שמנועי חיפוש ועוזרי AI מציגים עליכם בתוצאות.",
+     "how": "כתבו בהגדרות ה-SEO של עמוד הבית משפט אחד או שניים: מה אתם מייצרים ולמי.",
+     "evidence": "meta description is missing"},
+    {"id": "llms", "source": "geo", "priority": 6, "impact": 1, "effort": "easy",
+     "title": "להוסיף קובץ llms.txt (לא חובה)",
+     "why": "llms.txt הוא תקציר קצר של האתר עבור כלי בינה מלאכותית. זה תקן ניסיוני.",
+     "how": "העלו את הטיוטה שלמטה כקובץ llms.txt לתיקייה הראשית של האתר, אם הפלטפורמה מאפשרת.",
+     "evidence": ""}
+  ],
+  "sections": {
+    "ai_presence": {
+      "ok": true, "demo": true, "lang": "he", "business": "קלסריקה", "domain": "classerica.com",
+      "engines_used": ["gemini", "perplexity"],
+      "per_engine": {
+        "gemini": {"label": "Gemini", "asked": 2, "mentioned_count": 1, "discovery_asked": 3, "recommended_count": 1,
+                   "cited_own_site": 0, "best_rank": 3, "brand_known": false, "errors": 0},
+        "perplexity": {"label": "Perplexity", "asked": 2, "mentioned_count": 0, "discovery_asked": 1,
+                       "recommended_count": 0, "cited_own_site": 0, "best_rank": null, "brand_known": null, "errors": 0}
+      },
+      "overall": {"mention_rate": 0.25, "basis": "discovery", "answers": 4, "mentioned": 1, "verdict": "sometimes"},
+      "competitors_named": [{"name": "Office Depot", "count": 3}, {"name": "Kravitz", "count": 2}],
+      "sources": [{"domain": "zap.co.il", "count": 2, "own": false}, {"domain": "b144.co.il", "count": 1, "own": false}],
+      "insights": ["Gemini המליץ על 2 עסקים אחרים, אבל לא עליכם: Office Depot, Kravitz."]
+    }
+  }
+}
