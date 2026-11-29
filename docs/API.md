@@ -148,7 +148,7 @@ One list merging three sources, best first. Show the first 3-5 as "do these firs
 | `snippet` | `{type, language, dir, code}` \| null. Ready-to-paste text: `type` is `robots.txt`, `json-ld`, `meta`, `llms.txt` or `text`; `language` is `code`, `he` or `en`; show `code` in a monospace box with a copy button, with `dir` (`rtl` for Hebrew text, else `ltr`) |
 | `where_to_put` | `[step, ...]` \| null. Where to paste or change it on the detected platform (e.g. Wix menus) |
 | `evidence` | What we found, one or two sentences |
-| `status` | `fail`, `warn`, or `optional` (nice to have: always at the end) |
+| `status` | `fail`, `warn`, or `optional` (nice to have: after the others) |
 | `related` | Ids of findings merged into this one (e.g. `geo:meta` also covers `seo:title`) |
 | `demo` | true when built from sample data (the AI presence takeaways in demo mode): label it |
 
@@ -162,7 +162,9 @@ One list merging three sources, best first. Show the first 3-5 as "do these firs
 - EASE: easy 1.0, medium 0.6, hard 0.35 (the same as the GEO audit's own fix ranking)
 - SOURCE: geo 1.0, ai_presence 0.9, seo 0.7 (this product is about AI visibility first)
 
-Sorted by `rank_score`, highest first; `optional` items always last. Ties: higher impact first, then
+Sorted by `rank_score`, highest first, with two exceptions: insights built from sample data
+(`demo: true`) come after every real one, so sample data never pushes a real fix down, and
+`optional` items come after the others. Ties: higher impact first, then
 geo before ai_presence before seo, then each source's own order. Example: a high-impact easy GEO fix
 scores 3.0, the same SEO fix 2.1, a medium-impact easy SEO fix 1.4, a high-impact hard AI-presence
 takeaway 0.945.

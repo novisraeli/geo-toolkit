@@ -241,8 +241,10 @@ def test_insights_merge_rank_and_dedupe(tmp_path, real):
     for i in items:
         assert i["rank_score"] == round(I.IMPACT[i["impact"]] * I.EASE[i["effort"]] * I.SOURCE[i["source"]], 3)
         assert i["title"] and i["why"] and i["how"]
-    required = [i for i in items if i["status"] != "optional"]
-    assert items[:len(required)] == required                       # optional items last
+    real = [i for i in items if not i["demo"]]
+    assert items[:len(real)] == real and all(i["source"] == "ai_presence" for i in items[len(real):])
+    required = [i for i in real if i["status"] != "optional"]
+    assert real[:len(required)] == required                        # then optional items
     assert [i["rank_score"] for i in required] == sorted((i["rank_score"] for i in required), reverse=True)
     by_id = {i["id"]: i for i in items}
     assert "seo:structured_data" in by_id["geo:schema"]["related"] and "seo:structured_data" not in by_id
@@ -266,12 +268,15 @@ def test_dedupe_keeps_the_geo_item_with_the_higher_impact():
 
 
 def test_ranking_formula_and_tie_breaks():
-    def item(iid, source, impact, effort, status="fail"):
-        return {"id": iid, "source": source, "impact": impact, "effort": effort, "status": status, "related": []}
+    def item(iid, source, impact, effort, status="fail", demo=False):
+        return {"id": iid, "source": source, "impact": impact, "effort": effort, "status": status, "related": [],
+                "demo": demo}
     out = I.rank([item("seo:a", "seo", "high", "easy"), item("ai_presence:b", "ai_presence", "high", "easy"),
                   item("geo:c", "geo", "high", "easy"), item("geo:opt", "geo", "high", "easy", "optional"),
-                  item("geo:d", "geo", "medium", "easy"), item("geo:e", "geo", "high", "hard")])
-    assert [i["id"] for i in out] == ["geo:c", "ai_presence:b", "seo:a", "geo:d", "geo:e", "geo:opt"]
+                  item("geo:d", "geo", "medium", "easy"), item("geo:e", "geo", "high", "hard"),
+                  item("ai_presence:demo", "ai_presence", "high", "easy", demo=True)])
+    assert [i["id"] for i in out] == ["geo:c", "ai_presence:b", "seo:a", "geo:d", "geo:e", "geo:opt",
+                                      "ai_presence:demo"]               # sample data never outranks real fixes
     assert [i["rank_score"] for i in out[:5]] == [3.0, 2.7, 2.1, 2.0, 1.05]
 
 

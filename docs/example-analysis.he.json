@@ -197,23 +197,6 @@
       "demo": false
     },
     {
-      "id": "ai_presence:src",
-      "source": "ai_presence",
-      "title": "להופיע באתרים שעוזרי AI נשענים עליהם",
-      "why": "עוזרי AI מצטטים מדריכים, אתרי ביקורות ורשימות. עסק שמופיע שם מומלץ יותר.",
-      "how": "פתחו או עדכנו פרופיל באתרים האלה, עם אותו שם, טלפון וכתובת כמו באתר שלכם, ובקשו מלקוחות מרוצים לכתוב ביקורת: easy.co.il, facebook.com, d.co.il, zap.co.il.",
-      "impact": "medium",
-      "effort": "medium",
-      "priority": 7,
-      "rank_score": 1.08,
-      "snippet": null,
-      "where_to_put": null,
-      "evidence": "מקורות שצוטטו: easy.co.il (7), facebook.com (6), d.co.il (5), zap.co.il (3).",
-      "status": "warn",
-      "related": [],
-      "demo": true
-    },
-    {
       "id": "seo:headings",
       "source": "seo",
       "title": "לסדר את הכותרות בעמודים (H1 אחת, ואחריה H2)",
@@ -221,7 +204,7 @@
       "how": "תנו לכל עמוד כותרת H1 אחת בדיוק שאומרת על מה העמוד (לדוגמה „קלסרים מתוצרת ישראל”). השתמשו ב-H2 לחלקי העמוד וב-H3 בתוכם, בלי לדלג על רמות.",
       "impact": "low",
       "effort": "easy",
-      "priority": 8,
+      "priority": 7,
       "rank_score": 0.7,
       "snippet": null,
       "where_to_put": null,
@@ -238,7 +221,7 @@
       "how": "כתבו לכל עמוד תיאור של משפט או שניים (70-160 תווים בערך): מה אתם מציעים, איפה, ולמה כדאי לפנות אליכם. זה נמצא בהגדרות ה-SEO של כל עמוד.",
       "impact": "low",
       "effort": "easy",
-      "priority": 9,
+      "priority": 8,
       "rank_score": 0.7,
       "snippet": null,
       "where_to_put": [
@@ -257,7 +240,7 @@
       "how": "העלו סמל אתר ריבועי (לפחות 48×48 פיקסלים, למשל הלוגו) בהגדרות האתר.",
       "impact": "low",
       "effort": "easy",
-      "priority": 10,
+      "priority": 9,
       "rank_score": 0.7,
       "snippet": null,
       "where_to_put": null,
@@ -274,7 +257,7 @@
       "how": "הגדירו כותרת, תיאור ותמונה לשיתוף (1200×630 פיקסלים) בהגדרות ה-SEO או השיתוף ברשתות של האתר, והוסיפו twitter:card עם הערך summary_large_image.",
       "impact": "low",
       "effort": "easy",
-      "priority": 11,
+      "priority": 10,
       "rank_score": 0.7,
       "snippet": null,
       "where_to_put": null,
@@ -284,23 +267,6 @@
       "demo": false
     },
     {
-      "id": "ai_presence:comp",
-      "source": "ai_presence",
-      "title": "עוזרי AI ממליצים על עסקים אחרים במקומכם",
-      "why": "כשלקוחות שואלים עוזר AI על מאפייה, הם מקבלים שמות של עסקים אחרים ולא את שלכם.",
-      "how": "תקנו קודם את בעיות ה-GEO שברשימה (מה אתם עושים, איפה ולמי, כתוב בבירור באתר), ודאגו שתופיעו באתרים שעוזרי ה-AI נשענים עליהם.",
-      "impact": "medium",
-      "effort": "hard",
-      "priority": 12,
-      "rank_score": 0.63,
-      "snippet": null,
-      "where_to_put": null,
-      "evidence": "הומלצתם ב-2 מתוך 6 תשובות. הוזכרו במקומכם: עוגות 2000, עוגות ישראל, עוגות פלוס, א.ב. עוגות.",
-      "status": "warn",
-      "related": [],
-      "demo": true
-    },
-    {
       "id": "geo:prices",
       "source": "geo",
       "title": "להציג מחירים התחלתיים או טווחי מחירים",
@@ -308,7 +274,7 @@
       "how": "הוסיפו מחירי 'החל מ-' או טווחי מחירים לשירותים העיקריים.",
       "impact": "low",
       "effort": "medium",
-      "priority": 13,
+      "priority": 11,
       "rank_score": 0.6,
       "snippet": null,
       "where_to_put": null,
@@ -318,23 +284,6 @@
       "demo": false
     },
     {
-      "id": "ai_presence:own",
-      "source": "ai_presence",
-      "title": "להפוך את האתר למקור שעוזרי AI מצטטים",
-      "why": "כשהאתר שלכם מצוטט, עוזר ה-AI מקשר אליכם ומשתמש בפרטים הנכונים.",
-      "how": "כתבו בטקסט של האתר את השירותים או המוצרים, אזור השירות ופרטי הקשר, והוסיפו עמוד שאלות נפוצות עם תשובות קצרות.",
-      "impact": "low",
-      "effort": "medium",
-      "priority": 14,
-      "rank_score": 0.54,
-      "snippet": null,
-      "where_to_put": null,
-      "evidence": "האתר שלכם צוטט ב-2 מתוך 8 תשובות.",
-      "status": "warn",
-      "related": [],
-      "demo": true
-    },
-    {
       "id": "seo:speed",
       "source": "seo",
       "title": "להאיץ את האתר בנייד",
@@ -342,7 +291,7 @@
       "how": "התחילו מהפריטים שתחת „מה הכי מאט את העמוד”. בדרך כלל: לדחוס תמונות גדולות, להסיר אפליקציות ותוספים שלא בשימוש, ולוותר על סליידרים וחלונות קופצים כבדים במסך הראשון.",
       "impact": "medium",
       "effort": "hard",
-      "priority": 15,
+      "priority": 12,
       "rank_score": 0.49,
       "snippet": null,
       "where_to_put": null,
@@ -362,7 +311,7 @@
       "how": "הפעילו תגיות canonical בהגדרות ה-SEO של האתר (רוב בוני האתרים ותוספי ה-SEO עושים את זה אוטומטית): כל עמוד צריך להפנות לכתובת https:// המלאה שלו באתר שלכם.",
       "impact": "low",
       "effort": "medium",
-      "priority": 16,
+      "priority": 13,
       "rank_score": 0.42,
       "snippet": null,
       "where_to_put": null,
@@ -379,7 +328,7 @@
       "how": "הדביקו את קוד FAQPage שלמטה בעמוד השאלות. הוא בנוי מהשאלות והתשובות שכבר באתר.",
       "impact": "low",
       "effort": "easy",
-      "priority": 17,
+      "priority": 14,
       "rank_score": 1.0,
       "snippet": {
         "type": "json-ld",
@@ -403,7 +352,7 @@
       "how": "העלו את הטיוטה שלמטה כקובץ llms.txt לתיקייה הראשית של האתר, אם הפלטפורמה מאפשרת.",
       "impact": "low",
       "effort": "easy",
-      "priority": 18,
+      "priority": 15,
       "rank_score": 1.0,
       "snippet": {
         "type": "llms.txt",
@@ -418,6 +367,57 @@
       "status": "optional",
       "related": [],
       "demo": false
+    },
+    {
+      "id": "ai_presence:src",
+      "source": "ai_presence",
+      "title": "להופיע באתרים שעוזרי AI נשענים עליהם",
+      "why": "עוזרי AI מצטטים מדריכים, אתרי ביקורות ורשימות. עסק שמופיע שם מומלץ יותר.",
+      "how": "פתחו או עדכנו פרופיל באתרים האלה, עם אותו שם, טלפון וכתובת כמו באתר שלכם, ובקשו מלקוחות מרוצים לכתוב ביקורת: easy.co.il, facebook.com, d.co.il, zap.co.il.",
+      "impact": "medium",
+      "effort": "medium",
+      "priority": 16,
+      "rank_score": 1.08,
+      "snippet": null,
+      "where_to_put": null,
+      "evidence": "מקורות שצוטטו: easy.co.il (7), facebook.com (6), d.co.il (5), zap.co.il (3).",
+      "status": "warn",
+      "related": [],
+      "demo": true
+    },
+    {
+      "id": "ai_presence:comp",
+      "source": "ai_presence",
+      "title": "עוזרי AI ממליצים על עסקים אחרים במקומכם",
+      "why": "כשלקוחות שואלים עוזר AI על מאפייה, הם מקבלים שמות של עסקים אחרים ולא את שלכם.",
+      "how": "תקנו קודם את בעיות ה-GEO שברשימה (מה אתם עושים, איפה ולמי, כתוב בבירור באתר), ודאגו שתופיעו באתרים שעוזרי ה-AI נשענים עליהם.",
+      "impact": "medium",
+      "effort": "hard",
+      "priority": 17,
+      "rank_score": 0.63,
+      "snippet": null,
+      "where_to_put": null,
+      "evidence": "הומלצתם ב-2 מתוך 6 תשובות. הוזכרו במקומכם: עוגות 2000, עוגות ישראל, עוגות פלוס, א.ב. עוגות.",
+      "status": "warn",
+      "related": [],
+      "demo": true
+    },
+    {
+      "id": "ai_presence:own",
+      "source": "ai_presence",
+      "title": "להפוך את האתר למקור שעוזרי AI מצטטים",
+      "why": "כשהאתר שלכם מצוטט, עוזר ה-AI מקשר אליכם ומשתמש בפרטים הנכונים.",
+      "how": "כתבו בטקסט של האתר את השירותים או המוצרים, אזור השירות ופרטי הקשר, והוסיפו עמוד שאלות נפוצות עם תשובות קצרות.",
+      "impact": "low",
+      "effort": "medium",
+      "priority": 18,
+      "rank_score": 0.54,
+      "snippet": null,
+      "where_to_put": null,
+      "evidence": "האתר שלכם צוטט ב-2 מתוך 8 תשובות.",
+      "status": "warn",
+      "related": [],
+      "demo": true
     }
   ],
   "sections": {
@@ -1400,7 +1400,7 @@
       ],
       "quick_wins": [
         "לסדר את הכותרות בעמודים (H1 אחת, ואחריה H2).",
-        "ודאו שמספר הטלפון זהה בכל עמודי האתר."
+        "לכתוב לכל עמוד תיאור (meta description)."
       ],
       "model": null,
       "cost_usd": 0.0
@@ -1417,13 +1417,13 @@
     ],
     "profile_requested": null,
     "timings_ms": {
-      "crawl_ms": 15,
-      "geo_ms": 16,
+      "crawl_ms": 0,
+      "geo_ms": 31,
       "pagespeed_ms": 0,
       "seo_ms": 0,
-      "audit_ms": 47,
+      "audit_ms": 31,
       "ai_presence_ms": 0,
-      "ai_plan_ms": 0
+      "ai_plan_ms": 15
     },
     "modules": {
       "geo": true,

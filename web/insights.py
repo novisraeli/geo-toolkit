@@ -9,8 +9,9 @@ Ranking (documented in docs/API.md):
     rank_score = IMPACT[impact] x EASE[effort] x SOURCE[source]
     IMPACT: high 3, medium 2, low 1    EASE: easy 1.0, medium 0.6, hard 0.35 (as geo_fixes.EASE)
     SOURCE: geo 1.0, ai_presence 0.9, seo 0.7 (this product is about AI visibility first)
-Sorted by rank_score (optional items always last), ties: higher impact, then geo > ai_presence > seo,
-then the source's own order. priority = position, 1 = do first.
+Sorted by rank_score, except that items built from sample data (demo: true) come after every real
+item and optional items after the others; ties: higher impact, then geo > ai_presence > seo, then the
+source's own order. priority = position, 1 = do first.
 Dedupe: when a GEO fix and an SEO check report the same problem (OVERLAPS), the GEO item stays (it
 has the snippet and the steps), takes the higher impact, and lists the SEO check in `related`."""
 
@@ -134,7 +135,7 @@ def dedupe(geo: list[dict], seo: list[dict]) -> list[dict]:
 def rank(items: list[dict]) -> list[dict]:
     for i in items:
         i["rank_score"] = round(IMPACT[i["impact"]] * EASE[i["effort"]] * SOURCE[i["source"]], 3)
-    items.sort(key=lambda i: (i["status"] == "optional", -i["rank_score"], -IMPACT[i["impact"]],
+    items.sort(key=lambda i: (bool(i.get("demo")), i["status"] == "optional", -i["rank_score"], -IMPACT[i["impact"]],
                               SOURCE_ORDER[i["source"]], i.get("_order", 0), i["id"]))
     for n, i in enumerate(items, 1):
         i["priority"] = n
