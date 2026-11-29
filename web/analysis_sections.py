@@ -129,9 +129,12 @@ def ai_plan_section(stored: dict, lang: str) -> dict:
     st = str(stored.get("status") or "pending")
     if st != "done":
         reason = stored.get("reason")
-        out = section(st, lang, reason if reason and f"reason_{reason}" in _reason_keys() else None)
-        if reason and out["reason"] is None:         # a reason geo_ai_plan gave in its own words
-            out.update(reason=str(reason)[:80], message=str(stored.get("message") or "") or None)
+        known = bool(reason) and f"reason_{reason}" in _reason_keys()
+        out = section(st, lang, reason if known else None)
+        if reason and not known:
+            out["reason"] = str(reason)[:80]
+        if stored.get("message"):                    # geo_ai_plan's own words (in the plan's language)
+            out["message"] = str(stored["message"])
         return out
     p = stored.get("result") or {}
     steps = [{"title": str(s.get("title") or ""), "why": str(s.get("why") or ""), "how": str(s.get("how") or ""),
