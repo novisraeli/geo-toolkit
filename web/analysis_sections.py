@@ -12,7 +12,7 @@ from .v1_text import CRAWLER_PURPOSE_HE, PLATFORM_HE, crawler_note, profile_reas
 REFUSAL_REASON = {"daily_limit": "budget", "daily_usd": "budget", "domain_recent": "recent", "email_recent": "recent"}
 
 
-def section(status: str, lang: str, reason: str | None = None, **data) -> dict:
+def section(status: str, lang: str, reason: str | None = None, /, **data) -> dict:
     return {"status": status, "reason": reason, "message": text(lang, f"reason_{reason}") if reason else None, **data}
 
 
