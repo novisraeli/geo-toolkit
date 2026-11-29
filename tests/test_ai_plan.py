@@ -571,3 +571,52 @@ def test_cached_ignores_broken_rows(budget):
     plan_id = budget.reserve("classerica.com", "he", 0.0)
     budget.finish(plan_id, status="done", plan={"summary": "x"})           # not a whole plan
     assert budget.cached("classerica.com", "he") is None and budget.cached("", "he") is None
+
+
+# ------------------------------------------------------- the website's v1 analysis shape
+
+COMPETITORS_HE = ["עוגות 2000", "א.ב. עוגות", "עוגות פלוס", "עוגות אקספרס", "עוגות ישראל"]
+
+
+def test_api_v1_analysis_demo_plan_in_hebrew():
+    a = load("analysis_api_v1_he")
+    result = plan.generate_plan(a, lang="he")
+    check_shape(result)
+    assert [s["title"] for s in result["steps"]] == [i["title"] for i in a["insights"][:5]]
+    assert result["summary"].startswith("האתר של מאפיית השקד קיבל 68 מתוך 100 במוכנות לעוזרי AI, ו-59 מתוך 100")
+    assert "בבדיקת ה-AI לדוגמה" in result["summary"]
+    for name in COMPETITORS_HE + ["easy.co.il", "zap.co.il"]:
+        assert name not in all_text(result)
+
+
+def test_api_v1_analysis_english_plan_from_hebrew_insights():
+    result = plan.generate_plan(load("analysis_api_v1_he"), lang="en")
+    check_shape(result)
+    titles = [s["title"] for s in result["steps"]]
+    assert titles[:2] == ["List your opening hours on the site",              # 'geo:hours' -> catalogue 'hours'
+                          "Describe your business in code AI tools read (schema.org)"]
+    assert result["summary"].startswith("Your website scored 68 out of 100")  # Hebrew-only name left out
+    assert not hebrew(all_text(result))
+
+
+def test_api_v1_analysis_facts_sent_to_the_model():
+    _, fake = live(analysis="analysis_api_v1_he", reply=load("response_plan_he"))
+    data, user = fake.data, fake.user
+    assert data["business"]["platform"] == "אתר מותאם אישית או פלטפורמה לא מזוהה"
+    assert data["business"]["domain"] == "demo-bakery.co.il" and data["scores"]["ai_presence"] == 33
+    assert [i["id"] for i in data["insights"]][:3] == ["geo:hours", "geo:schema", "geo:crawlers"]
+    assert len(data["insights"]) == plan.MAX_INSIGHTS
+    ai = data["ai_presence"]
+    assert ai["verdict"] == "sometimes" and ai["sample_data"] is True and ai["answers"] == 8
+    assert ai["per_assistant"][0] == {"assistant": "Gemini", "recommendation_questions": 3, "recommended_you": 1,
+                                      "cited_your_site": 1, "knew_your_name": True}
+    for name in COMPETITORS_HE + ["easy.co.il", "facebook.com", "zap.co.il"]:
+        assert name not in user
+    assert "[עסק אחר]" in user and "[קישור הוסר]" in user
+
+
+def test_ai_presence_that_did_not_run_is_left_out():
+    a = load("analysis_api_v1_he")
+    a["sections"]["ai_presence"]["status"] = "skipped"
+    assert plan.plan_facts(a, "he")["ai_presence"] is None
+    assert "בבדיקת ה-AI" not in plan.generate_plan(a, lang="he")["summary"]

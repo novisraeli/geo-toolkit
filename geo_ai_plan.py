@@ -278,9 +278,19 @@ def _dict(value) -> dict:
     return value if isinstance(value, dict) else {}
 
 
+def _is_num(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and value == value
+
+
+def _bare(iid: str) -> str:
+    """'geo:hours' -> 'hours' (the API prefixes insight ids with their source)."""
+    return iid.rsplit(":", 1)[-1]
+
+
 def _score(value):
-    if isinstance(value, dict):
-        value = value.get("score", value.get("value"))
+    if isinstance(value, dict):          # {"score": 72}, or the API's {"mention_rate": 0.33, ...} -> 33
+        rate = value.get("mention_rate")
+        value = value.get("score", value.get("value", rate * 100 if _is_num(rate) and 0 <= rate <= 1 else None))
     if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
         return None
     return int(round(max(0.0, min(100.0, float(value)))))
@@ -328,7 +338,8 @@ def read_business(analysis: dict, lang: str, guard: dict | None = None) -> dict:
     def pick(*keys, limit=80):
         for k in keys:
             v = b.get(k)
-            v = _dict(v).get(lang) or _dict(v).get("en") if isinstance(v, dict) else v
+            if isinstance(v, dict):         # {"he": .., "en": ..} or the API's platform {"id", "name"}
+                v = v.get(lang) or v.get("en") or v.get("name") or v.get("id")
             if isinstance(v, str) and safe_fact(v, limit, guard):
                 return safe_fact(v, limit, guard)
         return ""
@@ -336,7 +347,7 @@ def read_business(analysis: dict, lang: str, guard: dict | None = None) -> dict:
     return {"name": name, "name_he": pick("name_he"), "name_en": pick("name_en"),
             "category": pick(f"category_{lang}", "category"), "city": pick(f"city_{lang}", "city", limit=60),
             "country": pick("country", limit=10), "profile": pick("profile", limit=30),
-            "platform": pick("platform", limit=30), "domain": own_domain(analysis)}
+            "platform": pick("platform", limit=60), "domain": own_domain(analysis)}
 
 
 def read_insights(analysis: dict, lang: str, guard: dict | None = None) -> list[dict]:
@@ -346,12 +357,12 @@ def read_insights(analysis: dict, lang: str, guard: dict | None = None) -> list[
     for item in analysis.get("insights") or []:
         if not isinstance(item, dict):
             continue
-        iid = re.sub(r"[^a-z0-9_.-]", "", str(item.get("id") or "").lower())[:40] or f"insight_{len(out) + 1}"
+        iid = re.sub(r"[^a-z0-9_.:-]", "", str(item.get("id") or "").lower())[:40] or f"insight_{len(out) + 1}"
         if iid in seen:
             continue
         fields = {k: _localized(item, k, lang) for k in ("title", "why", "how")}
         fields["how"] = fields["how"] or _localized(item, "fix", lang)
-        entry = F.FIX_TEXT.get(iid)
+        entry = F.FIX_TEXT.get(_bare(iid))
         if entry and not all(fits_lang(v, lang) for v in fields.values() if v):
             fields = dict(zip(("title", "why", "how"), entry[2 if lang == "he" else 1]))
         fields = {k: safe_fact(v, 160 if k == "title" else LIMITS[k], guard) for k, v in fields.items()}
@@ -371,7 +382,7 @@ def read_insights(analysis: dict, lang: str, guard: dict | None = None) -> list[
 def competitor_names(analysis: dict) -> list[str]:
     """Names of other businesses the AI answers mentioned (third-party text: never sent to the model)."""
     ai, names = ai_section(analysis), []
-    for c in ai.get("competitors_named") or []:
+    for c in (ai.get("competitors_named") or []) + (ai.get("competitors") or []):
         names.append(c.get("name") if isinstance(c, dict) else c)
     for a in ai.get("answers") or []:
         names += list(_dict(a).get("others") or [])
@@ -382,15 +393,19 @@ def competitor_names(analysis: dict) -> list[str]:
 def read_ai_presence(analysis: dict, lang: str, guard: dict | None = None) -> dict | None:
     """Only counts, flags and assistant labels: no AI answer text, competitor names or cited domains."""
     ai = ai_section(analysis)
-    if not ai or ai.get("refused") or ai.get("ok") is False:
+    if not ai or ai.get("refused") or ai.get("ok") is False or ai.get("status") not in (None, "done"):
         return None
     overall = _dict(ai.get("overall"))
     verdict = str(overall.get("verdict") or ai.get("verdict") or "")
-    rate, answers = overall.get("mention_rate"), overall.get("answers")
+    rate = overall.get("mention_rate", ai.get("mention_rate"))
+    engines = [_dict(e) for e in (list(_dict(ai.get("per_engine")).values()) + list(ai.get("engines") or []))]
+    answers = overall.get("answers")
+    if not isinstance(answers, int) or isinstance(answers, bool):
+        answers = sum(e["asked"] for e in engines if isinstance(e.get("asked"), int)) or len(ai.get("answers") or [])
     sources = [s for s in ai.get("sources") or [] if isinstance(s, dict)]
     per = []
-    for e in _dict(ai.get("per_engine")).values():
-        e = _dict(e)
+    for e in engines:                    # geo_ai_light's per_engine dict, or the API's engines list
+        e = {**e, "recommended_count": e.get("recommended_count", e.get("recommended"))}
         per.append({"assistant": safe_fact(e.get("label"), 20, guard),
                     **{out: e.get(k) for out, k in (("recommendation_questions", "discovery_asked"),
                                                     ("recommended_you", "recommended_count"),
@@ -401,7 +416,7 @@ def read_ai_presence(analysis: dict, lang: str, guard: dict | None = None) -> di
             "verdict": verdict if verdict in ("visible", "sometimes", "not_visible", "no_category") else "",
             "mention_rate": round(float(rate), 2) if isinstance(rate, (int, float)) and not isinstance(rate, bool)
             else None,
-            "answers": answers if isinstance(answers, int) and not isinstance(answers, bool) else 0,
+            "answers": answers,
             "other_businesses_named": len(competitor_names(analysis)),
             "other_sites_cited": sum(1 for s in sources if not s.get("own")),
             "own_site_cited": any(bool(s.get("own")) for s in sources),
@@ -441,7 +456,8 @@ def _step(item: dict) -> dict:
 
 def template_summary(facts: dict, steps: list[dict], lang: str) -> str:
     name, scores, ai = facts["business"]["name"], facts["scores"], facts.get("ai_presence")
-    who = text(lang, "of", name=name) if name else text(lang, "you")
+    named = name and (lang == "he" or fits_lang(name, lang))     # no Hebrew-only name in an English sentence
+    who = text(lang, "of", name=name) if named else text(lang, "you")
     if scores.get("geo") is not None:
         first = text(lang, "score", who=cap(who), geo=scores["geo"])
         if scores.get("seo") is not None:
@@ -466,7 +482,7 @@ def template_plan(facts: dict, lang: str, done=()) -> dict:
             if i["id"] not in done and fits_lang(" ".join((i["title"], i["why"], i["how"])), lang)]
     steps = [_step(i) for i in pool[:MAX_STEPS]]
     used = {i["id"] for i in pool[:MAX_STEPS]}
-    seen = {i["id"] for i in pool} | set(done)
+    seen = {_bare(i["id"]) for i in pool} | {_bare(d) for d in done}
     for g in _general(lang):
         if len(steps) < MIN_STEPS and not COVERS.get(g["id"], set()) & seen:
             steps.append(_step(g))

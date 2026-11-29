@@ -1,0 +1,298 @@
+{
+ "id": "exampleBakery01",
+ "status": "done",
+ "lang": "he",
+ "url": "https://demo-bakery.co.il/",
+ "business": {
+  "name": "מאפיית השקד",
+  "name_he": "מאפיית השקד",
+  "name_en": null,
+  "category": "מאפייה",
+  "city": "רעננה",
+  "country": "IL",
+  "phone": "09-765-4321",
+  "email": null,
+  "domain": "demo-bakery.co.il",
+  "profile": "restaurant",
+  "profile_label": "מסעדה, בית קפה או מאפייה",
+  "profile_reason": "זוהה: מסעדה, בית קפה או מאפייה, לפי המילים “מאפייה”, “מאפיית” ו“התפריט שלנו” באתר.",
+  "platform": {
+   "id": "custom",
+   "name": "אתר מותאם אישית או פלטפורמה לא מזוהה",
+   "seo_plugin": null
+  }
+ },
+ "scores": {
+  "geo": 68,
+  "seo": 59,
+  "ai_presence": {
+   "mention_rate": 0.33,
+   "verdict": "sometimes",
+   "demo": true
+  }
+ },
+ "insights": [
+  {
+   "id": "geo:hours",
+   "source": "geo",
+   "title": "לפרסם שעות פתיחה באתר",
+   "why": "'האם הם פתוחים עכשיו?' היא שאלה נפוצה, וכלי בינה מלאכותית עונים עליה מתוך האתר שלכם.",
+   "how": "כתבו את השעות לכל יום בפוטר או בעמוד יצירת הקשר, זהות לשעות בגוגל.",
+   "impact": "high",
+   "effort": "easy",
+   "priority": 1,
+   "rank_score": 3.0,
+   "where_to_put": [
+    "ערכו את הטקסט של העמוד בעורך האתר, או שלחו את הטקסט למפתח/ת."
+   ],
+   "evidence": "לא מצאנו שעות פתיחה בעמודים שבדקנו.",
+   "status": "fail",
+   "related": [],
+   "demo": false
+  },
+  {
+   "id": "geo:schema",
+   "source": "geo",
+   "title": "לתאר את העסק בקוד שכלי בינה מלאכותית קוראים (schema.org)",
+   "why": "נתונים מובנים מוסרים לכלי הבינה המלאכותית את השם, הכתובת, הטלפון והשעות בלי לנחש.",
+   "how": "הדביקו את הקוד המוכן שלמטה ב-head של האתר. קודם החליפו כל [FILL IN: ...].",
+   "impact": "high",
+   "effort": "easy",
+   "priority": 2,
+   "rank_score": 3.0,
+   "where_to_put": [
+    "בקשו מהמפתח/ת להדביק את הקוד בתוך ה-head של דף הבית (אפשר גם בכל העמודים)."
+   ],
+   "evidence": "לא נמצאו נתוני עסק (schema.org LocalBusiness).",
+   "status": "fail",
+   "related": [
+    "seo:structured_data"
+   ],
+   "demo": false
+  },
+  {
+   "id": "geo:crawlers",
+   "source": "geo",
+   "title": "לאפשר לכלי חיפוש של בינה מלאכותית לקרוא את האתר (robots.txt)",
+   "why": "קובץ robots.txt שלכם חוסם את הסורקים של ChatGPT, Claude, Perplexity או גוגל, ולכן הם לא יכולים לקרוא את האתר, לצטט אותו או להמליץ עליכם.",
+   "how": "החליפו את robots.txt בקובץ המוצע למטה. הוא שומר את כל הכללים הקיימים ורק מכניס את סורקי החיפוש של הבינה המלאכותית.",
+   "impact": "medium",
+   "effort": "easy",
+   "priority": 3,
+   "rank_score": 2.0,
+   "where_to_put": [
+    "העלו את הקובץ בשם robots.txt לתיקייה הראשית של האתר (הוא צריך להיפתח בכתובת yoursite/robots.txt), או שלחו אותו למפתח/ת."
+   ],
+   "evidence": "קובץ robots.txt שלכם חוסם את: PerplexityBot.",
+   "status": "warn",
+   "related": [],
+   "demo": false
+  },
+  {
+   "id": "geo:services",
+   "source": "geo",
+   "title": "לתאר כל שירות במילים פשוטות",
+   "why": "כלי בינה מלאכותית מתאימים עסקים לבקשות ספציפיות. שירות שלא כתוב באתר לא יותאם.",
+   "how": "צרו עמוד שירותים עם כותרת ופסקה קצרה לכל שירות.",
+   "impact": "high",
+   "effort": "medium",
+   "priority": 4,
+   "rank_score": 1.8,
+   "where_to_put": [
+    "ערכו את הטקסט של העמוד בעורך האתר, או שלחו את הטקסט למפתח/ת."
+   ],
+   "evidence": "לא מצאנו חלק ברור שמפרט שירותים או מוצרים.",
+   "status": "fail",
+   "related": [],
+   "demo": false
+  },
+  {
+   "id": "seo:title",
+   "source": "seo",
+   "title": "לכתוב לכל עמוד כותרת ברורה (title)",
+   "why": "הכותרת היא השורה הכחולה שאנשים לוחצים עליה בגוגל, והדבר הראשון שמנועי חיפוש וכלי AI קוראים על העמוד.",
+   "how": "תנו לכל עמוד כותרת משלו, באורך 30-60 תווים בערך: מה העמוד מציע, ואחר כך שם העסק. לדוגמה: „עוגות חתונה בחיפה | המאפייה של דנה”. זה נמצא בהגדרות ה-SEO של כל עמוד.",
+   "impact": "medium",
+   "effort": "easy",
+   "priority": 5,
+   "rank_score": 1.4,
+   "where_to_put": [
+    "בקשו מהמפתח/ת לעדכן את התגיות <title> ו-<meta name=\"description\"> של דף הבית."
+   ],
+   "evidence": "כותרת דף הבית: „מאפיית השקד | לחם ומאפים טריים ברעננה” (37 תווים). כותרת קצרה (פחות מ-30 תווים): /contact, /about, /faq.",
+   "status": "warn",
+   "related": [],
+   "demo": false
+  },
+  {
+   "id": "geo:llms",
+   "source": "geo",
+   "title": "להוסיף קובץ llms.txt (לא חובה)",
+   "why": "llms.txt הוא תקציר קצר של האתר עבור כלי בינה מלאכותית. זה תקן ניסיוני, ועדיין אין הוכחה ברורה שהם משתמשים בו.",
+   "how": "העלו את הטיוטה שלמטה כקובץ llms.txt לתיקייה הראשית של האתר, אם הפלטפורמה מאפשרת.",
+   "impact": "low",
+   "effort": "easy",
+   "priority": 15,
+   "rank_score": 1.0,
+   "where_to_put": [
+    "העלו את הקובץ בשם llms.txt לתיקייה הראשית של האתר (הוא צריך להיפתח בכתובת yoursite/llms.txt)."
+   ],
+   "evidence": "אין קובץ llms.txt.",
+   "status": "optional",
+   "related": [],
+   "demo": false
+  },
+  {
+   "id": "ai_presence:src",
+   "source": "ai_presence",
+   "title": "להופיע באתרים שעוזרי AI נשענים עליהם",
+   "why": "עוזרי AI מצטטים מדריכים, אתרי ביקורות ורשימות. עסק שמופיע שם מומלץ יותר.",
+   "how": "פתחו או עדכנו פרופיל באתרים האלה, עם אותו שם, טלפון וכתובת כמו באתר שלכם, ובקשו מלקוחות מרוצים לכתוב ביקורת: easy.co.il, facebook.com, d.co.il, zap.co.il.",
+   "impact": "medium",
+   "effort": "medium",
+   "priority": 16,
+   "rank_score": 1.08,
+   "where_to_put": null,
+   "evidence": "מקורות שצוטטו: easy.co.il (7), facebook.com (6), d.co.il (5), zap.co.il (3).",
+   "status": "warn",
+   "related": [],
+   "demo": true
+  },
+  {
+   "id": "ai_presence:comp",
+   "source": "ai_presence",
+   "title": "עוזרי AI ממליצים על עסקים אחרים במקומכם",
+   "why": "כשלקוחות שואלים עוזר AI על מאפייה, הם מקבלים שמות של עסקים אחרים ולא את שלכם.",
+   "how": "תקנו קודם את בעיות ה-GEO שברשימה (מה אתם עושים, איפה ולמי, כתוב בבירור באתר), ודאגו שתופיעו באתרים שעוזרי ה-AI נשענים עליהם.",
+   "impact": "medium",
+   "effort": "hard",
+   "priority": 17,
+   "rank_score": 0.63,
+   "where_to_put": null,
+   "evidence": "הומלצתם ב-2 מתוך 6 תשובות. הוזכרו במקומכם: עוגות 2000, עוגות ישראל, עוגות פלוס, א.ב. עוגות.",
+   "status": "warn",
+   "related": [],
+   "demo": true
+  },
+  {
+   "id": "ai_presence:own",
+   "source": "ai_presence",
+   "title": "להפוך את האתר למקור שעוזרי AI מצטטים",
+   "why": "כשהאתר שלכם מצוטט, עוזר ה-AI מקשר אליכם ומשתמש בפרטים הנכונים.",
+   "how": "כתבו בטקסט של האתר את השירותים או המוצרים, אזור השירות ופרטי הקשר, והוסיפו עמוד שאלות נפוצות עם תשובות קצרות.",
+   "impact": "low",
+   "effort": "medium",
+   "priority": 18,
+   "rank_score": 0.54,
+   "where_to_put": null,
+   "evidence": "האתר שלכם צוטט ב-2 מתוך 8 תשובות.",
+   "status": "warn",
+   "related": [],
+   "demo": true
+  }
+ ],
+ "sections": {
+  "geo": {
+   "status": "done"
+  },
+  "seo": {
+   "status": "done"
+  },
+  "ai_presence": {
+   "status": "done",
+   "reason": null,
+   "message": null,
+   "demo": true,
+   "questions_lang": "he",
+   "mention_rate": 0.33,
+   "verdict": "sometimes",
+   "verdict_text": "עוזרי ה-AI המליצו עליכם בחלק מהתשובות, אבל לא ברובן.",
+   "summary": [
+    "עוזרי ה-AI המליצו על 4 עסקים אחרים, אבל לא עליכם: עוגות 2000, עוגות ישראל, עוגות פלוס, א.ב. עוגות.",
+    "עוזרי ה-AI נשענו על האתרים האלה: easy.co.il, facebook.com, d.co.il. כדאי לדאוג שתופיעו שם (רישום, ביקורות או כתבה).",
+    "האתר שלכם צוטט כמקור רק ב-2 מתוך 8 תשובות. טקסט ברור על השירותים, אזור השירות ופרטי הקשר יעזור לעוזרי AI לצטט אתכם יותר."
+   ],
+   "engines": [
+    {
+     "id": "gemini",
+     "label": "Gemini",
+     "asked": 4,
+     "mentioned": 2,
+     "recommended": 1,
+     "discovery_asked": 3,
+     "cited_own_site": 1,
+     "best_rank": 3,
+     "brand_known": true,
+     "errors": 0
+    },
+    {
+     "id": "perplexity",
+     "label": "Perplexity",
+     "asked": 4,
+     "mentioned": 2,
+     "recommended": 1,
+     "discovery_asked": 3,
+     "cited_own_site": 1,
+     "best_rank": 2,
+     "brand_known": true,
+     "errors": 0
+    }
+   ],
+   "competitors": [
+    {
+     "name": "עוגות 2000",
+     "count": 7
+    },
+    {
+     "name": "א.ב. עוגות",
+     "count": 5
+    },
+    {
+     "name": "עוגות פלוס",
+     "count": 5
+    },
+    {
+     "name": "עוגות אקספרס",
+     "count": 4
+    },
+    {
+     "name": "עוגות ישראל",
+     "count": 3
+    }
+   ],
+   "sources": [
+    {
+     "domain": "easy.co.il",
+     "count": 7,
+     "own": false
+    },
+    {
+     "domain": "facebook.com",
+     "count": 6,
+     "own": false
+    },
+    {
+     "domain": "d.co.il",
+     "count": 5,
+     "own": false
+    },
+    {
+     "domain": "zap.co.il",
+     "count": 3,
+     "own": false
+    },
+    {
+     "domain": "b144.co.il",
+     "count": 3,
+     "own": false
+    },
+    {
+     "domain": "demo-bakery.co.il",
+     "count": 2,
+     "own": true
+    }
+   ],
+   "cost_estimate_usd": 0.0
+  }
+ }
+}
