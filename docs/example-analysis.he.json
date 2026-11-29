@@ -1,0 +1,1442 @@
+{
+  "id": "exampleBakery01",
+  "status": "done",
+  "lang": "he",
+  "url": "https://demo-bakery.co.il/",
+  "final_url": "https://demo-bakery.co.il/",
+  "created_at": "2026-11-29T09:00:00Z",
+  "updated_at": "2026-11-29T09:00:00Z",
+  "progress": [
+    {
+      "id": "fetch",
+      "state": "done",
+      "label": "קוראים את האתר"
+    },
+    {
+      "id": "geo",
+      "state": "done",
+      "label": "בודקים גישה של סורקי AI ואת פרטי העסק"
+    },
+    {
+      "id": "seo",
+      "state": "done",
+      "label": "בודקים יסודות SEO"
+    },
+    {
+      "id": "speed",
+      "state": "done",
+      "label": "מודדים מהירות (Google PageSpeed)"
+    },
+    {
+      "id": "ai_presence",
+      "state": "done",
+      "label": "בודקים אם עוזרי AI ממליצים עליכם"
+    },
+    {
+      "id": "ai_plan",
+      "state": "done",
+      "label": "כותבים תוכנית GEO אישית"
+    }
+  ],
+  "error": null,
+  "business": {
+    "name": "מאפיית השקד",
+    "name_he": "מאפיית השקד",
+    "name_en": null,
+    "category": "מאפייה",
+    "city": "רעננה",
+    "country": "IL",
+    "phone": "09-765-4321",
+    "email": null,
+    "domain": "demo-bakery.co.il",
+    "profile": "restaurant",
+    "profile_label": "מסעדה, בית קפה או מאפייה",
+    "profile_reason": "זוהה: מסעדה, בית קפה או מאפייה, לפי המילים “מאפייה”, “מאפיית” ו“התפריט שלנו” באתר.",
+    "platform": {
+      "id": "custom",
+      "name": "אתר מותאם אישית או פלטפורמה לא מזוהה",
+      "seo_plugin": null
+    }
+  },
+  "scores": {
+    "geo": 68,
+    "seo": 59,
+    "ai_presence": {
+      "mention_rate": 0.33,
+      "verdict": "sometimes",
+      "demo": true
+    }
+  },
+  "insights": [
+    {
+      "id": "geo:hours",
+      "source": "geo",
+      "title": "לפרסם שעות פתיחה באתר",
+      "why": "'האם הם פתוחים עכשיו?' היא שאלה נפוצה, וכלי בינה מלאכותית עונים עליה מתוך האתר שלכם.",
+      "how": "כתבו את השעות לכל יום בפוטר או בעמוד יצירת הקשר, זהות לשעות בגוגל.",
+      "impact": "high",
+      "effort": "easy",
+      "priority": 1,
+      "rank_score": 3.0,
+      "snippet": null,
+      "where_to_put": [
+        "ערכו את הטקסט של העמוד בעורך האתר, או שלחו את הטקסט למפתח/ת."
+      ],
+      "evidence": "לא מצאנו שעות פתיחה בעמודים שבדקנו.",
+      "status": "fail",
+      "related": [],
+      "demo": false
+    },
+    {
+      "id": "geo:schema",
+      "source": "geo",
+      "title": "לתאר את העסק בקוד שכלי בינה מלאכותית קוראים (schema.org)",
+      "why": "נתונים מובנים מוסרים לכלי הבינה המלאכותית את השם, הכתובת, הטלפון והשעות בלי לנחש.",
+      "how": "הדביקו את הקוד המוכן שלמטה ב-head של האתר. קודם החליפו כל [FILL IN: ...].",
+      "impact": "high",
+      "effort": "easy",
+      "priority": 2,
+      "rank_score": 3.0,
+      "snippet": {
+        "type": "json-ld",
+        "language": "code",
+        "dir": "ltr",
+        "code": "<script type=\"application/ld+json\">\n{\n  \"@context\": \"https://schema.org\",\n  \"@type\": \"Bakery\",\n  \"name\": \"מאפיית השקד\",\n  \"url\": \"https://demo-bakery.co.il/\",\n  \"image\": \"[FILL IN: קישור לתמונה של העסק]\",\n  \"description\": \"מאפייה שכונתית ברעננה: לחם מחמצת, חלות ועוגות שנאפים כל בוקר. משלוחים בשרון.\",\n  \"telephone\": \"+972-9-765-4321\",\n  \"address\": {\n    \"@type\": \"PostalAddress\",\n    \"streetAddress\": \"רחוב אחוזה 120\",\n    \"addressLocality\": \"רעננה\",\n    \"postalCode\": \"[FILL IN: מיקוד]\",\n    \"addressCountry\": \"IL\"\n  },\n  \"openingHours\": [\n    \"[FILL IN: שעות פתיחה בפורמט Su-Th 09:00-18:00]\"\n  ],\n  \"servesCuisine\": \"[FILL IN: סוג המטבח, למשל ים תיכוני]\",\n  \"menu\": \"https://demo-bakery.co.il/old-menu\",\n  \"acceptsReservations\": \"[FILL IN: true או false]\",\n  \"sameAs\": [\n    \"[FILL IN: קישורים לפרופיל העסק בגוגל, פייסבוק, אינסטגרם, לינקדאין]\"\n  ]\n}\n</script>"
+      },
+      "where_to_put": [
+        "בקשו מהמפתח/ת להדביק את הקוד בתוך ה-head של דף הבית (אפשר גם בכל העמודים)."
+      ],
+      "evidence": "לא נמצאו נתוני עסק (schema.org LocalBusiness).",
+      "status": "fail",
+      "related": [
+        "seo:structured_data"
+      ],
+      "demo": false
+    },
+    {
+      "id": "geo:crawlers",
+      "source": "geo",
+      "title": "לאפשר לכלי חיפוש של בינה מלאכותית לקרוא את האתר (robots.txt)",
+      "why": "קובץ robots.txt שלכם חוסם את הסורקים של ChatGPT, Claude, Perplexity או גוגל, ולכן הם לא יכולים לקרוא את האתר, לצטט אותו או להמליץ עליכם.",
+      "how": "החליפו את robots.txt בקובץ המוצע למטה. הוא שומר את כל הכללים הקיימים ורק מכניס את סורקי החיפוש של הבינה המלאכותית.",
+      "impact": "medium",
+      "effort": "easy",
+      "priority": 3,
+      "rank_score": 2.0,
+      "snippet": {
+        "type": "robots.txt",
+        "language": "code",
+        "dir": "ltr",
+        "code": "User-agent: *\nAllow: /\n\nUser-agent: PerplexityBot\n# [GEO audit] Disallow: /   (this blocked AI search tools)\n\nUser-agent: GPTBot\nDisallow: /\n\nSitemap: https://demo-bakery.co.il/sitemap.xml\n"
+      },
+      "where_to_put": [
+        "העלו את הקובץ בשם robots.txt לתיקייה הראשית של האתר (הוא צריך להיפתח בכתובת yoursite/robots.txt), או שלחו אותו למפתח/ת."
+      ],
+      "evidence": "קובץ robots.txt שלכם חוסם את: PerplexityBot.",
+      "status": "warn",
+      "related": [],
+      "demo": false
+    },
+    {
+      "id": "geo:services",
+      "source": "geo",
+      "title": "לתאר כל שירות במילים פשוטות",
+      "why": "כלי בינה מלאכותית מתאימים עסקים לבקשות ספציפיות. שירות שלא כתוב באתר לא יותאם.",
+      "how": "צרו עמוד שירותים עם כותרת ופסקה קצרה לכל שירות.",
+      "impact": "high",
+      "effort": "medium",
+      "priority": 4,
+      "rank_score": 1.8,
+      "snippet": null,
+      "where_to_put": [
+        "ערכו את הטקסט של העמוד בעורך האתר, או שלחו את הטקסט למפתח/ת."
+      ],
+      "evidence": "לא מצאנו חלק ברור שמפרט שירותים או מוצרים.",
+      "status": "fail",
+      "related": [],
+      "demo": false
+    },
+    {
+      "id": "seo:title",
+      "source": "seo",
+      "title": "לכתוב לכל עמוד כותרת ברורה (title)",
+      "why": "הכותרת היא השורה הכחולה שאנשים לוחצים עליה בגוגל, והדבר הראשון שמנועי חיפוש וכלי AI קוראים על העמוד.",
+      "how": "תנו לכל עמוד כותרת משלו, באורך 30-60 תווים בערך: מה העמוד מציע, ואחר כך שם העסק. לדוגמה: „עוגות חתונה בחיפה | המאפייה של דנה”. זה נמצא בהגדרות ה-SEO של כל עמוד.",
+      "impact": "medium",
+      "effort": "easy",
+      "priority": 5,
+      "rank_score": 1.4,
+      "snippet": null,
+      "where_to_put": [
+        "בקשו מהמפתח/ת לעדכן את התגיות <title> ו-<meta name=\"description\"> של דף הבית."
+      ],
+      "evidence": "כותרת דף הבית: „מאפיית השקד | לחם ומאפים טריים ברעננה” (37 תווים). כותרת קצרה (פחות מ-30 תווים): /contact, /about, /faq.",
+      "status": "warn",
+      "related": [],
+      "demo": false
+    },
+    {
+      "id": "geo:content",
+      "source": "geo",
+      "title": "להוסיף טקסט קריא לעמוד הבית",
+      "why": "רוב סורקי הבינה המלאכותית לא מריצים JavaScript. בלי טקסט קריא אין להם כמעט מה לומר עליכם.",
+      "how": "הוסיפו כמה פסקאות: מה אתם עושים, למי ואיפה.",
+      "impact": "medium",
+      "effort": "medium",
+      "priority": 6,
+      "rank_score": 1.2,
+      "snippet": null,
+      "where_to_put": [
+        "ערכו את הטקסט של העמוד בעורך האתר, או שלחו את הטקסט למפתח/ת."
+      ],
+      "evidence": "בדף הבית יש רק 101 מילים של טקסט קריא (0 סקריפטים בעמוד).",
+      "status": "warn",
+      "related": [
+        "seo:thin_content"
+      ],
+      "demo": false
+    },
+    {
+      "id": "ai_presence:src",
+      "source": "ai_presence",
+      "title": "להופיע באתרים שעוזרי AI נשענים עליהם",
+      "why": "עוזרי AI מצטטים מדריכים, אתרי ביקורות ורשימות. עסק שמופיע שם מומלץ יותר.",
+      "how": "פתחו או עדכנו פרופיל באתרים האלה, עם אותו שם, טלפון וכתובת כמו באתר שלכם, ובקשו מלקוחות מרוצים לכתוב ביקורת: easy.co.il, facebook.com, d.co.il, zap.co.il.",
+      "impact": "medium",
+      "effort": "medium",
+      "priority": 7,
+      "rank_score": 1.08,
+      "snippet": null,
+      "where_to_put": null,
+      "evidence": "מקורות שצוטטו: easy.co.il (7), facebook.com (6), d.co.il (5), zap.co.il (3).",
+      "status": "warn",
+      "related": [],
+      "demo": true
+    },
+    {
+      "id": "seo:headings",
+      "source": "seo",
+      "title": "לסדר את הכותרות בעמודים (H1 אחת, ואחריה H2)",
+      "why": "כותרת ה-H1 אומרת לגוגל על מה העמוד; כותרות מסודרות עוזרות לסרוק את העמוד בקלות.",
+      "how": "תנו לכל עמוד כותרת H1 אחת בדיוק שאומרת על מה העמוד (לדוגמה „קלסרים מתוצרת ישראל”). השתמשו ב-H2 לחלקי העמוד וב-H3 בתוכם, בלי לדלג על רמות.",
+      "impact": "low",
+      "effort": "easy",
+      "priority": 8,
+      "rank_score": 0.7,
+      "snippet": null,
+      "where_to_put": null,
+      "evidence": "עמודים שמדלגים על רמות כותרת (למשל מ-H2 ישר ל-H4): /faq.",
+      "status": "warn",
+      "related": [],
+      "demo": false
+    },
+    {
+      "id": "seo:meta_description",
+      "source": "seo",
+      "title": "לכתוב לכל עמוד תיאור (meta description)",
+      "why": "גוגל מציג אותו לרוב מתחת לכותרת בתוצאות החיפוש. תיאור ברור מביא יותר לחיצות.",
+      "how": "כתבו לכל עמוד תיאור של משפט או שניים (70-160 תווים בערך): מה אתם מציעים, איפה, ולמה כדאי לפנות אליכם. זה נמצא בהגדרות ה-SEO של כל עמוד.",
+      "impact": "low",
+      "effort": "easy",
+      "priority": 9,
+      "rank_score": 0.7,
+      "snippet": null,
+      "where_to_put": [
+        "בקשו מהמפתח/ת לעדכן את התגיות <title> ו-<meta name=\"description\"> של דף הבית."
+      ],
+      "evidence": "התיאור של דף הבית (76 תווים): „מאפייה שכונתית ברעננה: לחם מחמצת, חלות ועוגות שנאפים כל בוקר. משלוחים בשרון.” עמודים בלי תיאור: /contact, /about, /faq.",
+      "status": "warn",
+      "related": [],
+      "demo": false
+    },
+    {
+      "id": "seo:favicon",
+      "source": "seo",
+      "title": "להוסיף סמל אתר (favicon)",
+      "why": "גוגל מציג את הסמל ליד האתר בתוצאות בנייד; בלעדיו התוצאה נראית פחות אמינה.",
+      "how": "העלו סמל אתר ריבועי (לפחות 48×48 פיקסלים, למשל הלוגו) בהגדרות האתר.",
+      "impact": "low",
+      "effort": "easy",
+      "priority": 10,
+      "rank_score": 0.7,
+      "snippet": null,
+      "where_to_put": null,
+      "evidence": "דף הבית לא מגדיר סמל אתר (favicon).",
+      "status": "warn",
+      "related": [],
+      "demo": false
+    },
+    {
+      "id": "seo:social",
+      "source": "seo",
+      "title": "להוסיף תצוגה מקדימה לשיתוף ברשתות (Open Graph)",
+      "why": "התגיות האלה קובעות איזו כותרת, טקסט ותמונה יופיעו כששולחים קישור לאתר בוואטסאפ, בפייסבוק או בלינקדאין.",
+      "how": "הגדירו כותרת, תיאור ותמונה לשיתוף (1200×630 פיקסלים) בהגדרות ה-SEO או השיתוף ברשתות של האתר, והוסיפו twitter:card עם הערך summary_large_image.",
+      "impact": "low",
+      "effort": "easy",
+      "priority": 11,
+      "rank_score": 0.7,
+      "snippet": null,
+      "where_to_put": null,
+      "evidence": "אין בדף הבית תגיות תצוגה מקדימה (Open Graph), אז וואטסאפ ופייסבוק מנחשים את הכותרת והתמונה.",
+      "status": "fail",
+      "related": [],
+      "demo": false
+    },
+    {
+      "id": "ai_presence:comp",
+      "source": "ai_presence",
+      "title": "עוזרי AI ממליצים על עסקים אחרים במקומכם",
+      "why": "כשלקוחות שואלים עוזר AI על מאפייה, הם מקבלים שמות של עסקים אחרים ולא את שלכם.",
+      "how": "תקנו קודם את בעיות ה-GEO שברשימה (מה אתם עושים, איפה ולמי, כתוב בבירור באתר), ודאגו שתופיעו באתרים שעוזרי ה-AI נשענים עליהם.",
+      "impact": "medium",
+      "effort": "hard",
+      "priority": 12,
+      "rank_score": 0.63,
+      "snippet": null,
+      "where_to_put": null,
+      "evidence": "הומלצתם ב-2 מתוך 6 תשובות. הוזכרו במקומכם: עוגות 2000, עוגות ישראל, עוגות פלוס, א.ב. עוגות.",
+      "status": "warn",
+      "related": [],
+      "demo": true
+    },
+    {
+      "id": "geo:prices",
+      "source": "geo",
+      "title": "להציג מחירים התחלתיים או טווחי מחירים",
+      "why": "אנשים שואלים כלי בינה מלאכותית 'כמה זה עולה?'. קל יותר להמליץ על עסק שהמחירים שלו גלויים.",
+      "how": "הוסיפו מחירי 'החל מ-' או טווחי מחירים לשירותים העיקריים.",
+      "impact": "low",
+      "effort": "medium",
+      "priority": 13,
+      "rank_score": 0.6,
+      "snippet": null,
+      "where_to_put": null,
+      "evidence": "לא נמצאו מחירים.",
+      "status": "warn",
+      "related": [],
+      "demo": false
+    },
+    {
+      "id": "ai_presence:own",
+      "source": "ai_presence",
+      "title": "להפוך את האתר למקור שעוזרי AI מצטטים",
+      "why": "כשהאתר שלכם מצוטט, עוזר ה-AI מקשר אליכם ומשתמש בפרטים הנכונים.",
+      "how": "כתבו בטקסט של האתר את השירותים או המוצרים, אזור השירות ופרטי הקשר, והוסיפו עמוד שאלות נפוצות עם תשובות קצרות.",
+      "impact": "low",
+      "effort": "medium",
+      "priority": 14,
+      "rank_score": 0.54,
+      "snippet": null,
+      "where_to_put": null,
+      "evidence": "האתר שלכם צוטט ב-2 מתוך 8 תשובות.",
+      "status": "warn",
+      "related": [],
+      "demo": true
+    },
+    {
+      "id": "seo:speed",
+      "source": "seo",
+      "title": "להאיץ את האתר בנייד",
+      "why": "אתר איטי מאבד גולשים, ומהירות (Core Web Vitals) היא חלק מהדירוג של גוגל.",
+      "how": "התחילו מהפריטים שתחת „מה הכי מאט את העמוד”. בדרך כלל: לדחוס תמונות גדולות, להסיר אפליקציות ותוספים שלא בשימוש, ולוותר על סליידרים וחלונות קופצים כבדים במסך הראשון.",
+      "impact": "medium",
+      "effort": "hard",
+      "priority": 15,
+      "rank_score": 0.49,
+      "snippet": null,
+      "where_to_put": null,
+      "evidence": "ציון המהירות של גוגל בנייד: 62/100. Core Web Vitals של גולשים אמיתיים (העמוד הזה): לא עובר. לאתר לוקח 3.9 שניות להציג את התוכן הראשי בנייד; כדאי לשאוף לפחות מ-2.5 שניות. אצל גולשים אמיתיים (העמוד הזה, נתוני Chrome מ-28 הימים האחרונים): 3.1 שניות, דורש שיפור. תזוזת התוכן בזמן הטעינה בנייד: 0.12; כדא…",
+      "status": "warn",
+      "related": [
+        "seo:speed_lcp",
+        "seo:speed_cls"
+      ],
+      "demo": false
+    },
+    {
+      "id": "seo:canonical",
+      "source": "seo",
+      "title": "להגדיר כתובת קנונית לכל עמוד",
+      "why": "היא אומרת לגוגל איזו כתובת היא המקורית, כך שעותקים של העמוד לא מפצלים את הדירוג שלו.",
+      "how": "הפעילו תגיות canonical בהגדרות ה-SEO של האתר (רוב בוני האתרים ותוספי ה-SEO עושים את זה אוטומטית): כל עמוד צריך להפנות לכתובת https:// המלאה שלו באתר שלכם.",
+      "impact": "low",
+      "effort": "medium",
+      "priority": 16,
+      "rank_score": 0.42,
+      "snippet": null,
+      "where_to_put": null,
+      "evidence": "עמודים בלי תגית canonical: דף הבית, /contact, /about, /faq.",
+      "status": "warn",
+      "related": [],
+      "demo": false
+    },
+    {
+      "id": "geo:faq_schema",
+      "source": "geo",
+      "title": "לסמן את השאלות הנפוצות בקוד (FAQPage)",
+      "why": "השאלות הנפוצות קריאות, אבל סימון של כל שאלה ותשובה בקוד הופך אותן לחד-משמעיות עבור כלי בינה מלאכותית.",
+      "how": "הדביקו את קוד FAQPage שלמטה בעמוד השאלות. הוא בנוי מהשאלות והתשובות שכבר באתר.",
+      "impact": "low",
+      "effort": "easy",
+      "priority": 17,
+      "rank_score": 1.0,
+      "snippet": {
+        "type": "json-ld",
+        "language": "code",
+        "dir": "ltr",
+        "code": "<script type=\"application/ld+json\">\n{\n  \"@context\": \"https://schema.org\",\n  \"@type\": \"FAQPage\",\n  \"mainEntity\": [\n    {\n      \"@type\": \"Question\",\n      \"name\": \"האם יש לכם לחם ללא גלוטן?\",\n      \"acceptedAnswer\": {\n        \"@type\": \"Answer\",\n        \"text\": \"כן, בימי שלישי ושישי אנחנו אופים לחם כוסמין ולחם ללא גלוטן במגש נפרד. כדאי להזמין מראש בטלפון.\"\n      }\n    },\n    {\n      \"@type\": \"Question\",\n      \"name\": \"האם אתם עושים משלוחים?\",\n      \"acceptedAnswer\": {\n        \"@type\": \"Answer\",\n        \"text\": \"כן, לרעננה, כפר סבא, הוד השרון והרצליה. משלוח שמגיע עד הצהריים צריך להזמין עד שמונה בבוקר.\"\n      }\n    },\n    {\n      \"@type\": \"Question\",\n      \"name\": \"אפשר להזמין עוגת יום הולדת מעוצבת?\",\n      \"acceptedAnswer\": {\n        \"@type\": \"Answer\",\n        \"text\": \"בהחלט. שלחו לנו בוואטסאפ את הרעיון ואת מספר הסועדים ונחזור אליכם עם הצעה תוך יום עבודה.\"\n      }\n    }\n  ]\n}\n</script>"
+      },
+      "where_to_put": [
+        "בקשו מהמפתח/ת להדביק את הקוד בתוך ה-head של דף הבית (אפשר גם בכל העמודים)."
+      ],
+      "evidence": "נמצאו 3 שאלות עם תשובות (למשל בעמוד https://demo-bakery.co.il/faq).",
+      "status": "optional",
+      "related": [],
+      "demo": false
+    },
+    {
+      "id": "geo:llms",
+      "source": "geo",
+      "title": "להוסיף קובץ llms.txt (לא חובה)",
+      "why": "llms.txt הוא תקציר קצר של האתר עבור כלי בינה מלאכותית. זה תקן ניסיוני, ועדיין אין הוכחה ברורה שהם משתמשים בו.",
+      "how": "העלו את הטיוטה שלמטה כקובץ llms.txt לתיקייה הראשית של האתר, אם הפלטפורמה מאפשרת.",
+      "impact": "low",
+      "effort": "easy",
+      "priority": 18,
+      "rank_score": 1.0,
+      "snippet": {
+        "type": "llms.txt",
+        "language": "he",
+        "dir": "rtl",
+        "code": "# מאפיית השקד\n\n> מאפייה שכונתית ברעננה: לחם מחמצת, חלות ועוגות שנאפים כל בוקר. משלוחים בשרון.\n\n## פרטי קשר\n- טלפון: 09-765-4321\n- וואטסאפ: https://wa.me/972501234567\n- כתובת: רחוב אחוזה 120, רעננה\n\n## עמודים חשובים\n- [צור קשר](https://demo-bakery.co.il/contact)\n- [אודות](https://demo-bakery.co.il/about)\n- [שאלות נפוצות](https://demo-bakery.co.il/faq)\n"
+      },
+      "where_to_put": [
+        "העלו את הקובץ בשם llms.txt לתיקייה הראשית של האתר (הוא צריך להיפתח בכתובת yoursite/llms.txt)."
+      ],
+      "evidence": "אין קובץ llms.txt.",
+      "status": "optional",
+      "related": [],
+      "demo": false
+    }
+  ],
+  "sections": {
+    "geo": {
+      "status": "done",
+      "reason": null,
+      "message": null,
+      "score": 68,
+      "profile": {
+        "id": "restaurant",
+        "label": "מסעדה, בית קפה או מאפייה",
+        "source": "detected",
+        "reason": "זוהה: מסעדה, בית קפה או מאפייה, לפי המילים “מאפייה”, “מאפיית” ו“התפריט שלנו” באתר."
+      },
+      "platform": {
+        "id": "custom",
+        "name": "אתר מותאם אישית או פלטפורמה לא מזוהה",
+        "seo_plugin": null
+      },
+      "checks": [
+        {
+          "id": "crawlers",
+          "status": "warn",
+          "status_label": "חלקי",
+          "title": "כלי AI וחיפוש יכולים לקרוא את האתר",
+          "found": "קובץ robots.txt שלכם חוסם את: PerplexityBot.",
+          "why": "כלי שנחסם לא יכול לקרוא את העמודים שלכם, ולכן הוא לא ימליץ עליכם ולא יקשר אליכם.",
+          "fix": "עדכנו את robots.txt כך שהסורקים האלה יורשו. בקשו ממי שמנהל את האתר; בדרך כלל זה שינוי של שורה אחת לכל סורק.",
+          "weight": 10.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": "User-agent: *\nAllow: /\n\nUser-agent: PerplexityBot\n# [GEO audit] Disallow: /   (this blocked AI search tools)\n\nUser-agent: GPTBot\nDisallow: /\n\nSitemap: https://demo-bakery.co.il/sitemap.xml\n",
+          "group": null
+        },
+        {
+          "id": "training",
+          "status": "info",
+          "status_label": "לידיעה",
+          "title": "סורקים שאוספים מידע לאימון AI",
+          "found": "חסומים: GPTBot.",
+          "why": "",
+          "fix": "זו החלטה עסקית. חסימת סורקי אימון לא מונעת מכלי חיפוש של AI לצטט אתכם.",
+          "weight": 0.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": null
+        },
+        {
+          "id": "crawler_view",
+          "status": "pass",
+          "status_label": "תקין",
+          "title": "סורקי AI רואים את אותו האתר שהלקוחות רואים",
+          "found": "הסורקים של ChatGPT, Claude ו-Perplexity מקבלים את אותו דף בית שהמבקרים שלכם רואים.",
+          "why": "",
+          "fix": "",
+          "weight": 8.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": null
+        },
+        {
+          "id": "content",
+          "status": "warn",
+          "status_label": "חלקי",
+          "title": "הטקסט בדף הבית קריא לכלי AI",
+          "found": "בדף הבית יש רק 101 מילים של טקסט קריא (0 סקריפטים בעמוד).",
+          "why": "הרבה סורקי AI לא מריצים JavaScript. אם הטקסט מופיע רק אחרי שסקריפטים רצים, או שיש מעט ממנו, לכלי AI כמעט אין עם מה לעבוד.",
+          "fix": "הוסיפו לדף הבית כמה פסקאות ברורות: מה אתם עושים, למי, ואיפה. אם מערכת האתר טוענת את הטקסט עם JavaScript, שאלו את המפתח על הצגה מהשרת (server-side rendering).",
+          "weight": 9.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": null
+        },
+        {
+          "id": "schema",
+          "status": "fail",
+          "status_label": "חסר",
+          "title": "פרטי העסק מסומנים למכונות (schema.org)",
+          "found": "לא נמצאו נתוני עסק (schema.org LocalBusiness).",
+          "why": "נתונים מסומנים מאפשרים לכלי AI לקרוא את השם, הכתובת, הטלפון והשעות שלכם בלי לנחש.",
+          "fix": "הוסיפו נתוני עסק לדף הבית (יש קוד מוכן להתחלה בדוח). לתוספי SEO של וורדפרס, ל-Wix ול-Squarespace יש גם הגדרות לפרטי העסק.",
+          "weight": 8.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": "<script type=\"application/ld+json\">\n{\n  \"@context\": \"https://schema.org\",\n  \"@type\": \"Bakery\",\n  \"name\": \"מאפיית השקד\",\n  \"url\": \"https://demo-bakery.co.il/\",\n  \"image\": \"[FILL IN: קישור לתמונה של העסק]\",\n  \"description\": \"מאפייה שכונתית ברעננה: לחם מחמצת, חלות ועוגות שנאפים כל בוקר. משלוחים בשרון.\",\n  \"telephone\": \"+972-9-765-4321\",\n  \"address\": {\n    \"@type\": \"PostalAddress\",\n    \"streetAddress\": \"רחוב אחוזה 120\",\n    \"addressLocality\": \"רעננה\",\n    \"postalCode\": \"[FILL IN: מיקוד]\",\n    \"addressCountry\": \"IL\"\n  },\n  \"openingHours\": [\n    \"[FILL IN: שעות פתיחה בפורמט Su-Th 09:00-18:00]\"\n  ],\n  \"servesCuisine\": \"[FILL IN: סוג המטבח, למשל ים תיכוני]\",\n  \"menu\": \"https://demo-bakery.co.il/old-menu\",\n  \"acceptsReservations\": \"[FILL IN: true או false]\",\n  \"sameAs\": [\n    \"[FILL IN: קישורים לפרופיל העסק בגוגל, פייסבוק, אינסטגרם, לינקדאין]\"\n  ]\n}\n</script>",
+          "group": null
+        },
+        {
+          "id": "name_in_text",
+          "status": "pass",
+          "status_label": "תקין",
+          "title": "שם העסק כתוב בטקסט של האתר",
+          "found": "השם בעברית “מאפיית השקד” מופיע בכותרות העמודים, הכותרות והטקסט.",
+          "why": "",
+          "fix": "",
+          "weight": 5.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": null
+        },
+        {
+          "id": "phone",
+          "status": "pass",
+          "status_label": "תקין",
+          "title": "קל למצוא את מספר הטלפון",
+          "found": "נמצא מספר טלפון כקישור חיוג (097654321).",
+          "why": "",
+          "fix": "",
+          "weight": 8.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": null
+        },
+        {
+          "id": "phone_consistency",
+          "status": "pass",
+          "status_label": "תקין",
+          "title": "מספרי הטלפון והוואטסאפ זהים בכל האתר",
+          "found": "2 מספרים, וכל אחד מהם מופיע באופן עקבי. 09-765-4321: קישור חיוג (דף הבית, /contact); טקסט העמוד (דף הבית, /contact). 050-123-4567: כפתור וואטסאפ (/contact).",
+          "why": "",
+          "fix": "",
+          "weight": 6.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": null
+        },
+        {
+          "id": "address",
+          "status": "pass",
+          "status_label": "תקין",
+          "title": "הכתובת ואזור השירות ברורים",
+          "found": "הכתובת מופיעה בטקסט (רחוב אחוזה 120).",
+          "why": "שאלות כמו 'בית דפוס קרוב אליי' הן שאלות על מיקום. כלי AI צריכים לדעת איפה אתם.",
+          "fix": "כתבו את הכתובת המלאה בדף יצירת הקשר ובפוטר, והוסיפו מפה. אם אתם מגיעים אל הלקוחות, כתבו את הערים או האזורים שאתם מכסים.",
+          "weight": 9.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": null
+        },
+        {
+          "id": "hours",
+          "status": "fail",
+          "status_label": "חסר",
+          "title": "שעות הפתיחה מופיעות באתר",
+          "found": "לא מצאנו שעות פתיחה בעמודים שבדקנו.",
+          "why": "'האם הם פתוחים עכשיו?' ו'פתוחים בשישי?' הן שאלות נפוצות שכלי AI מנסים לענות עליהן.",
+          "fix": "כתבו את השעות של כל יום בדף יצירת הקשר או בפוטר, למשל 'א'-ה' 9:00-18:00, ו' 9:00-13:00'. שמרו אותן זהות לשעות בפרופיל העסק בגוגל.",
+          "weight": 9.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": null
+        },
+        {
+          "id": "services",
+          "status": "fail",
+          "status_label": "חסר",
+          "title": "השירותים או המוצרים מפורטים",
+          "found": "לא מצאנו חלק ברור שמפרט שירותים או מוצרים.",
+          "why": "כלי AI מתאימים עסקים לבקשות מדויקות, כמו 'הדפסת פוסטרים באותו יום'. אם שירות לא כתוב באתר, לא יתאימו אתכם אליו.",
+          "fix": "צרו עמוד שירותים שמפרט כל שירות במילים פשוטות, עם משפט או שניים על כל אחד.",
+          "weight": 7.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": null
+        },
+        {
+          "id": "prices",
+          "status": "warn",
+          "status_label": "חלקי",
+          "title": "מחירים או טווחי מחירים מוצגים",
+          "found": "לא נמצאו מחירים.",
+          "why": "אנשים שואלים כלי AI הרבה 'כמה עולה...'. קל יותר להמליץ על עסק שהמחירים שלו מופיעים באתר.",
+          "fix": "הוסיפו מחירי 'החל מ-' או טווחי מחירים לשירותים העיקריים, למשל 'צילום שחור-לבן החל מ-30 אגורות לעמוד'.",
+          "weight": 6.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": null
+        },
+        {
+          "id": "faq",
+          "status": "pass",
+          "status_label": "תקין",
+          "title": "יש תשובות לשאלות נפוצות",
+          "found": "נמצאו 3 שאלות עם תשובות (למשל בעמוד https://demo-bakery.co.il/faq).",
+          "why": "",
+          "fix": "",
+          "weight": 3.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": null
+        },
+        {
+          "id": "reviews",
+          "status": "pass",
+          "status_label": "תקין",
+          "title": "ביקורות של לקוחות מופיעות באתר",
+          "found": "נמצא חלק של ביקורות או המלצות ('מה הלקוחות אומרים').",
+          "why": "כלי AI נשענים על מה שלקוחות אומרים כשהם מחליטים על מי להמליץ.",
+          "fix": "בקשו מלקוחות מרוצים ביקורת בגוגל, והציגו כמה המלצות קצרות בדף הבית.",
+          "weight": 6.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": null
+        },
+        {
+          "id": "meta",
+          "status": "pass",
+          "status_label": "תקין",
+          "title": "כותרת הדף והתיאור מתארים את העסק",
+          "found": "כותרת: “מאפיית השקד | לחם ומאפים טריים ברעננה”",
+          "why": "",
+          "fix": "",
+          "weight": 5.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": null
+        },
+        {
+          "id": "headings",
+          "status": "pass",
+          "status_label": "תקין",
+          "title": "דף הבית מאורגן בכותרות",
+          "found": "בדף הבית: כותרת ראשית אחת (H1) ו-3 כותרות משנה (H2).",
+          "why": "כותרות עוזרות לכלי AI להבין על מה כל חלק בעמוד.",
+          "fix": "השתמשו בכותרת ראשית אחת שאומרת מה אתם עושים ואיפה, ואחריה כותרת לכל חלק (שירותים, מחירים, מיקום).",
+          "weight": 3.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": null
+        },
+        {
+          "id": "https",
+          "status": "pass",
+          "status_label": "תקין",
+          "title": "האתר מאובטח (HTTPS)",
+          "found": "האתר נטען ב-HTTPS.",
+          "why": "מנועי חיפוש וכלי AI מעדיפים אתרים מאובטחים, ודפדפנים מזהירים מבקרים מפני אתרים לא מאובטחים.",
+          "fix": "הפעילו HTTPS (תעודת SSL). רוב חברות האחסון ומערכות האתרים נותנות אותה בחינם.",
+          "weight": 4.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": null
+        },
+        {
+          "id": "sitemap",
+          "status": "pass",
+          "status_label": "תקין",
+          "title": "כלי חיפוש יכולים למצוא את כל העמודים",
+          "found": "נמצאה מפת אתר: https://demo-bakery.co.il/sitemap.xml (4 כתובות).",
+          "why": "",
+          "fix": "",
+          "weight": 3.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": null
+        },
+        {
+          "id": "mobile",
+          "status": "pass",
+          "status_label": "תקין",
+          "title": "האתר מותאם לטלפון",
+          "found": "נמצאה הגדרת תצוגה לנייד (viewport).",
+          "why": "רוב החיפושים המקומיים נעשים בטלפון, וכלי חיפוש מעדיפים עמודים שמותאמים לנייד.",
+          "fix": "השתמשו בתבנית או בעיצוב שמותאמים לנייד (רספונסיביים).",
+          "weight": 2.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": null
+        },
+        {
+          "id": "links",
+          "status": "pass",
+          "status_label": "תקין",
+          "title": "הקישורים בתפריט עובדים",
+          "found": "כל 4 הקישורים שבדקנו עובדים.",
+          "why": "",
+          "fix": "",
+          "weight": 3.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": null
+        },
+        {
+          "id": "llms",
+          "status": "info",
+          "status_label": "לידיעה",
+          "title": "קובץ llms.txt",
+          "found": "אין קובץ llms.txt.",
+          "why": "",
+          "fix": "תקן ניסיוני. עדיין אין הוכחה ברורה שכלי AI משתמשים בו, ולכן הוא לא חובה.",
+          "weight": 0.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": null
+        }
+      ],
+      "crawlers": [
+        {
+          "bot": "Googlebot",
+          "kind": "search",
+          "allowed": true,
+          "purpose": "חיפוש גוגל ו-AI Overviews",
+          "note": null
+        },
+        {
+          "bot": "Bingbot",
+          "kind": "search",
+          "allowed": true,
+          "purpose": "בינג ו-Microsoft Copilot",
+          "note": null
+        },
+        {
+          "bot": "OAI-SearchBot",
+          "kind": "search",
+          "allowed": true,
+          "purpose": "החיפוש של ChatGPT",
+          "note": null
+        },
+        {
+          "bot": "ChatGPT-User",
+          "kind": "search",
+          "allowed": true,
+          "purpose": "ChatGPT פותח קישור עבור משתמש",
+          "note": null
+        },
+        {
+          "bot": "Claude-SearchBot",
+          "kind": "search",
+          "allowed": true,
+          "purpose": "החיפוש של Claude",
+          "note": null
+        },
+        {
+          "bot": "Claude-User",
+          "kind": "search",
+          "allowed": true,
+          "purpose": "Claude פותח קישור עבור משתמש",
+          "note": null
+        },
+        {
+          "bot": "PerplexityBot",
+          "kind": "search",
+          "allowed": false,
+          "purpose": "Perplexity",
+          "note": null
+        },
+        {
+          "bot": "GPTBot",
+          "kind": "training",
+          "allowed": false,
+          "purpose": "אימון המודלים של OpenAI",
+          "note": null
+        },
+        {
+          "bot": "ClaudeBot",
+          "kind": "training",
+          "allowed": true,
+          "purpose": "אימון המודלים של Anthropic",
+          "note": null
+        },
+        {
+          "bot": "Google-Extended",
+          "kind": "training",
+          "allowed": true,
+          "purpose": "Google Gemini (אימון)",
+          "note": null
+        },
+        {
+          "bot": "Applebot-Extended",
+          "kind": "training",
+          "allowed": true,
+          "purpose": "Apple Intelligence (אימון)",
+          "note": null
+        },
+        {
+          "bot": "CCBot",
+          "kind": "training",
+          "allowed": true,
+          "purpose": "Common Crawl, שמשמש מודלים רבים",
+          "note": null
+        }
+      ],
+      "problem": null,
+      "notes": []
+    },
+    "seo": {
+      "status": "done",
+      "reason": null,
+      "message": null,
+      "score": 59,
+      "checks": [
+        {
+          "id": "title",
+          "status": "warn",
+          "status_label": "חלקי",
+          "title": "כותרות העמודים (תגית title)",
+          "found": "כותרת דף הבית: „מאפיית השקד | לחם ומאפים טריים ברעננה” (37 תווים). כותרת קצרה (פחות מ-30 תווים): /contact, /about, /faq.",
+          "why": "הכותרת היא השורה הכחולה שאנשים לוחצים עליה בגוגל, והדבר הראשון שמנועי חיפוש וכלי AI קוראים על העמוד.",
+          "fix": "תנו לכל עמוד כותרת משלו, באורך 30-60 תווים בערך: מה העמוד מציע, ואחר כך שם העסק. לדוגמה: „עוגות חתונה בחיפה | המאפייה של דנה”. זה נמצא בהגדרות ה-SEO של כל עמוד.",
+          "weight": 3.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": "page"
+        },
+        {
+          "id": "meta_description",
+          "status": "warn",
+          "status_label": "חלקי",
+          "title": "תיאורי העמודים (meta description)",
+          "found": "התיאור של דף הבית (76 תווים): „מאפייה שכונתית ברעננה: לחם מחמצת, חלות ועוגות שנאפים כל בוקר. משלוחים בשרון.” עמודים בלי תיאור: /contact, /about, /faq.",
+          "why": "גוגל מציג אותו לרוב מתחת לכותרת בתוצאות החיפוש. תיאור ברור מביא יותר לחיצות.",
+          "fix": "כתבו לכל עמוד תיאור של משפט או שניים (70-160 תווים בערך): מה אתם מציעים, איפה, ולמה כדאי לפנות אליכם. זה נמצא בהגדרות ה-SEO של כל עמוד.",
+          "weight": 2.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": "page"
+        },
+        {
+          "id": "headings",
+          "status": "warn",
+          "status_label": "חלקי",
+          "title": "כותרת ראשית (H1) וסדר הכותרות",
+          "found": "עמודים שמדלגים על רמות כותרת (למשל מ-H2 ישר ל-H4): /faq.",
+          "why": "כותרת ה-H1 אומרת לגוגל על מה העמוד; כותרות מסודרות עוזרות לסרוק את העמוד בקלות.",
+          "fix": "תנו לכל עמוד כותרת H1 אחת בדיוק שאומרת על מה העמוד (לדוגמה „קלסרים מתוצרת ישראל”). השתמשו ב-H2 לחלקי העמוד וב-H3 בתוכם, בלי לדלג על רמות.",
+          "weight": 2.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": "page"
+        },
+        {
+          "id": "canonical",
+          "status": "warn",
+          "status_label": "חלקי",
+          "title": "כתובת קנונית (תגית canonical)",
+          "found": "עמודים בלי תגית canonical: דף הבית, /contact, /about, /faq.",
+          "why": "היא אומרת לגוגל איזו כתובת היא המקורית, כך שעותקים של העמוד לא מפצלים את הדירוג שלו.",
+          "fix": "הפעילו תגיות canonical בהגדרות ה-SEO של האתר (רוב בוני האתרים ותוספי ה-SEO עושים את זה אוטומטית): כל עמוד צריך להפנות לכתובת https:// המלאה שלו באתר שלכם.",
+          "weight": 2.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": "page"
+        },
+        {
+          "id": "language",
+          "status": "pass",
+          "status_label": "תקין",
+          "title": "שפה וכיוון העמוד (lang, dir, hreflang)",
+          "found": "שפת העמוד מוגדרת: lang=\"he\", עם כיוון מימין לשמאל (dir=\"rtl\").",
+          "why": "שפה וכיוון נכונים עוזרים לגוגל להציג את העמוד למי שמחפש בעברית, ולהציג אותו כמו שצריך.",
+          "fix": "",
+          "weight": 1.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": "page"
+        },
+        {
+          "id": "images",
+          "status": "info",
+          "status_label": "לידיעה",
+          "title": "תיאורי תמונות (טקסט alt)",
+          "found": "לא מצאנו תמונות בעמודים שבדקנו.",
+          "why": "גוגל לא רואה תמונות. טקסט alt מסביר לו (ולקוראי מסך) מה יש בכל תמונה, ועוזר להופיע בחיפוש תמונות.",
+          "fix": "",
+          "weight": 0.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": "page"
+        },
+        {
+          "id": "social",
+          "status": "fail",
+          "status_label": "חסר",
+          "title": "תצוגה מקדימה בוואטסאפ וברשתות (Open Graph)",
+          "found": "אין בדף הבית תגיות תצוגה מקדימה (Open Graph), אז וואטסאפ ופייסבוק מנחשים את הכותרת והתמונה.",
+          "why": "התגיות האלה קובעות איזו כותרת, טקסט ותמונה יופיעו כששולחים קישור לאתר בוואטסאפ, בפייסבוק או בלינקדאין.",
+          "fix": "הגדירו כותרת, תיאור ותמונה לשיתוף (1200×630 פיקסלים) בהגדרות ה-SEO או השיתוף ברשתות של האתר, והוסיפו twitter:card עם הערך summary_large_image.",
+          "weight": 1.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": "page"
+        },
+        {
+          "id": "links",
+          "status": "pass",
+          "status_label": "תקין",
+          "title": "קישורים פנימיים שבורים",
+          "found": "כל 4 הקישורים הפנימיים שבדקנו עובדים.",
+          "why": "קישורים לעמודים שלא קיימים מתסכלים גולשים ומבזבזים את הביקורים של גוגל באתר.",
+          "fix": "",
+          "weight": 2.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": "page"
+        },
+        {
+          "id": "robots_meta",
+          "status": "pass",
+          "status_label": "תקין",
+          "title": "עמודים שמוסתרים מגוגל (noindex / nofollow)",
+          "found": "בדקנו 4 עמודים, ואף אחד מהם לא מוסתר מגוגל.",
+          "why": "עמוד עם noindex לא מופיע בגוגל בכלל. לפעמים ההגדרה נשארת בטעות מתקופת בניית האתר.",
+          "fix": "",
+          "weight": 3.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": "page"
+        },
+        {
+          "id": "favicon",
+          "status": "warn",
+          "status_label": "חלקי",
+          "title": "סמל האתר (favicon)",
+          "found": "דף הבית לא מגדיר סמל אתר (favicon).",
+          "why": "גוגל מציג את הסמל ליד האתר בתוצאות בנייד; בלעדיו התוצאה נראית פחות אמינה.",
+          "fix": "העלו סמל אתר ריבועי (לפחות 48×48 פיקסלים, למשל הלוגו) בהגדרות האתר.",
+          "weight": 1.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": "page"
+        },
+        {
+          "id": "structured_data",
+          "status": "warn",
+          "status_label": "חלקי",
+          "title": "נתונים מובנים (schema.org)",
+          "found": "לא מצאנו נתונים מובנים (schema.org) בעמודים שבדקנו.",
+          "why": "נתונים מובנים מוסרים לגוגל ולכלי AI את העובדות (שם, כתובת, מוצרים) בצורה שהם קוראים בוודאות.",
+          "fix": "הוסיפו JSON-LD של schema.org לעסק (Organization או LocalBusiness עם שם, לוגו, טלפון וכתובת) ותקנו בלוקים עם שגיאות. בדקו את התוצאה בכלי Rich Results Test של גוגל.",
+          "weight": 2.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": "page"
+        },
+        {
+          "id": "url_hygiene",
+          "status": "pass",
+          "status_label": "תקין",
+          "title": "כתובות עמודים נקיות (URL)",
+          "found": "כתובות העמודים נראות נקיות.",
+          "why": "כתובות קצרות וברורות קל יותר לשתף ולסמוך עליהן; קישורי http:// לא מאובטחים עלולים להקפיץ אזהרות בדפדפן.",
+          "fix": "",
+          "weight": 1.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": "page"
+        },
+        {
+          "id": "thin_content",
+          "status": "fail",
+          "status_label": "חסר",
+          "title": "מספיק טקסט בכל עמוד",
+          "found": "מעט טקסט (פחות מ-150 מילים): דף הבית, /contact, /about, /faq. מספר המילים: דף הבית: 101 מילים, /contact: 27 מילים, /about: 84 מילים, /faq: 87 מילים.",
+          "why": "עמודים עם מעט מאוד טקסט כמעט לא מדורגים: גוגל צריך מילים כדי להבין מה אתם מציעים.",
+          "fix": "הוסיפו טקסט מועיל לעמודים הדלים: מה אתם מציעים, למי, איפה, מחירים או טווחי מחירים ושאלות נפוצות. כדאי לשאוף ל-300 מילים לפחות בעמודים החשובים.",
+          "weight": 2.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": "page"
+        },
+        {
+          "id": "speed_score",
+          "status": "warn",
+          "status_label": "חלקי",
+          "title": "ציון מהירות בנייד (PageSpeed)",
+          "found": "ציון המהירות של גוגל בנייד: 62/100. Core Web Vitals של גולשים אמיתיים (העמוד הזה): לא עובר.",
+          "why": "אתר איטי מאבד גולשים, ומהירות (Core Web Vitals) היא חלק מהדירוג של גוגל.",
+          "fix": "התחילו מהפריטים שתחת „מה הכי מאט את העמוד”. בדרך כלל: לדחוס תמונות גדולות, להסיר אפליקציות ותוספים שלא בשימוש, ולוותר על סליידרים וחלונות קופצים כבדים במסך הראשון.",
+          "weight": 3.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": "speed"
+        },
+        {
+          "id": "speed_lcp",
+          "status": "warn",
+          "status_label": "חלקי",
+          "title": "זמן עד שהתוכן הראשי מופיע (LCP)",
+          "found": "לאתר לוקח 3.9 שניות להציג את התוכן הראשי בנייד; כדאי לשאוף לפחות מ-2.5 שניות. אצל גולשים אמיתיים (העמוד הזה, נתוני Chrome מ-28 הימים האחרונים): 3.1 שניות, דורש שיפור.",
+          "why": "רוב הגולשים עוזבים אם העמוד נשאר ריק יותר מכמה שניות.",
+          "fix": "הקלו על החלק העליון של העמוד: תמונה אחת דחוסה (WebP, עד כ-200KB) במקום וידאו או סליידר, ופחות סקריפטים שנטענים לפניה.",
+          "weight": 2.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": "speed"
+        },
+        {
+          "id": "speed_cls",
+          "status": "warn",
+          "status_label": "חלקי",
+          "title": "קפיצות בעמוד בזמן הטעינה (CLS)",
+          "found": "תזוזת התוכן בזמן הטעינה בנייד: 0.12; כדאי לשאוף לפחות מ-0.1. אצל גולשים אמיתיים (העמוד הזה): 0.12, דורש שיפור.",
+          "why": "כשכפתורים קופצים בזמן שהעמוד נטען, אנשים לוחצים על הדבר הלא נכון.",
+          "fix": "שמרו מקום לתמונות, באנרים ותוכן מוטמע (הגדירו להם רוחב וגובה), ואל תדחפו תוכן למטה עם חלונות קופצים או פס עוגיות שמופיעים באיחור.",
+          "weight": 1.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": "speed"
+        },
+        {
+          "id": "speed_inp",
+          "status": "pass",
+          "status_label": "תקין",
+          "title": "תגובה ללחיצות (INP)",
+          "found": "גולשים אמיתיים (העמוד הזה) מחכים בערך 180 אלפיות שנייה עד שהעמוד מגיב ללחיצה (טוב); כדאי לשאוף לפחות מ-200.",
+          "why": "אם העמוד מגיב לאט ללחיצה, הגולשים חושבים שהוא תקוע.",
+          "fix": "",
+          "weight": 1.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": "speed"
+        },
+        {
+          "id": "speed_opportunities",
+          "status": "info",
+          "status_label": "לידיעה",
+          "title": "מה הכי מאט את העמוד",
+          "found": "גוגל לא מצא שיפורי מהירות גדולים.",
+          "why": "כשמתחילים מהפריטים הגדולים מקבלים הכי הרבה מהירות על כל שעת עבודה.",
+          "fix": "",
+          "weight": 0.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": "speed"
+        }
+      ],
+      "pagespeed": {
+        "status": "done",
+        "reason": null,
+        "message": null,
+        "strategy": "mobile",
+        "performance": 62,
+        "lab": {
+          "lcp_ms": 3900,
+          "cls": 0.12,
+          "tbt_ms": 320,
+          "fcp_ms": 2400,
+          "si_ms": 4800
+        },
+        "field": {
+          "scope": "page",
+          "overall": "AVERAGE",
+          "metrics": {
+            "lcp_ms": {
+              "value": 3100,
+              "category": "AVERAGE"
+            },
+            "cls": {
+              "value": 0.12,
+              "category": "AVERAGE"
+            },
+            "inp_ms": {
+              "value": 180,
+              "category": "FAST"
+            }
+          }
+        },
+        "opportunities": []
+      }
+    },
+    "ai_presence": {
+      "status": "done",
+      "reason": null,
+      "message": null,
+      "demo": true,
+      "questions_lang": "he",
+      "mention_rate": 0.33,
+      "verdict": "sometimes",
+      "verdict_text": "עוזרי ה-AI המליצו עליכם בחלק מהתשובות, אבל לא ברובן.",
+      "summary": [
+        "עוזרי ה-AI המליצו על 4 עסקים אחרים, אבל לא עליכם: עוגות 2000, עוגות ישראל, עוגות פלוס, א.ב. עוגות.",
+        "עוזרי ה-AI נשענו על האתרים האלה: easy.co.il, facebook.com, d.co.il. כדאי לדאוג שתופיעו שם (רישום, ביקורות או כתבה).",
+        "האתר שלכם צוטט כמקור רק ב-2 מתוך 8 תשובות. טקסט ברור על השירותים, אזור השירות ופרטי הקשר יעזור לעוזרי AI לצטט אתכם יותר."
+      ],
+      "engines": [
+        {
+          "id": "gemini",
+          "label": "Gemini",
+          "asked": 4,
+          "mentioned": 2,
+          "recommended": 1,
+          "discovery_asked": 3,
+          "cited_own_site": 1,
+          "best_rank": 3,
+          "brand_known": true,
+          "errors": 0
+        },
+        {
+          "id": "perplexity",
+          "label": "Perplexity",
+          "asked": 4,
+          "mentioned": 2,
+          "recommended": 1,
+          "discovery_asked": 3,
+          "cited_own_site": 1,
+          "best_rank": 2,
+          "brand_known": true,
+          "errors": 0
+        }
+      ],
+      "competitors": [
+        {
+          "name": "עוגות 2000",
+          "count": 7
+        },
+        {
+          "name": "א.ב. עוגות",
+          "count": 5
+        },
+        {
+          "name": "עוגות פלוס",
+          "count": 5
+        },
+        {
+          "name": "עוגות אקספרס",
+          "count": 4
+        },
+        {
+          "name": "עוגות ישראל",
+          "count": 3
+        }
+      ],
+      "sources": [
+        {
+          "domain": "easy.co.il",
+          "count": 7,
+          "own": false
+        },
+        {
+          "domain": "facebook.com",
+          "count": 6,
+          "own": false
+        },
+        {
+          "domain": "d.co.il",
+          "count": 5,
+          "own": false
+        },
+        {
+          "domain": "zap.co.il",
+          "count": 3,
+          "own": false
+        },
+        {
+          "domain": "b144.co.il",
+          "count": 3,
+          "own": false
+        },
+        {
+          "domain": "demo-bakery.co.il",
+          "count": 2,
+          "own": true
+        }
+      ],
+      "questions": [
+        {
+          "type": "discovery",
+          "text": "תוכל להמליץ לי על מאפייה ברעננה?"
+        },
+        {
+          "type": "discovery",
+          "text": "אני מחפש מאפייה ברעננה. אילו אפשרויות הכי מומלצות?"
+        },
+        {
+          "type": "discovery",
+          "text": "אילו עסקים ברעננה הכי מומלצים כשצריכים מאפייה?"
+        },
+        {
+          "type": "brand",
+          "text": "מה אתה יודע על מאפיית השקד?"
+        }
+      ],
+      "answers": [
+        {
+          "engine": "gemini",
+          "label": "Gemini",
+          "type": "discovery",
+          "question": "תוכל להמליץ לי על מאפייה ברעננה?",
+          "mentioned": true,
+          "own_cited": false,
+          "rank": 3,
+          "others": [
+            "עוגות אקספרס",
+            "עוגות 2000",
+            "א.ב. עוגות"
+          ],
+          "excerpt": "הנה כמה אפשרויות: 1. עוגות אקספרס - אפשרות טובה עם מבחר רחב. 2. עוגות 2000 - אפשרות טובה עם מבחר רחב. 3. מאפיית השקד - אפשרות טובה עם מבחר רחב. 4. א.ב. עוגות - אפשרות טובה עם מבחר רחב.",
+          "error": false
+        },
+        {
+          "engine": "perplexity",
+          "label": "Perplexity",
+          "type": "discovery",
+          "question": "תוכל להמליץ לי על מאפייה ברעננה?",
+          "mentioned": false,
+          "own_cited": false,
+          "rank": null,
+          "others": [
+            "עוגות 2000",
+            "עוגות ישראל",
+            "עוגות פלוס"
+          ],
+          "excerpt": "הנה כמה אפשרויות: 1. עוגות 2000 - אפשרות טובה עם מבחר רחב. 2. עוגות ישראל - אפשרות טובה עם מבחר רחב. 3. עוגות פלוס - אפשרות טובה עם מבחר רחב.",
+          "error": false
+        },
+        {
+          "engine": "gemini",
+          "label": "Gemini",
+          "type": "discovery",
+          "question": "אני מחפש מאפייה ברעננה. אילו אפשרויות הכי מומלצות?",
+          "mentioned": false,
+          "own_cited": false,
+          "rank": null,
+          "others": [
+            "עוגות פלוס",
+            "עוגות 2000",
+            "א.ב. עוגות"
+          ],
+          "excerpt": "הנה כמה אפשרויות: 1. עוגות פלוס - אפשרות טובה עם מבחר רחב. 2. עוגות 2000 - אפשרות טובה עם מבחר רחב. 3. א.ב. עוגות - אפשרות טובה עם מבחר רחב.",
+          "error": false
+        },
+        {
+          "engine": "perplexity",
+          "label": "Perplexity",
+          "type": "discovery",
+          "question": "אני מחפש מאפייה ברעננה. אילו אפשרויות הכי מומלצות?",
+          "mentioned": true,
+          "own_cited": false,
+          "rank": 2,
+          "others": [
+            "עוגות אקספרס",
+            "עוגות 2000",
+            "א.ב. עוגות"
+          ],
+          "excerpt": "הנה כמה אפשרויות: 1. עוגות אקספרס - אפשרות טובה עם מבחר רחב. 2. מאפיית השקד - אפשרות טובה עם מבחר רחב. 3. עוגות 2000 - אפשרות טובה עם מבחר רחב. 4. א.ב. עוגות - אפשרות טובה עם מבחר רחב.",
+          "error": false
+        },
+        {
+          "engine": "gemini",
+          "label": "Gemini",
+          "type": "discovery",
+          "question": "אילו עסקים ברעננה הכי מומלצים כשצריכים מאפייה?",
+          "mentioned": false,
+          "own_cited": false,
+          "rank": null,
+          "others": [
+            "עוגות ישראל",
+            "עוגות פלוס",
+            "עוגות 2000"
+          ],
+          "excerpt": "הנה כמה אפשרויות: 1. עוגות ישראל - אפשרות טובה עם מבחר רחב. 2. עוגות פלוס - אפשרות טובה עם מבחר רחב. 3. עוגות 2000 - אפשרות טובה עם מבחר רחב.",
+          "error": false
+        },
+        {
+          "engine": "perplexity",
+          "label": "Perplexity",
+          "type": "discovery",
+          "question": "אילו עסקים ברעננה הכי מומלצים כשצריכים מאפייה?",
+          "mentioned": false,
+          "own_cited": false,
+          "rank": null,
+          "others": [
+            "עוגות פלוס",
+            "עוגות 2000",
+            "א.ב. עוגות"
+          ],
+          "excerpt": "הנה כמה אפשרויות: 1. עוגות פלוס - אפשרות טובה עם מבחר רחב. 2. עוגות 2000 - אפשרות טובה עם מבחר רחב. 3. א.ב. עוגות - אפשרות טובה עם מבחר רחב.",
+          "error": false
+        },
+        {
+          "engine": "gemini",
+          "label": "Gemini",
+          "type": "brand",
+          "question": "מה אתה יודע על מאפיית השקד?",
+          "mentioned": true,
+          "own_cited": true,
+          "rank": null,
+          "others": [
+            "עוגות אקספרס",
+            "א.ב. עוגות",
+            "עוגות ישראל"
+          ],
+          "excerpt": "מאפיית השקד – מאפייה. עסקים דומים: 1. עוגות אקספרס - אפשרות טובה עם מבחר רחב. 2. א.ב. עוגות - אפשרות טובה עם מבחר רחב. 3. עוגות ישראל - אפשרות טובה עם מבחר רחב.",
+          "error": false
+        },
+        {
+          "engine": "perplexity",
+          "label": "Perplexity",
+          "type": "brand",
+          "question": "מה אתה יודע על מאפיית השקד?",
+          "mentioned": true,
+          "own_cited": true,
+          "rank": null,
+          "others": [
+            "עוגות אקספרס",
+            "עוגות 2000",
+            "עוגות פלוס"
+          ],
+          "excerpt": "מאפיית השקד – מאפייה. עסקים דומים: 1. עוגות אקספרס - אפשרות טובה עם מבחר רחב. 2. עוגות 2000 - אפשרות טובה עם מבחר רחב. 3. עוגות פלוס - אפשרות טובה עם מבחר רחב.",
+          "error": false
+        }
+      ],
+      "cost_estimate_usd": 0.0
+    },
+    "ai_plan": {
+      "status": "done",
+      "reason": null,
+      "message": null,
+      "demo": true,
+      "lang": "he",
+      "summary": "האתר של מאפיית השקד קיבל 68 מתוך 100 במוכנות לעוזרי AI, ו-59 מתוך 100 בקידום אתרים קלאסי (SEO). בבדיקת ה-AI לדוגמה, עוזרי AI המליצו עליכם בחלק מהתשובות, אבל לא ברובן. כדאי להתחיל בצעד שצפוי לעזור הכי הרבה: לפרסם שעות פתיחה באתר.",
+      "steps": [
+        {
+          "title": "לפרסם שעות פתיחה באתר",
+          "why": "'האם הם פתוחים עכשיו?' היא שאלה נפוצה, וכלי בינה מלאכותית עונים עליה מתוך האתר שלכם.",
+          "how": "כתבו את השעות לכל יום בפוטר או בעמוד יצירת הקשר, זהות לשעות בגוגל.",
+          "effort": "easy"
+        },
+        {
+          "title": "לתאר את העסק בקוד שכלי בינה מלאכותית קוראים (schema.org)",
+          "why": "נתונים מובנים מוסרים לכלי הבינה המלאכותית את השם, הכתובת, הטלפון והשעות בלי לנחש.",
+          "how": "הדביקו את הקוד המוכן שבדוח ב-head של האתר. קודם החליפו כל [FILL IN: ...].",
+          "effort": "easy"
+        },
+        {
+          "title": "לאפשר לכלי חיפוש של בינה מלאכותית לקרוא את האתר (robots.txt)",
+          "why": "קובץ robots.txt שלכם חוסם את הסורקים של ChatGPT, Claude, Perplexity או גוגל, ולכן הם לא יכולים לקרוא את האתר, לצטט אותו או להמליץ עליכם.",
+          "how": "החליפו את robots.txt בקובץ המוצע בדוח. הוא שומר את כל הכללים הקיימים ורק מכניס את סורקי החיפוש של הבינה המלאכותית.",
+          "effort": "easy"
+        },
+        {
+          "title": "לתאר כל שירות במילים פשוטות",
+          "why": "כלי בינה מלאכותית מתאימים עסקים לבקשות ספציפיות. שירות שלא כתוב באתר לא יותאם.",
+          "how": "צרו עמוד שירותים עם כותרת ופסקה קצרה לכל שירות.",
+          "effort": "medium"
+        },
+        {
+          "title": "לכתוב לכל עמוד כותרת ברורה (title)",
+          "why": "הכותרת היא השורה הכחולה שאנשים לוחצים עליה בגוגל, והדבר הראשון שמנועי חיפוש וכלי AI קוראים על העמוד.",
+          "how": "תנו לכל עמוד כותרת משלו, באורך 30-60 תווים בערך: מה העמוד מציע, ואחר כך שם העסק. לדוגמה: „עוגות חתונה בחיפה | המאפייה של דנה”. זה נמצא בהגדרות ה-SEO של כל עמוד.",
+          "effort": "easy"
+        }
+      ],
+      "quick_wins": [
+        "לסדר את הכותרות בעמודים (H1 אחת, ואחריה H2).",
+        "ודאו שמספר הטלפון זהה בכל עמודי האתר."
+      ],
+      "model": null,
+      "cost_usd": 0.0
+    }
+  },
+  "meta": {
+    "api_version": "1.0.0",
+    "result_version": 1,
+    "include": [
+      "geo",
+      "seo",
+      "ai_presence",
+      "ai_plan"
+    ],
+    "profile_requested": null,
+    "timings_ms": {
+      "crawl_ms": 15,
+      "geo_ms": 16,
+      "pagespeed_ms": 0,
+      "seo_ms": 0,
+      "audit_ms": 47,
+      "ai_presence_ms": 0,
+      "ai_plan_ms": 0
+    },
+    "modules": {
+      "geo": true,
+      "seo": true,
+      "pagespeed": true,
+      "ai": true,
+      "ai_plan": true
+    },
+    "demo_flags": {
+      "site": true,
+      "pagespeed": true,
+      "ai_presence": true,
+      "ai_plan": true
+    }
+  }
+}

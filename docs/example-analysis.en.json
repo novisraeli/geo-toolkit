@@ -1,0 +1,1442 @@
+{
+  "id": "exampleBakery01",
+  "status": "done",
+  "lang": "en",
+  "url": "https://demo-bakery.co.il/",
+  "final_url": "https://demo-bakery.co.il/",
+  "created_at": "2026-11-29T09:00:00Z",
+  "updated_at": "2026-11-29T09:00:00Z",
+  "progress": [
+    {
+      "id": "fetch",
+      "state": "done",
+      "label": "Reading your site"
+    },
+    {
+      "id": "geo",
+      "state": "done",
+      "label": "Checking AI crawlers and business details"
+    },
+    {
+      "id": "seo",
+      "state": "done",
+      "label": "Checking SEO basics"
+    },
+    {
+      "id": "speed",
+      "state": "done",
+      "label": "Measuring speed (Google PageSpeed)"
+    },
+    {
+      "id": "ai_presence",
+      "state": "done",
+      "label": "Checking whether AI assistants recommend you"
+    },
+    {
+      "id": "ai_plan",
+      "state": "done",
+      "label": "Writing a personal GEO plan"
+    }
+  ],
+  "error": null,
+  "business": {
+    "name": "מאפיית השקד",
+    "name_he": "מאפיית השקד",
+    "name_en": null,
+    "category": "bakery",
+    "city": "רעננה",
+    "country": "IL",
+    "phone": "09-765-4321",
+    "email": null,
+    "domain": "demo-bakery.co.il",
+    "profile": "restaurant",
+    "profile_label": "Restaurant, cafe or bakery",
+    "profile_reason": "Detected: restaurant, from the words “מאפייה”, “מאפיית” and “התפריט שלנו” on the site.",
+    "platform": {
+      "id": "custom",
+      "name": "Custom or unknown",
+      "seo_plugin": null
+    }
+  },
+  "scores": {
+    "geo": 68,
+    "seo": 59,
+    "ai_presence": {
+      "mention_rate": 0.33,
+      "verdict": "sometimes",
+      "demo": true
+    }
+  },
+  "insights": [
+    {
+      "id": "geo:hours",
+      "source": "geo",
+      "title": "List your opening hours on the site",
+      "why": "'Are they open now?' is a common question, and AI tools answer it from your site.",
+      "how": "Write your hours for each day in the footer or on the contact page, the same as on Google.",
+      "impact": "high",
+      "effort": "easy",
+      "priority": 1,
+      "rank_score": 3.0,
+      "snippet": null,
+      "where_to_put": [
+        "Edit the page text in your website editor, or send the text to your developer."
+      ],
+      "evidence": "No opening hours found on the pages we scanned.",
+      "status": "fail",
+      "related": [],
+      "demo": false
+    },
+    {
+      "id": "geo:schema",
+      "source": "geo",
+      "title": "Describe your business in code AI tools read (schema.org)",
+      "why": "Structured data gives AI tools your name, address, phone and hours without guessing.",
+      "how": "Paste the ready-made code below into your site's head. Replace every [FILL IN: ...] first.",
+      "impact": "high",
+      "effort": "easy",
+      "priority": 2,
+      "rank_score": 3.0,
+      "snippet": {
+        "type": "json-ld",
+        "language": "code",
+        "dir": "ltr",
+        "code": "<script type=\"application/ld+json\">\n{\n  \"@context\": \"https://schema.org\",\n  \"@type\": \"Bakery\",\n  \"name\": \"מאפיית השקד\",\n  \"url\": \"https://demo-bakery.co.il/\",\n  \"image\": \"[FILL IN: קישור לתמונה של העסק]\",\n  \"description\": \"מאפייה שכונתית ברעננה: לחם מחמצת, חלות ועוגות שנאפים כל בוקר. משלוחים בשרון.\",\n  \"telephone\": \"+972-9-765-4321\",\n  \"address\": {\n    \"@type\": \"PostalAddress\",\n    \"streetAddress\": \"רחוב אחוזה 120\",\n    \"addressLocality\": \"רעננה\",\n    \"postalCode\": \"[FILL IN: מיקוד]\",\n    \"addressCountry\": \"IL\"\n  },\n  \"openingHours\": [\n    \"[FILL IN: שעות פתיחה בפורמט Su-Th 09:00-18:00]\"\n  ],\n  \"servesCuisine\": \"[FILL IN: סוג המטבח, למשל ים תיכוני]\",\n  \"menu\": \"https://demo-bakery.co.il/old-menu\",\n  \"acceptsReservations\": \"[FILL IN: true או false]\",\n  \"sameAs\": [\n    \"[FILL IN: קישורים לפרופיל העסק בגוגל, פייסבוק, אינסטגרם, לינקדאין]\"\n  ]\n}\n</script>"
+      },
+      "where_to_put": [
+        "Ask your developer to paste the code inside the <head> of the homepage (every page is fine too)."
+      ],
+      "evidence": "No business data found (schema.org LocalBusiness).",
+      "status": "fail",
+      "related": [
+        "seo:structured_data"
+      ],
+      "demo": false
+    },
+    {
+      "id": "geo:crawlers",
+      "source": "geo",
+      "title": "Let AI search tools read your site (robots.txt)",
+      "why": "Your robots.txt file tells the crawlers of ChatGPT, Claude, Perplexity or Google to stay out, so they can't read, cite or recommend you.",
+      "how": "Replace robots.txt with the suggested file below. It keeps all your current rules and only lets the AI search crawlers in. What changes: Removed the rules that blocked PerplexityBot. Training crawlers (GPTBot, ClaudeBot, Google-Extended, CCBot ...) are left as they are: whether AI companies may train on your site is your choice.",
+      "impact": "medium",
+      "effort": "easy",
+      "priority": 3,
+      "rank_score": 2.0,
+      "snippet": {
+        "type": "robots.txt",
+        "language": "code",
+        "dir": "ltr",
+        "code": "User-agent: *\nAllow: /\n\nUser-agent: PerplexityBot\n# [GEO audit] Disallow: /   (this blocked AI search tools)\n\nUser-agent: GPTBot\nDisallow: /\n\nSitemap: https://demo-bakery.co.il/sitemap.xml\n"
+      },
+      "where_to_put": [
+        "Upload the file as robots.txt to the root folder of the site (it should open at yoursite/robots.txt), or send it to your developer."
+      ],
+      "evidence": "Your robots.txt file blocks: PerplexityBot.",
+      "status": "warn",
+      "related": [],
+      "demo": false
+    },
+    {
+      "id": "geo:services",
+      "source": "geo",
+      "title": "Describe each service in plain words",
+      "why": "AI tools match businesses to specific requests. A service that isn't written down won't be matched.",
+      "how": "Create a services page with a heading and a short paragraph for each service.",
+      "impact": "high",
+      "effort": "medium",
+      "priority": 4,
+      "rank_score": 1.8,
+      "snippet": null,
+      "where_to_put": [
+        "Edit the page text in your website editor, or send the text to your developer."
+      ],
+      "evidence": "No clear services or products section found.",
+      "status": "fail",
+      "related": [],
+      "demo": false
+    },
+    {
+      "id": "seo:title",
+      "source": "seo",
+      "title": "Write a clear title for every page",
+      "why": "The title is the blue headline people click in Google, and the first thing search and AI tools read about a page.",
+      "how": "Give every page its own title of about 30-60 characters: what the page offers, then the business name. For example: “Wedding cakes in Haifa | Dana's Bakery”. It's in each page's SEO settings.",
+      "impact": "medium",
+      "effort": "easy",
+      "priority": 5,
+      "rank_score": 1.4,
+      "snippet": null,
+      "where_to_put": [
+        "Ask your developer to update the <title> and <meta name=\"description\"> tags of the homepage."
+      ],
+      "evidence": "Homepage title: “מאפיית השקד | לחם ומאפים טריים ברעננה” (37 characters). Short title (under 30 characters) on: /contact, /about, /faq.",
+      "status": "warn",
+      "related": [],
+      "demo": false
+    },
+    {
+      "id": "geo:content",
+      "source": "geo",
+      "title": "Add readable text to your homepage",
+      "why": "Many AI crawlers don't run JavaScript. With little readable text they have almost nothing to say about you.",
+      "how": "Add a few paragraphs: what you do, for whom, and where.",
+      "impact": "medium",
+      "effort": "medium",
+      "priority": 6,
+      "rank_score": 1.2,
+      "snippet": null,
+      "where_to_put": [
+        "Edit the page text in your website editor, or send the text to your developer."
+      ],
+      "evidence": "Only 101 words of readable text on the homepage (0 scripts on the page).",
+      "status": "warn",
+      "related": [
+        "seo:thin_content"
+      ],
+      "demo": false
+    },
+    {
+      "id": "ai_presence:src",
+      "source": "ai_presence",
+      "title": "Get listed on the sites AI assistants rely on",
+      "why": "AI assistants quote directories, review sites and lists. Businesses listed there get recommended more.",
+      "how": "Create or update your profile on these sites, with the same name, phone and address as on your website, and ask happy customers for reviews: easy.co.il, zap.co.il, d.co.il, facebook.com.",
+      "impact": "medium",
+      "effort": "medium",
+      "priority": 7,
+      "rank_score": 1.08,
+      "snippet": null,
+      "where_to_put": null,
+      "evidence": "Sources cited: easy.co.il (6), zap.co.il (5), d.co.il (5), facebook.com (4).",
+      "status": "warn",
+      "related": [],
+      "demo": true
+    },
+    {
+      "id": "seo:headings",
+      "source": "seo",
+      "title": "Fix the page headings (one H1, then H2s)",
+      "why": "The H1 tells Google what the page is about; headings in order make the page easy to scan.",
+      "how": "Give each page exactly one H1 that says what the page is about (for example “Office binders made in Israel”). Use H2 for sections and H3 inside them, without skipping levels.",
+      "impact": "low",
+      "effort": "easy",
+      "priority": 8,
+      "rank_score": 0.7,
+      "snippet": null,
+      "where_to_put": null,
+      "evidence": "Heading levels are skipped (for example H2 straight to H4) on: /faq.",
+      "status": "warn",
+      "related": [],
+      "demo": false
+    },
+    {
+      "id": "seo:meta_description",
+      "source": "seo",
+      "title": "Write a description for every page",
+      "why": "Google often shows it under your title in the results. A clear description gets more clicks.",
+      "how": "Write a 1-2 sentence description for each page (about 70-160 characters): what you offer, where, and a reason to get in touch. It's in each page's SEO settings.",
+      "impact": "low",
+      "effort": "easy",
+      "priority": 9,
+      "rank_score": 0.7,
+      "snippet": null,
+      "where_to_put": [
+        "Ask your developer to update the <title> and <meta name=\"description\"> tags of the homepage."
+      ],
+      "evidence": "Homepage description (76 characters): “מאפייה שכונתית ברעננה: לחם מחמצת, חלות ועוגות שנאפים כל בוקר. משלוחים בשרון.” No description on: /contact, /about, /faq.",
+      "status": "warn",
+      "related": [],
+      "demo": false
+    },
+    {
+      "id": "seo:favicon",
+      "source": "seo",
+      "title": "Add a site icon (favicon)",
+      "why": "Google shows the icon next to your site in mobile results; without it your result looks less trustworthy.",
+      "how": "Upload a square site icon (at least 48×48 pixels, for example your logo) in your site settings.",
+      "impact": "low",
+      "effort": "easy",
+      "priority": 10,
+      "rank_score": 0.7,
+      "snippet": null,
+      "where_to_put": null,
+      "evidence": "The homepage doesn't declare a site icon (favicon).",
+      "status": "warn",
+      "related": [],
+      "demo": false
+    },
+    {
+      "id": "seo:social",
+      "source": "seo",
+      "title": "Add a social sharing preview (Open Graph)",
+      "why": "These tags decide the title, text and picture people see when your link is shared on WhatsApp, Facebook or LinkedIn.",
+      "how": "Set a share title, description and image (1200×630 pixels) in your site's SEO or social-sharing settings, and add twitter:card with the value summary_large_image.",
+      "impact": "low",
+      "effort": "easy",
+      "priority": 11,
+      "rank_score": 0.7,
+      "snippet": null,
+      "where_to_put": null,
+      "evidence": "No link-preview tags (Open Graph) on the homepage, so WhatsApp and Facebook guess the title and picture.",
+      "status": "fail",
+      "related": [],
+      "demo": false
+    },
+    {
+      "id": "ai_presence:comp",
+      "source": "ai_presence",
+      "title": "AI assistants recommend other businesses instead of you",
+      "why": "When customers ask an AI assistant about bakery, they get other businesses' names, not yours.",
+      "how": "Fix the GEO items in this list first (say plainly on your site what you do, where and for whom), and get listed on the sites the assistants rely on.",
+      "impact": "medium",
+      "effort": "hard",
+      "priority": 12,
+      "rank_score": 0.63,
+      "snippet": null,
+      "where_to_put": null,
+      "evidence": "Recommended in 2 of 6 answers. Named instead: Express Cake, Cake Plus, Cake 2000, A.B. Cake, Cake Center.",
+      "status": "warn",
+      "related": [],
+      "demo": true
+    },
+    {
+      "id": "geo:prices",
+      "source": "geo",
+      "title": "Show starting prices or price ranges",
+      "why": "People ask AI tools 'how much does it cost?'. Businesses with visible prices are easier to recommend.",
+      "how": "Add 'from' prices or price ranges for your main services.",
+      "impact": "low",
+      "effort": "medium",
+      "priority": 13,
+      "rank_score": 0.6,
+      "snippet": null,
+      "where_to_put": null,
+      "evidence": "No prices found.",
+      "status": "warn",
+      "related": [],
+      "demo": false
+    },
+    {
+      "id": "ai_presence:own",
+      "source": "ai_presence",
+      "title": "Make your website a source AI assistants quote",
+      "why": "When your site is cited, the assistant links to you and uses your correct details.",
+      "how": "Write your services or products, the area you serve and your contact details in the site's text, and add an FAQ page with short answers.",
+      "impact": "low",
+      "effort": "medium",
+      "priority": 14,
+      "rank_score": 0.54,
+      "snippet": null,
+      "where_to_put": null,
+      "evidence": "Your website was cited in 2 of 8 answers.",
+      "status": "warn",
+      "related": [],
+      "demo": true
+    },
+    {
+      "id": "seo:speed",
+      "source": "seo",
+      "title": "Make the site faster on phones",
+      "why": "Slow sites lose visitors, and speed (Core Web Vitals) is part of how Google ranks pages.",
+      "how": "Start with the items under “What slows the page down most”. Usually: compress big images, remove apps and plugins you don't use, and avoid heavy sliders and pop-ups on the first screen.",
+      "impact": "medium",
+      "effort": "hard",
+      "priority": 15,
+      "rank_score": 0.49,
+      "snippet": null,
+      "where_to_put": null,
+      "evidence": "Google's speed score on mobile: 62/100. Core Web Vitals for real visitors (this page): not passed. Your site takes 3.9s to show the main content on mobile; aim for under 2.5s. Real visitors (this page, Chrome data from the last 28 days): 3.1s, needs improvement. Layout shift while loading on mobile…",
+      "status": "warn",
+      "related": [
+        "seo:speed_lcp",
+        "seo:speed_cls"
+      ],
+      "demo": false
+    },
+    {
+      "id": "seo:canonical",
+      "source": "seo",
+      "title": "Set a canonical address for each page",
+      "why": "It tells Google which address is the real one, so copies of a page don't split its ranking.",
+      "how": "Turn on canonical tags in your site's SEO settings (most builders and SEO plugins do it automatically): each page should point to its own full https:// address on your site.",
+      "impact": "low",
+      "effort": "medium",
+      "priority": 16,
+      "rank_score": 0.42,
+      "snippet": null,
+      "where_to_put": null,
+      "evidence": "No canonical tag on: homepage, /contact, /about, /faq.",
+      "status": "warn",
+      "related": [],
+      "demo": false
+    },
+    {
+      "id": "geo:faq_schema",
+      "source": "geo",
+      "title": "Label your FAQ for machines (FAQPage code)",
+      "why": "Your FAQ is readable; labeling each question and answer in code makes it unambiguous for AI tools.",
+      "how": "Paste the FAQPage code below on your FAQ page. It's built from your own questions and answers.",
+      "impact": "low",
+      "effort": "easy",
+      "priority": 17,
+      "rank_score": 1.0,
+      "snippet": {
+        "type": "json-ld",
+        "language": "code",
+        "dir": "ltr",
+        "code": "<script type=\"application/ld+json\">\n{\n  \"@context\": \"https://schema.org\",\n  \"@type\": \"FAQPage\",\n  \"mainEntity\": [\n    {\n      \"@type\": \"Question\",\n      \"name\": \"האם יש לכם לחם ללא גלוטן?\",\n      \"acceptedAnswer\": {\n        \"@type\": \"Answer\",\n        \"text\": \"כן, בימי שלישי ושישי אנחנו אופים לחם כוסמין ולחם ללא גלוטן במגש נפרד. כדאי להזמין מראש בטלפון.\"\n      }\n    },\n    {\n      \"@type\": \"Question\",\n      \"name\": \"האם אתם עושים משלוחים?\",\n      \"acceptedAnswer\": {\n        \"@type\": \"Answer\",\n        \"text\": \"כן, לרעננה, כפר סבא, הוד השרון והרצליה. משלוח שמגיע עד הצהריים צריך להזמין עד שמונה בבוקר.\"\n      }\n    },\n    {\n      \"@type\": \"Question\",\n      \"name\": \"אפשר להזמין עוגת יום הולדת מעוצבת?\",\n      \"acceptedAnswer\": {\n        \"@type\": \"Answer\",\n        \"text\": \"בהחלט. שלחו לנו בוואטסאפ את הרעיון ואת מספר הסועדים ונחזור אליכם עם הצעה תוך יום עבודה.\"\n      }\n    }\n  ]\n}\n</script>"
+      },
+      "where_to_put": [
+        "Ask your developer to paste the code inside the <head> of the homepage (every page is fine too)."
+      ],
+      "evidence": "3 questions with answers found (for example on https://demo-bakery.co.il/faq).",
+      "status": "optional",
+      "related": [],
+      "demo": false
+    },
+    {
+      "id": "geo:llms",
+      "source": "geo",
+      "title": "Add an llms.txt file (optional)",
+      "why": "llms.txt is a short summary of your site for AI tools. It's experimental: there's no clear evidence yet that they use it.",
+      "how": "Upload the draft below as llms.txt in the site's root folder, if your platform allows it.",
+      "impact": "low",
+      "effort": "easy",
+      "priority": 18,
+      "rank_score": 1.0,
+      "snippet": {
+        "type": "llms.txt",
+        "language": "he",
+        "dir": "rtl",
+        "code": "# מאפיית השקד\n\n> מאפייה שכונתית ברעננה: לחם מחמצת, חלות ועוגות שנאפים כל בוקר. משלוחים בשרון.\n\n## פרטי קשר\n- טלפון: 09-765-4321\n- וואטסאפ: https://wa.me/972501234567\n- כתובת: רחוב אחוזה 120, רעננה\n\n## עמודים חשובים\n- [צור קשר](https://demo-bakery.co.il/contact)\n- [אודות](https://demo-bakery.co.il/about)\n- [שאלות נפוצות](https://demo-bakery.co.il/faq)\n"
+      },
+      "where_to_put": [
+        "Upload the file as llms.txt to the root folder of the site (it should open at yoursite/llms.txt)."
+      ],
+      "evidence": "No llms.txt file.",
+      "status": "optional",
+      "related": [],
+      "demo": false
+    }
+  ],
+  "sections": {
+    "geo": {
+      "status": "done",
+      "reason": null,
+      "message": null,
+      "score": 68,
+      "profile": {
+        "id": "restaurant",
+        "label": "Restaurant, cafe or bakery",
+        "source": "detected",
+        "reason": "Detected: restaurant, from the words “מאפייה”, “מאפיית” and “התפריט שלנו” on the site."
+      },
+      "platform": {
+        "id": "custom",
+        "name": "Custom or unknown",
+        "seo_plugin": null
+      },
+      "checks": [
+        {
+          "id": "crawlers",
+          "status": "warn",
+          "status_label": "Partly there",
+          "title": "AI and search tools are allowed to read your site",
+          "found": "Your robots.txt file blocks: PerplexityBot.",
+          "why": "Blocked tools can't read your pages, so they can't recommend or link to you.",
+          "fix": "Edit robots.txt so these crawlers are allowed. Ask whoever manages your site; it's usually a one-line change per crawler.",
+          "weight": 10.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": "User-agent: *\nAllow: /\n\nUser-agent: PerplexityBot\n# [GEO audit] Disallow: /   (this blocked AI search tools)\n\nUser-agent: GPTBot\nDisallow: /\n\nSitemap: https://demo-bakery.co.il/sitemap.xml\n",
+          "group": null
+        },
+        {
+          "id": "training",
+          "status": "info",
+          "status_label": "For information",
+          "title": "AI training crawlers",
+          "found": "Blocked: GPTBot.",
+          "why": "",
+          "fix": "This is a business choice. Blocking training crawlers doesn't stop AI search tools from citing you.",
+          "weight": 0.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": null
+        },
+        {
+          "id": "crawler_view",
+          "status": "pass",
+          "status_label": "OK",
+          "title": "AI crawlers see the same site your visitors do",
+          "found": "The ChatGPT search, Claude and Perplexity crawlers get the same homepage your visitors do.",
+          "why": "",
+          "fix": "",
+          "weight": 8.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": null
+        },
+        {
+          "id": "content",
+          "status": "warn",
+          "status_label": "Partly there",
+          "title": "Your homepage text is readable by AI tools",
+          "found": "Only 101 words of readable text on the homepage (0 scripts on the page).",
+          "why": "Many AI crawlers don't run JavaScript. If your text only appears after scripts run, or there's very little of it, AI tools have almost nothing to work with.",
+          "fix": "Add a few clear paragraphs to the homepage: what you do, who you serve, and where you are. If your site builder loads text with JavaScript, ask your developer about server-side rendering.",
+          "weight": 9.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": null
+        },
+        {
+          "id": "schema",
+          "status": "fail",
+          "status_label": "Missing",
+          "title": "Your business details are labeled for machines",
+          "found": "No business data found (schema.org LocalBusiness).",
+          "why": "Labeled data lets AI tools read your name, address, phone and hours without guessing.",
+          "fix": "Add business data to your homepage (a starter snippet is in the HTML report). WordPress SEO plugins, Wix and Squarespace also have settings for business info.",
+          "weight": 8.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": "<script type=\"application/ld+json\">\n{\n  \"@context\": \"https://schema.org\",\n  \"@type\": \"Bakery\",\n  \"name\": \"מאפיית השקד\",\n  \"url\": \"https://demo-bakery.co.il/\",\n  \"image\": \"[FILL IN: קישור לתמונה של העסק]\",\n  \"description\": \"מאפייה שכונתית ברעננה: לחם מחמצת, חלות ועוגות שנאפים כל בוקר. משלוחים בשרון.\",\n  \"telephone\": \"+972-9-765-4321\",\n  \"address\": {\n    \"@type\": \"PostalAddress\",\n    \"streetAddress\": \"רחוב אחוזה 120\",\n    \"addressLocality\": \"רעננה\",\n    \"postalCode\": \"[FILL IN: מיקוד]\",\n    \"addressCountry\": \"IL\"\n  },\n  \"openingHours\": [\n    \"[FILL IN: שעות פתיחה בפורמט Su-Th 09:00-18:00]\"\n  ],\n  \"servesCuisine\": \"[FILL IN: סוג המטבח, למשל ים תיכוני]\",\n  \"menu\": \"https://demo-bakery.co.il/old-menu\",\n  \"acceptsReservations\": \"[FILL IN: true או false]\",\n  \"sameAs\": [\n    \"[FILL IN: קישורים לפרופיל העסק בגוגל, פייסבוק, אינסטגרם, לינקדאין]\"\n  ]\n}\n</script>",
+          "group": null
+        },
+        {
+          "id": "name_in_text",
+          "status": "pass",
+          "status_label": "OK",
+          "title": "Your business name is written in the text",
+          "found": "Your Hebrew name “מאפיית השקד” is in your page titles, headings and page text.",
+          "why": "",
+          "fix": "",
+          "weight": 5.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": null
+        },
+        {
+          "id": "phone",
+          "status": "pass",
+          "status_label": "OK",
+          "title": "Your phone number is easy to find",
+          "found": "Phone number found as a tap-to-call link (097654321).",
+          "why": "",
+          "fix": "",
+          "weight": 8.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": null
+        },
+        {
+          "id": "phone_consistency",
+          "status": "pass",
+          "status_label": "OK",
+          "title": "Your phone and WhatsApp numbers match everywhere",
+          "found": "2 numbers, each used consistently. 09-765-4321: tap-to-call link on the homepage and /contact; page text on the homepage and /contact. 050-123-4567: WhatsApp button on /contact.",
+          "why": "",
+          "fix": "",
+          "weight": 6.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": null
+        },
+        {
+          "id": "address",
+          "status": "pass",
+          "status_label": "OK",
+          "title": "Your address and service area are clear",
+          "found": "Address found in the text (רחוב אחוזה 120).",
+          "why": "Questions like 'print shop near me' are about location. AI tools need to know where you are.",
+          "fix": "Show your full address on the contact page and footer, and embed a map. If you serve customers at their location, list the towns or areas you cover.",
+          "weight": 9.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": null
+        },
+        {
+          "id": "hours",
+          "status": "fail",
+          "status_label": "Missing",
+          "title": "Your opening hours are listed",
+          "found": "No opening hours found on the pages we scanned.",
+          "why": "'Is it open now?' and 'open on Saturday?' are common questions AI tools try to answer.",
+          "fix": "List your hours for each day on the contact page or footer, e.g. 'Mon-Fri 9:00-18:00, Sat 10:00-14:00'. Keep them identical to your Google Business Profile.",
+          "weight": 9.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": null
+        },
+        {
+          "id": "services",
+          "status": "fail",
+          "status_label": "Missing",
+          "title": "Your services are spelled out",
+          "found": "No clear services or products section found.",
+          "why": "AI tools match businesses to specific requests, like 'same-day poster printing'. If a service isn't written down, you won't be matched to it.",
+          "fix": "Create a services page listing each service in plain words, with a sentence or two on each.",
+          "weight": 7.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": null
+        },
+        {
+          "id": "prices",
+          "status": "warn",
+          "status_label": "Partly there",
+          "title": "Prices or price ranges are shown",
+          "found": "No prices found.",
+          "why": "People often ask AI tools 'how much does it cost to...'. Businesses with visible prices are easier to recommend for those questions.",
+          "fix": "Add starting prices or ranges for your main services, e.g. 'B&W copies from $0.10 per page'.",
+          "weight": 6.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": null
+        },
+        {
+          "id": "faq",
+          "status": "pass",
+          "status_label": "OK",
+          "title": "You answer common customer questions",
+          "found": "3 questions with answers found (for example on https://demo-bakery.co.il/faq).",
+          "why": "",
+          "fix": "",
+          "weight": 3.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": null
+        },
+        {
+          "id": "reviews",
+          "status": "pass",
+          "status_label": "OK",
+          "title": "Customer reviews are visible",
+          "found": "Reviews or testimonials section found ('מה הלקוחות אומרים').",
+          "why": "AI tools lean on what customers say when deciding who to recommend.",
+          "fix": "Ask happy customers for Google reviews, and show a few short testimonials on your homepage.",
+          "weight": 6.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": null
+        },
+        {
+          "id": "meta",
+          "status": "pass",
+          "status_label": "OK",
+          "title": "Your page title and summary describe the business",
+          "found": "Title: “מאפיית השקד | לחם ומאפים טריים ברעננה”",
+          "why": "",
+          "fix": "",
+          "weight": 5.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": null
+        },
+        {
+          "id": "headings",
+          "status": "pass",
+          "status_label": "OK",
+          "title": "Your homepage is organized with headings",
+          "found": "1 main heading(s) and 3 section heading(s) on the homepage.",
+          "why": "Headings help AI tools understand what each part of the page is about.",
+          "fix": "Use one main heading saying what you do and where, then a heading for each section (services, prices, location).",
+          "weight": 3.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": null
+        },
+        {
+          "id": "https",
+          "status": "pass",
+          "status_label": "OK",
+          "title": "Your site is secure (HTTPS)",
+          "found": "The site loads over HTTPS.",
+          "why": "Search engines and AI tools prefer secure sites, and browsers warn visitors about insecure ones.",
+          "fix": "Turn on HTTPS (an SSL certificate). Most hosts and website builders offer it free.",
+          "weight": 4.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": null
+        },
+        {
+          "id": "sitemap",
+          "status": "pass",
+          "status_label": "OK",
+          "title": "Search tools can find all your pages",
+          "found": "Sitemap found: https://demo-bakery.co.il/sitemap.xml (4 entries).",
+          "why": "",
+          "fix": "",
+          "weight": 3.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": null
+        },
+        {
+          "id": "mobile",
+          "status": "pass",
+          "status_label": "OK",
+          "title": "Your site works on phones",
+          "found": "Mobile viewport setting found.",
+          "why": "Most local searches happen on phones, and search tools favor mobile-friendly pages.",
+          "fix": "Use a mobile-friendly (responsive) theme or template.",
+          "weight": 2.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": null
+        },
+        {
+          "id": "links",
+          "status": "pass",
+          "status_label": "OK",
+          "title": "Your menu links work",
+          "found": "All 4 links we followed work.",
+          "why": "",
+          "fix": "",
+          "weight": 3.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": null
+        },
+        {
+          "id": "llms",
+          "status": "info",
+          "status_label": "For information",
+          "title": "llms.txt file",
+          "found": "No llms.txt file.",
+          "why": "",
+          "fix": "An experimental standard. There's no clear evidence yet that AI tools use it, so it's optional.",
+          "weight": 0.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": null
+        }
+      ],
+      "crawlers": [
+        {
+          "bot": "Googlebot",
+          "kind": "search",
+          "allowed": true,
+          "purpose": "Google Search and AI Overviews",
+          "note": null
+        },
+        {
+          "bot": "Bingbot",
+          "kind": "search",
+          "allowed": true,
+          "purpose": "Bing and Microsoft Copilot",
+          "note": null
+        },
+        {
+          "bot": "OAI-SearchBot",
+          "kind": "search",
+          "allowed": true,
+          "purpose": "ChatGPT search",
+          "note": null
+        },
+        {
+          "bot": "ChatGPT-User",
+          "kind": "search",
+          "allowed": true,
+          "purpose": "ChatGPT opening a link for a user",
+          "note": null
+        },
+        {
+          "bot": "Claude-SearchBot",
+          "kind": "search",
+          "allowed": true,
+          "purpose": "Claude search",
+          "note": null
+        },
+        {
+          "bot": "Claude-User",
+          "kind": "search",
+          "allowed": true,
+          "purpose": "Claude opening a link for a user",
+          "note": null
+        },
+        {
+          "bot": "PerplexityBot",
+          "kind": "search",
+          "allowed": false,
+          "purpose": "Perplexity",
+          "note": null
+        },
+        {
+          "bot": "GPTBot",
+          "kind": "training",
+          "allowed": false,
+          "purpose": "OpenAI model training",
+          "note": null
+        },
+        {
+          "bot": "ClaudeBot",
+          "kind": "training",
+          "allowed": true,
+          "purpose": "Anthropic model training",
+          "note": null
+        },
+        {
+          "bot": "Google-Extended",
+          "kind": "training",
+          "allowed": true,
+          "purpose": "Google Gemini (training)",
+          "note": null
+        },
+        {
+          "bot": "Applebot-Extended",
+          "kind": "training",
+          "allowed": true,
+          "purpose": "Apple Intelligence (training)",
+          "note": null
+        },
+        {
+          "bot": "CCBot",
+          "kind": "training",
+          "allowed": true,
+          "purpose": "Common Crawl, used by many AI models",
+          "note": null
+        }
+      ],
+      "problem": null,
+      "notes": []
+    },
+    "seo": {
+      "status": "done",
+      "reason": null,
+      "message": null,
+      "score": 59,
+      "checks": [
+        {
+          "id": "title",
+          "status": "warn",
+          "status_label": "Partly there",
+          "title": "Page titles (title tag)",
+          "found": "Homepage title: “מאפיית השקד | לחם ומאפים טריים ברעננה” (37 characters). Short title (under 30 characters) on: /contact, /about, /faq.",
+          "why": "The title is the blue headline people click in Google, and the first thing search and AI tools read about a page.",
+          "fix": "Give every page its own title of about 30-60 characters: what the page offers, then the business name. For example: “Wedding cakes in Haifa | Dana's Bakery”. It's in each page's SEO settings.",
+          "weight": 3.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": "page"
+        },
+        {
+          "id": "meta_description",
+          "status": "warn",
+          "status_label": "Partly there",
+          "title": "Page descriptions (meta description)",
+          "found": "Homepage description (76 characters): “מאפייה שכונתית ברעננה: לחם מחמצת, חלות ועוגות שנאפים כל בוקר. משלוחים בשרון.” No description on: /contact, /about, /faq.",
+          "why": "Google often shows it under your title in the results. A clear description gets more clicks.",
+          "fix": "Write a 1-2 sentence description for each page (about 70-160 characters): what you offer, where, and a reason to get in touch. It's in each page's SEO settings.",
+          "weight": 2.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": "page"
+        },
+        {
+          "id": "headings",
+          "status": "warn",
+          "status_label": "Partly there",
+          "title": "Main heading (H1) and heading order",
+          "found": "Heading levels are skipped (for example H2 straight to H4) on: /faq.",
+          "why": "The H1 tells Google what the page is about; headings in order make the page easy to scan.",
+          "fix": "Give each page exactly one H1 that says what the page is about (for example “Office binders made in Israel”). Use H2 for sections and H3 inside them, without skipping levels.",
+          "weight": 2.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": "page"
+        },
+        {
+          "id": "canonical",
+          "status": "warn",
+          "status_label": "Partly there",
+          "title": "Canonical address (canonical tag)",
+          "found": "No canonical tag on: homepage, /contact, /about, /faq.",
+          "why": "It tells Google which address is the real one, so copies of a page don't split its ranking.",
+          "fix": "Turn on canonical tags in your site's SEO settings (most builders and SEO plugins do it automatically): each page should point to its own full https:// address on your site.",
+          "weight": 2.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": "page"
+        },
+        {
+          "id": "language",
+          "status": "pass",
+          "status_label": "OK",
+          "title": "Page language and direction (lang, dir, hreflang)",
+          "found": "Language set to lang=\"he\" with right-to-left direction (dir=\"rtl\").",
+          "why": "The right language and direction help Google show the page to Hebrew searchers and display it properly.",
+          "fix": "",
+          "weight": 1.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": "page"
+        },
+        {
+          "id": "images",
+          "status": "info",
+          "status_label": "For information",
+          "title": "Image descriptions (alt text)",
+          "found": "No images on the pages we checked.",
+          "why": "Google can't see pictures. Alt text tells it (and screen readers) what each image shows, and helps you appear in image search.",
+          "fix": "",
+          "weight": 0.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": "page"
+        },
+        {
+          "id": "social",
+          "status": "fail",
+          "status_label": "Missing",
+          "title": "Link preview on WhatsApp and social media (Open Graph)",
+          "found": "No link-preview tags (Open Graph) on the homepage, so WhatsApp and Facebook guess the title and picture.",
+          "why": "These tags decide the title, text and picture people see when your link is shared on WhatsApp, Facebook or LinkedIn.",
+          "fix": "Set a share title, description and image (1200×630 pixels) in your site's SEO or social-sharing settings, and add twitter:card with the value summary_large_image.",
+          "weight": 1.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": "page"
+        },
+        {
+          "id": "links",
+          "status": "pass",
+          "status_label": "OK",
+          "title": "Broken internal links",
+          "found": "All 4 internal links we followed work.",
+          "why": "Links to missing pages frustrate visitors and waste Google's visits to your site.",
+          "fix": "",
+          "weight": 2.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": "page"
+        },
+        {
+          "id": "robots_meta",
+          "status": "pass",
+          "status_label": "OK",
+          "title": "Pages hidden from Google (noindex / nofollow)",
+          "found": "We checked 4 page(s); none is hidden from Google.",
+          "why": "A noindex page doesn't appear in Google at all. The setting is sometimes left on by mistake after the site was built.",
+          "fix": "",
+          "weight": 3.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": "page"
+        },
+        {
+          "id": "favicon",
+          "status": "warn",
+          "status_label": "Partly there",
+          "title": "Site icon (favicon)",
+          "found": "The homepage doesn't declare a site icon (favicon).",
+          "why": "Google shows the icon next to your site in mobile results; without it your result looks less trustworthy.",
+          "fix": "Upload a square site icon (at least 48×48 pixels, for example your logo) in your site settings.",
+          "weight": 1.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": "page"
+        },
+        {
+          "id": "structured_data",
+          "status": "warn",
+          "status_label": "Partly there",
+          "title": "Structured data (schema.org)",
+          "found": "No structured data (schema.org) on the pages we checked.",
+          "why": "Structured data gives Google and AI tools the facts (name, address, products) in a form they can read reliably.",
+          "fix": "Add schema.org JSON-LD for your business (Organization or LocalBusiness with name, logo, phone and address) and fix any block with errors. Check it with Google's Rich Results Test.",
+          "weight": 2.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": "page"
+        },
+        {
+          "id": "url_hygiene",
+          "status": "pass",
+          "status_label": "OK",
+          "title": "Clean page addresses (URLs)",
+          "found": "Page addresses look clean.",
+          "why": "Short, clear addresses are easier to share and trust; insecure http:// links can trigger browser warnings.",
+          "fix": "",
+          "weight": 1.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": "page"
+        },
+        {
+          "id": "thin_content",
+          "status": "fail",
+          "status_label": "Missing",
+          "title": "Enough text on each page",
+          "found": "Little text (under 150 words) on: homepage, /contact, /about, /faq. Word counts: homepage: 101 words, /contact: 27 words, /about: 84 words, /faq: 87 words.",
+          "why": "Pages with very little text rarely rank: Google needs words to understand what you offer.",
+          "fix": "Add useful text to the thin pages: what you offer, for whom, where, prices or price ranges, and common questions. Aim for at least 300 words on key pages.",
+          "weight": 2.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": "page"
+        },
+        {
+          "id": "speed_score",
+          "status": "warn",
+          "status_label": "Partly there",
+          "title": "Mobile speed score (PageSpeed)",
+          "found": "Google's speed score on mobile: 62/100. Core Web Vitals for real visitors (this page): not passed.",
+          "why": "Slow sites lose visitors, and speed (Core Web Vitals) is part of how Google ranks pages.",
+          "fix": "Start with the items under “What slows the page down most”. Usually: compress big images, remove apps and plugins you don't use, and avoid heavy sliders and pop-ups on the first screen.",
+          "weight": 3.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": "speed"
+        },
+        {
+          "id": "speed_lcp",
+          "status": "warn",
+          "status_label": "Partly there",
+          "title": "Time to show the main content (LCP)",
+          "found": "Your site takes 3.9s to show the main content on mobile; aim for under 2.5s. Real visitors (this page, Chrome data from the last 28 days): 3.1s, needs improvement.",
+          "why": "Most visitors leave if the page stays blank for more than a few seconds.",
+          "fix": "Make the top of the page light: one compressed image (WebP, under about 200 KB) instead of a video or slider, and fewer scripts that load before it.",
+          "weight": 2.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": "speed"
+        },
+        {
+          "id": "speed_cls",
+          "status": "warn",
+          "status_label": "Partly there",
+          "title": "Layout jumping while loading (CLS)",
+          "found": "Layout shift while loading on mobile: 0.12; aim for under 0.1. Real visitors (this page): 0.12, needs improvement.",
+          "why": "When buttons jump while the page loads, people tap the wrong thing.",
+          "fix": "Reserve space for images, banners and embeds (set their width and height), and don't push content down with late pop-ups or cookie bars.",
+          "weight": 1.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": "speed"
+        },
+        {
+          "id": "speed_inp",
+          "status": "pass",
+          "status_label": "OK",
+          "title": "Response to taps (INP)",
+          "found": "Real visitors (this page) wait about 180 ms for the page to react to a tap (good); aim for under 200 ms.",
+          "why": "If the page reacts slowly to a tap, visitors think it's broken.",
+          "fix": "",
+          "weight": 1.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": "speed"
+        },
+        {
+          "id": "speed_opportunities",
+          "status": "info",
+          "status_label": "For information",
+          "title": "What slows the page down most",
+          "found": "Google found no big speed wins.",
+          "why": "Fixing the biggest items first gives the most speed for the effort.",
+          "fix": "",
+          "weight": 0.0,
+          "less_relevant": false,
+          "note": null,
+          "snippet": null,
+          "group": "speed"
+        }
+      ],
+      "pagespeed": {
+        "status": "done",
+        "reason": null,
+        "message": null,
+        "strategy": "mobile",
+        "performance": 62,
+        "lab": {
+          "lcp_ms": 3900,
+          "cls": 0.12,
+          "tbt_ms": 320,
+          "fcp_ms": 2400,
+          "si_ms": 4800
+        },
+        "field": {
+          "scope": "page",
+          "overall": "AVERAGE",
+          "metrics": {
+            "lcp_ms": {
+              "value": 3100,
+              "category": "AVERAGE"
+            },
+            "cls": {
+              "value": 0.12,
+              "category": "AVERAGE"
+            },
+            "inp_ms": {
+              "value": 180,
+              "category": "FAST"
+            }
+          }
+        },
+        "opportunities": []
+      }
+    },
+    "ai_presence": {
+      "status": "done",
+      "reason": null,
+      "message": null,
+      "demo": true,
+      "questions_lang": "en",
+      "mention_rate": 0.33,
+      "verdict": "sometimes",
+      "verdict_text": "AI assistants recommended you in some answers, but not in most.",
+      "summary": [
+        "AI assistants recommended 5 other businesses but not you: Express Cake, Cake Plus, Cake 2000, A.B. Cake, Cake Center.",
+        "AI assistants relied on these sites: easy.co.il, zap.co.il, d.co.il. Getting listed or reviewed there can help you show up.",
+        "Your website was cited as a source in only 2 of 8 answers. Clear text about your services, area and contact details helps AI assistants quote you more."
+      ],
+      "engines": [
+        {
+          "id": "gemini",
+          "label": "Gemini",
+          "asked": 4,
+          "mentioned": 2,
+          "recommended": 1,
+          "discovery_asked": 3,
+          "cited_own_site": 1,
+          "best_rank": 2,
+          "brand_known": true,
+          "errors": 0
+        },
+        {
+          "id": "perplexity",
+          "label": "Perplexity",
+          "asked": 4,
+          "mentioned": 2,
+          "recommended": 1,
+          "discovery_asked": 3,
+          "cited_own_site": 1,
+          "best_rank": 2,
+          "brand_known": true,
+          "errors": 0
+        }
+      ],
+      "competitors": [
+        {
+          "name": "Cake Plus",
+          "count": 8
+        },
+        {
+          "name": "Cake 2000",
+          "count": 5
+        },
+        {
+          "name": "Express Cake",
+          "count": 5
+        },
+        {
+          "name": "Cake Center",
+          "count": 5
+        },
+        {
+          "name": "A.B. Cake",
+          "count": 1
+        }
+      ],
+      "sources": [
+        {
+          "domain": "easy.co.il",
+          "count": 6,
+          "own": false
+        },
+        {
+          "domain": "zap.co.il",
+          "count": 5,
+          "own": false
+        },
+        {
+          "domain": "d.co.il",
+          "count": 5,
+          "own": false
+        },
+        {
+          "domain": "facebook.com",
+          "count": 4,
+          "own": false
+        },
+        {
+          "domain": "b144.co.il",
+          "count": 4,
+          "own": false
+        },
+        {
+          "domain": "demo-bakery.co.il",
+          "count": 2,
+          "own": true
+        }
+      ],
+      "questions": [
+        {
+          "type": "discovery",
+          "text": "What are the best bakery options in רעננה?"
+        },
+        {
+          "type": "discovery",
+          "text": "Can you recommend a good bakery in רעננה?"
+        },
+        {
+          "type": "discovery",
+          "text": "Where can I find a reliable bakery in רעננה?"
+        },
+        {
+          "type": "brand",
+          "text": "What do you know about מאפיית השקד in רעננה?"
+        }
+      ],
+      "answers": [
+        {
+          "engine": "gemini",
+          "label": "Gemini",
+          "type": "discovery",
+          "question": "What are the best bakery options in רעננה?",
+          "mentioned": true,
+          "own_cited": false,
+          "rank": 2,
+          "others": [
+            "Cake Plus",
+            "Cake 2000",
+            "Express Cake"
+          ],
+          "excerpt": "Here are a few options: 1. Cake Plus - a solid option with a wide selection. 2. מאפיית השקד - a solid option with a wide selection. 3. Cake 2000 - a solid option with a wide selection. 4. Express Cake - a solid option with a wide selection.",
+          "error": false
+        },
+        {
+          "engine": "perplexity",
+          "label": "Perplexity",
+          "type": "discovery",
+          "question": "What are the best bakery options in רעננה?",
+          "mentioned": false,
+          "own_cited": false,
+          "rank": null,
+          "others": [
+            "Express Cake",
+            "Cake Plus",
+            "Cake 2000"
+          ],
+          "excerpt": "Here are a few options: 1. Express Cake - a solid option with a wide selection. 2. Cake Plus - a solid option with a wide selection. 3. Cake 2000 - a solid option with a wide selection.",
+          "error": false
+        },
+        {
+          "engine": "gemini",
+          "label": "Gemini",
+          "type": "discovery",
+          "question": "Can you recommend a good bakery in רעננה?",
+          "mentioned": false,
+          "own_cited": false,
+          "rank": null,
+          "others": [
+            "Express Cake",
+            "Cake 2000",
+            "Cake Plus"
+          ],
+          "excerpt": "Here are a few options: 1. Express Cake - a solid option with a wide selection. 2. Cake 2000 - a solid option with a wide selection. 3. Cake Plus - a solid option with a wide selection.",
+          "error": false
+        },
+        {
+          "engine": "perplexity",
+          "label": "Perplexity",
+          "type": "discovery",
+          "question": "Can you recommend a good bakery in רעננה?",
+          "mentioned": true,
+          "own_cited": false,
+          "rank": 2,
+          "others": [
+            "Cake Center",
+            "Cake Plus",
+            "Express Cake"
+          ],
+          "excerpt": "Here are a few options: 1. Cake Center - a solid option with a wide selection. 2. מאפיית השקד - a solid option with a wide selection. 3. Cake Plus - a solid option with a wide selection. 4. Express Cake - a solid option with a wide selection.",
+          "error": false
+        },
+        {
+          "engine": "gemini",
+          "label": "Gemini",
+          "type": "discovery",
+          "question": "Where can I find a reliable bakery in רעננה?",
+          "mentioned": false,
+          "own_cited": false,
+          "rank": null,
+          "others": [
+            "A.B. Cake",
+            "Cake Center",
+            "Cake Plus"
+          ],
+          "excerpt": "Here are a few options: 1. A.B. Cake - a solid option with a wide selection. 2. Cake Center - a solid option with a wide selection. 3. Cake Plus - a solid option with a wide selection.",
+          "error": false
+        },
+        {
+          "engine": "perplexity",
+          "label": "Perplexity",
+          "type": "discovery",
+          "question": "Where can I find a reliable bakery in רעננה?",
+          "mentioned": false,
+          "own_cited": false,
+          "rank": null,
+          "others": [
+            "Express Cake",
+            "Cake Center",
+            "Cake Plus"
+          ],
+          "excerpt": "Here are a few options: 1. Express Cake - a solid option with a wide selection. 2. Cake Center - a solid option with a wide selection. 3. Cake Plus - a solid option with a wide selection.",
+          "error": false
+        },
+        {
+          "engine": "gemini",
+          "label": "Gemini",
+          "type": "brand",
+          "question": "What do you know about מאפיית השקד in רעננה?",
+          "mentioned": true,
+          "own_cited": true,
+          "rank": null,
+          "others": [
+            "Cake Plus",
+            "Cake 2000",
+            "Cake Center"
+          ],
+          "excerpt": "מאפיית השקד – bakery. Similar businesses: 1. Cake Plus - a solid option with a wide selection. 2. Cake 2000 - a solid option with a wide selection. 3. Cake Center - a solid option with a wide selection.",
+          "error": false
+        },
+        {
+          "engine": "perplexity",
+          "label": "Perplexity",
+          "type": "brand",
+          "question": "What do you know about מאפיית השקד in רעננה?",
+          "mentioned": true,
+          "own_cited": true,
+          "rank": null,
+          "others": [
+            "Cake Center",
+            "Cake 2000",
+            "Cake Plus"
+          ],
+          "excerpt": "מאפיית השקד – bakery. Similar businesses: 1. Cake Center - a solid option with a wide selection. 2. Cake 2000 - a solid option with a wide selection. 3. Cake Plus - a solid option with a wide selection.",
+          "error": false
+        }
+      ],
+      "cost_estimate_usd": 0.0
+    },
+    "ai_plan": {
+      "status": "done",
+      "reason": null,
+      "message": null,
+      "demo": true,
+      "lang": "en",
+      "summary": "מאפיית השקד's website scored 68 out of 100 for AI readiness and 59 out of 100 for classic SEO. In the sample AI check, AI assistants recommended you in some answers, but not in most. Start with the step that should help most: List your opening hours on the site.",
+      "steps": [
+        {
+          "title": "List your opening hours on the site",
+          "why": "'Are they open now?' is a common question, and AI tools answer it from your site.",
+          "how": "Write your hours for each day in the footer or on the contact page, the same as on Google.",
+          "effort": "easy"
+        },
+        {
+          "title": "Describe your business in code AI tools read (schema.org)",
+          "why": "Structured data gives AI tools your name, address, phone and hours without guessing.",
+          "how": "Paste the ready-made code below into your site's head. Replace every [FILL IN: ...] first.",
+          "effort": "easy"
+        },
+        {
+          "title": "Let AI search tools read your site (robots.txt)",
+          "why": "Your robots.txt file tells the crawlers of ChatGPT, Claude, Perplexity or Google to stay out, so they can't read, cite or recommend you.",
+          "how": "Replace robots.txt with the suggested file below. It keeps all your current rules and only lets the AI search crawlers in. What changes: Removed the rules that blocked PerplexityBot. Training crawlers (GPTBot, ClaudeBot, Google-Extended, CCBot ...) are left as they are: whether AI companies may train on your site is your choice.",
+          "effort": "easy"
+        },
+        {
+          "title": "Describe each service in plain words",
+          "why": "AI tools match businesses to specific requests. A service that isn't written down won't be matched.",
+          "how": "Create a services page with a heading and a short paragraph for each service.",
+          "effort": "medium"
+        },
+        {
+          "title": "Write a clear title for every page",
+          "why": "The title is the blue headline people click in Google, and the first thing search and AI tools read about a page.",
+          "how": "Give every page its own title of about 30-60 characters: what the page offers, then the business name. For example: “Wedding cakes in Haifa | Dana's Bakery”. It's in each page's SEO settings.",
+          "effort": "easy"
+        }
+      ],
+      "quick_wins": [
+        "Fix the page headings (one H1, then H2s).",
+        "Check that your phone number is the same on every page."
+      ],
+      "model": null,
+      "cost_usd": 0.0
+    }
+  },
+  "meta": {
+    "api_version": "1.0.0",
+    "result_version": 1,
+    "include": [
+      "geo",
+      "seo",
+      "ai_presence",
+      "ai_plan"
+    ],
+    "profile_requested": null,
+    "timings_ms": {
+      "crawl_ms": 32,
+      "geo_ms": 31,
+      "pagespeed_ms": 16,
+      "seo_ms": 15,
+      "audit_ms": 78,
+      "ai_presence_ms": 16,
+      "ai_plan_ms": 0
+    },
+    "modules": {
+      "geo": true,
+      "seo": true,
+      "pagespeed": true,
+      "ai": true,
+      "ai_plan": true
+    },
+    "demo_flags": {
+      "site": true,
+      "pagespeed": true,
+      "ai_presence": true,
+      "ai_plan": true
+    }
+  }
+}
