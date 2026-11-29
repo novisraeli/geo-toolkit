@@ -136,6 +136,21 @@ def split_steps(text: str) -> list[str]:
     return [s.strip() for s in _SENTENCE_END.split(text or "") if s.strip()]
 
 
+def platform_steps(platform: dict | None, kind: str, lang: str) -> list[str] | None:
+    """Steps for one kind of fix (robots, jsonld, meta, noindex ...) on the detected platform, in `lang`.
+    Same fallback order as geo_fixes.where_to_put: platform + SEO plugin, platform, custom."""
+    p = platform if isinstance(platform, dict) else {}
+    pid, plugin = str(p.get("id") or "custom"), str(p.get("seo_plugin") or "")
+    keys = ([f"{pid}:{plugin}"] if plugin else []) + [pid, "custom"]
+    if lang == "he":
+        return next((list(STEPS_HE[k][kind]) for k in keys if kind in STEPS_HE.get(k, {})), None)
+    try:
+        from geo_fixes import WHERE
+    except Exception:  # noqa: BLE001
+        return None
+    return next((split_steps(WHERE[k][kind]) for k in keys if kind in WHERE.get(k, {})), None)
+
+
 def where_steps(text: str, lang: str, snippet_type: str = "") -> list[str] | None:
     """A fix's where_to_put (English, from geo_fixes) as steps in `lang`; None when there's nothing to say."""
     text = str(text or "").strip()
