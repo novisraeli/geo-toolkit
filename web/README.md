@@ -32,6 +32,7 @@ $env:DEMO_SITE="1"; .venv\Scripts\python.exe -m uvicorn web.app:app --port 8000
 | Website audit (GEO checks, ranked fixes, snippets) | `geo_audit.py` (+ `geo_fixes.py`) | required |
 | SEO checks + Google PageSpeed / Core Web Vitals | `geo_seo.py` | SEO score and speed show "coming soon" |
 | Light AI-presence check (after email) | `geo_ai_light.py` | the email is still saved; the visitor is told it's coming soon |
+| AI-written GEO plan (API v1 only) | `geo_ai_plan.py` | the `ai_plan` section is `skipped` / `not_available` |
 
 `web/engine.py` imports the optional modules when first used, so they light up after a server
 restart. Each audit crawls the site once (`geo_audit.crawl`) and hands the snapshot to
@@ -39,6 +40,18 @@ restart. Each audit crawls the site once (`geo_audit.crawl`) and hands the snaps
 (Classerica: about 3 seconds in all). The audit's business facts (name, category such as "יצרן
 קלסרים וציוד משרדי", city, profile) are what the AI check asks about. When geo_seo ran, its links and
 title / description checks replace the audit's own in the SEO section, so a finding shows once.
+
+## JSON API v1 (for a separate frontend)
+
+`/api/v1` (`web/api_v1.py`): `POST /analyses` starts one analysis (GEO audit, SEO + PageSpeed, the
+light AI-presence check when an email is given, and the AI plan), `GET /analyses/<id>?lang=he|en`
+returns it, filling in section by section, with one ranked `insights` list on top. Also `/health`,
+`/example` (a fixed sample from `docs/`), `/openapi.json` and `/docs` (ReDoc). Full guide for the
+frontend developer: `docs/API.md`. Code: `api_v1.py` (routes, errors), `schemas.py` (Pydantic models),
+`analysis.py` + `analysis_sections.py` (the response), `insights.py` + `ai_insights.py` (merge and
+ranking), `followups.py` (AI presence and plan after the audit), `where_he.py` + `v1_text.py` (Hebrew).
+An analysis is an audit job plus a row in `analyses`; the website's own reports open in v1 too.
+Regenerate `docs/openapi.json` and the examples with `python docs/build_docs.py` (a test checks them).
 
 ## Settings (environment variables)
 
@@ -63,6 +76,11 @@ title / description checks replace the audit's own in the SEO section, so a find
 | `GEO_WEB_DATA_DIR` | `data/` | Where `app.db` lives (gitignored) |
 | `TRUST_PROXY` | off | `1` = take the visitor IP from `X-Forwarded-For` (only behind your own proxy) |
 | `IP_HASH_SALT` | `geo-web` | Salt for the stored IP hashes; set a secret value in production |
+| `CORS_ORIGINS` | `http://localhost:3000,http://localhost:5173` | Frontend origins allowed to call `/api/v1` from a browser (the website's own `/api/` stays same-origin) |
+| `API_TOKEN` | | Set it to require `Authorization: Bearer <token>` on v1 POSTs |
+| `API_DOCS` | on | `0` hides `/api/v1/docs` and `/api/v1/openapi.json` |
+| `AI_PLAN_MODE` | `demo` | `off`, `demo` (template plan, free) or `live` (Claude, paid; `ANTHROPIC_API_KEY` is read only then) |
+| `AI_STAGE_TIMEOUT_S` | 300 | A v1 AI presence / plan step still pending this long after the audit becomes an error |
 
 ## Data
 
@@ -89,7 +107,9 @@ python -c "import sqlite3; [print(r) for r in sqlite3.connect('data/app.db').exe
   day, per dollar, per domain and per email; honeypot field on every form.
 - **Browser:** strict Content-Security-Policy (no inline scripts or styles, no third-party
   anything), all assets served locally, everything from the scanned site escaped by Jinja,
-  JSON-only APIs with a same-origin check, no API docs page.
+  JSON-only APIs with a same-origin check, no CDN docs page on the website. The v1 API allows
+  cross-origin calls only from `CORS_ORIGINS`, refuses browser POSTs from other origins, and its ReDoc
+  page (`/api/v1/docs`) has its own CSP that allows only the ReDoc script from jsDelivr.
 
 Before going public: run behind HTTPS and a reverse proxy (`TRUST_PROXY=1`), move the rate limits
 to a shared store if you run more than one process, set `IP_HASH_SALT`, have the privacy notice

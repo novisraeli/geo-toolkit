@@ -9,6 +9,7 @@ mention the business. It's the front door for a "we fix it for you" service.
 | File | What it does |
 |---|---|
 | `web/` | The website (FastAPI): Hebrew at `/`, English at `/en`, reports at `/r/<id>`, privacy notice at `/privacy`. See `web/README.md`. |
+| `docs/` | The JSON API v1 for a separate frontend (`/api/v1`): [`docs/API.md`](docs/API.md), `openapi.json`, example responses. |
 | `geo_audit.py` | Crawls a site once and runs the GEO checks (AI crawler access, readable text, business data, name, phone, address, hours, services, FAQ ...), the business-type profile, the score, the ranked fixes and the business facts (name, category, city). Every check in English and Hebrew. CLI writes an HTML report. |
 | `geo_fixes.py` | The fix generators the audit uses (robots.txt, schema.org JSON-LD, FAQ, title/description, llms.txt, platform steps), in English and Hebrew. No network access. |
 | `geo_seo.py` | Classic SEO checks (titles, descriptions, headings, canonical, images, links ...) and Google PageSpeed / Core Web Vitals, in Hebrew or English. Works on the same crawl. |
@@ -33,6 +34,10 @@ python -m uvicorn web.app:app --port 8000          # then open http://localhost:
 ```
 
 No keys needed: the AI check shows labelled sample answers unless `AI_CHECK_MODE=live` is set (paid).
+The same server has a JSON API for a separate frontend: `POST /api/v1/analyses` with a URL, then poll
+`GET /api/v1/analyses/<id>` for one ranked list of insights (GEO fixes, SEO checks, AI-presence
+takeaways), the scores, every check, and an AI-written plan. Guide: [`docs/API.md`](docs/API.md);
+reference at `/api/v1/docs`; a fixed example at `/api/v1/example`.
 Speed data needs a free `PAGESPEED_API_KEY` (Google gives keyless callers no quota). `DEMO_SITE=1`
 audits a bundled sample bakery site with no internet. All settings: `web/README.md`.
 
@@ -196,8 +201,9 @@ The tests run offline: they remove API keys from the environment and block netwo
 API replies they use are in `tests/fixtures/visibility/<engine>/`, shaped like the examples in
 each provider's docs. Replace them with real replies from `--save-raw` once you have some. The
 audit tests serve small synthetic sites from `tests/fixtures/audit/<site>/` through a fake session.
-One file per module: `test_audit.py`, `test_seo.py`, `test_ai_light.py`, `test_visibility.py` and
-`test_web.py` (the website, with DNS and sockets faked and the AI check in sample mode).
+One file per module: `test_audit.py`, `test_seo.py`, `test_ai_light.py`, `test_visibility.py`,
+`test_web.py` (the website, with DNS and sockets faked and the AI check in sample mode) and
+`test_api_v1.py` (the JSON API v1, including checks that `docs/openapi.json` and the examples are current).
 
 ## Things to know
 

@@ -22,6 +22,12 @@ so Hebrew support matters. Current stage: proof of concept.
   `store.py` (SQLite: jobs 30 days, leads, AI checks), `urlcheck.py` + `safe_http.py` (SSRF-safe
   fetching), `limits.py`, `security.py`, `recording.py`, `demo.py` + `demo_site/` (offline sample
   bakery), `config.py` (env settings), `templates/`, `static/`. Run docs: `web/README.md`.
+  JSON API v1 for a separate frontend (`/api/v1`, guide `docs/API.md`): `api_v1.py` (routes, CORS-only
+  for v1, optional `API_TOKEN`, `{error: {code, message}}`), `schemas.py` (Pydantic, drives the OpenAPI),
+  `analysis.py` + `analysis_sections.py` (the response, any language from stored data),
+  `insights.py` + `ai_insights.py` (one ranked list: impact x ease x source, GEO/SEO dedupe, demo
+  items last), `followups.py` (AI presence then AI plan after the audit), `where_he.py` (Hebrew
+  where-to-put steps per platform), `v1_text.py` (v1 strings). Store: `analyses` table.
 - `geo_audit.py` — the GEO audit. `crawl()` (all network I/O) -> `audit_from_snapshot()` (pure:
   `build_context` -> `choose_profile` -> `run_checks` -> `build_fixes` -> `business_summary`);
   `audit()` = both. Checks: AI crawler access (robots.txt and simulated crawlers), readable text,
@@ -47,18 +53,27 @@ so Hebrew support matters. Current stage: proof of concept.
   runs, mentions, own-site citations, list rank, sources, competitors (`--extract`); `--demo` is
   free. Public helpers used by geo_ai_light: `run_all(progress=False)`, `per_answer_cost()`,
   `simple_names()`.
+- `geo_ai_plan.py` — the AI-written GEO plan from a v1 analysis: `generate_plan(analysis, lang, mode,
+  key, budget)` (demo = template plan; live = Claude Haiku) and its own `PlanBudget`.
+- `docs/` — `API.md` (for the frontend developer), `openapi.json` and `example-analysis.he/en.json`
+  (generated offline by `docs/build_docs.py`; a test fails when they're stale).
 - `classerica.json` — test config for geo_visibility: 10 Hebrew/English brand + discovery questions.
 - `tests/` — offline suites per module (`test_audit`, `test_seo`, `test_ai_light`,
-  `test_visibility`, `test_web`); `conftest.py` blocks network calls and removes API keys.
+  `test_visibility`, `test_web`, `test_api_v1`, `test_ai_plan`); `conftest.py` blocks network calls
+  and removes API keys.
 - `README.md` — what the product is, setup, website and CLI usage.
 
-## Status (2026-11-26)
+## Status (2026-11-29)
 Website POC works end to end on a live site: Classerica's audit takes about 3 s through the API
 (was 11.5 s for the GEO part alone before the single-parse snapshot path), the Hebrew report is
 fully Hebrew (only quoted site text and technical terms stay in English), business facts come out
 as "קלסריקה / Classerica, יצרן קלסרים וציוד משרדי, b2b", and the sample AI check asks recommendation
 questions. SEO module integrated; speed needs a `PAGESPEED_API_KEY`. Privacy notice is a draft.
-Test suite: 842 offline tests, all green.
+Test suite: 955 offline tests, all green.
+API v1 (2026-11-29): `POST /api/v1/analyses` + polling `GET`, live-checked on Classerica (about 8 s,
+GEO 80 / SEO 81, b2b, Wix; Hebrew response fully Hebrew except menu names and technical terms). Top 5
+insights: schema.org Organization data, the name "Classerica" in text, matching WhatsApp numbers,
+title/description, the broken /about link. AI presence and plan ran in demo mode (free).
 Audit (stage 2): profiles, ranking and fixes live-checked on Classerica (b2b, 80), Pearl Dental,
 Uri Buri and Barda; reports in `reports/stage2/` (gitignored).
 Known limits: profile detection and the product-word list are keyword-based; brand names come from
@@ -93,3 +108,5 @@ hours/prices checks matter less for it. Findings from a manual read:
    product-word list (`geo_audit.PRODUCT_TERMS`) and the ranking.
 6. Before going public: HTTPS + reverse proxy (`TRUST_PROXY=1`), shared rate-limit store,
    `IP_HASH_SALT` (see `web/README.md`).
+7. Frontend: give the developer `docs/API.md` and the example JSONs; set `CORS_ORIGINS` to their dev
+   and production origins and `API_TOKEN` once the API is reachable from outside.
