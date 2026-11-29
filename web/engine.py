@@ -1,6 +1,6 @@
 """Thin adapter between the website and the toolkit modules.
 
-geo_audit (required), geo_seo (optional) and geo_ai_light (optional) are imported when first used.
+geo_audit (required), geo_seo, geo_ai_light and geo_ai_plan (optional) are imported when first used.
 A missing or broken optional module only hides its part of the report ("coming soon"), so the
 site works today and picks the modules up automatically once they exist (restart the server).
 Results are turned into plain JSON-able dicts here; web/report.py shapes them for the page."""
@@ -27,6 +27,10 @@ BUSINESS_FIELDS = ("name", "name_he", "name_en", "domain", "category_he", "categ
 
 class EngineError(RuntimeError):
     pass
+
+
+def _ms(since: float) -> int:
+    return round((time.monotonic() - since) * 1000)
 
 
 def plain(obj, depth: int = 0):
@@ -58,9 +62,9 @@ def call_flex(fn, *args, **kwargs):
 
 
 class Engine:
-    def __init__(self, settings, *, audit_mod=_DEFAULT, seo_mod=_DEFAULT, ai_mod=_DEFAULT):
+    def __init__(self, settings, *, audit_mod=_DEFAULT, seo_mod=_DEFAULT, ai_mod=_DEFAULT, plan_mod=_DEFAULT):
         self.settings = settings
-        self._mods = {"geo_audit": audit_mod, "geo_seo": seo_mod, "geo_ai_light": ai_mod}
+        self._mods = {"geo_audit": audit_mod, "geo_seo": seo_mod, "geo_ai_light": ai_mod, "geo_ai_plan": plan_mod}
 
     # ------------------------------------------------------------------ modules
     def module(self, name: str):
@@ -82,32 +86,47 @@ class Engine:
                 "pagespeed": bool(seo and hasattr(seo, "fetch_pagespeed") and self.settings.run_pagespeed),
                 "ai": bool(ai and hasattr(ai, "run_light_check"))}
 
+    def plan_available(self) -> bool:
+        """geo_ai_plan (written separately) is importable and has generate_plan."""
+        return callable(getattr(self.module("geo_ai_plan"), "generate_plan", None))
+
     # -------------------------------------------------------------------- audit
     def run_audit(self, url: str, *, session, pagespeed_session=None, progress=lambda *a: None,
-                  pool: Executor | None = None) -> dict:
+                  pool: Executor | None = None, profile: str | None = None, with_seo: bool = True) -> dict:
+        """One crawl, then the GEO audit and (unless with_seo=False) the SEO checks and PageSpeed.
+        profile: a geo_audit profile id that overrides detection (None = detect)."""
         ga = self.module("geo_audit")
         if ga is None:
             raise EngineError("geo_audit is not available")
         caps = self.capabilities()
+        if not with_seo:
+            caps["seo"] = caps["pagespeed"] = False
         seo = self.module("geo_seo") if caps["seo"] or caps["pagespeed"] else None
         rec = RecordingSession(session)
-        ps_future = None
+        ps_future, timings, t0 = None, {}, time.monotonic()
         if caps["pagespeed"] and pool is not None:
             progress("speed", "active")
-            ps_future = pool.submit(call_flex, seo.fetch_pagespeed, url, strategy="mobile",
-                                    key=self.settings.pagespeed_key or None,
-                                    session=pagespeed_session or session)
+            ps_future = pool.submit(self._timed_pagespeed, seo, url, pagespeed_session or session)
         progress("fetch", "active")
         snap = ga.crawl(url, max_pages=self.settings.max_pages, session=rec)
+        timings["crawl_ms"] = _ms(t0)
         progress("fetch", "done")
         progress("geo", "active")
-        geo = self._geo(ga, snap, url, rec)
+        t1 = time.monotonic()
+        geo = self._geo(ga, snap, url, rec, profile)
+        timings["geo_ms"] = _ms(t1)
         progress("geo", "done")
         pagespeed = self._wait_pagespeed(ps_future, session) if ps_future else None
+        if isinstance(pagespeed, dict) and "_ms" in pagespeed:
+            timings["pagespeed_ms"] = pagespeed.pop("_ms")
         progress("speed", "done" if ps_future else "skipped")
-        progress("seo", "active")
+        progress("seo", "active" if caps["seo"] else "skipped")
+        t2 = time.monotonic()
         seo_out = self._seo(seo, snap, url, rec, pagespeed) if caps["seo"] else {"available": False}
-        progress("seo", "done")
+        if caps["seo"]:
+            timings["seo_ms"] = _ms(t2)
+        timings["audit_ms"] = _ms(t0)
+        progress("seo", "done" if caps["seo"] else "skipped")
         home = getattr(snap, "home", None)
         blocked = list(getattr(session, "blocked", []) or [])
         return {
@@ -120,16 +139,18 @@ class Engine:
                           "has_key": bool(self.settings.pagespeed_key)},
             "modules": {**caps, "fixes": geo.get("has_fixes", False)},
             "blocked": bool(blocked) and home is None,
+            "timings": timings,
         }
 
-    def _geo(self, ga, snap, url: str, rec) -> dict:
+    def _geo(self, ga, snap, url: str, rec, profile: str | None = None) -> dict:
         fn = getattr(ga, "audit_from_snapshot", None) or getattr(ga, "audit_snapshot", None)
+        extra = {"profile": profile} if profile else {}
         if fn is not None:      # each page is parsed once: the checks read the crawl directly
-            res = call_flex(fn, snap, max_pages=self.settings.max_pages)
+            res = call_flex(fn, snap, max_pages=self.settings.max_pages, **extra)
         elif accepts(ga.audit, "snapshot"):
-            res = ga.audit(url, snapshot=snap, max_pages=self.settings.max_pages)
+            res = call_flex(ga.audit, url, snapshot=snap, max_pages=self.settings.max_pages, **extra)
         else:   # answered from the recording session: no second visit to the site
-            res = ga.audit(url, session=rec, max_pages=self.settings.max_pages)
+            res = call_flex(ga.audit, url, session=rec, max_pages=self.settings.max_pages, **extra)
         d = plain(res) or {}
         d["has_fixes"] = "fixes" in d
         d["fixes"] = [f for f in (d.get("fixes") or []) if isinstance(f, dict)]
@@ -137,6 +158,14 @@ class Engine:
         for drop in ("pages", "crawler_views"):            # bulky, not shown
             d.pop(drop, None)
         return d
+
+    def _timed_pagespeed(self, seo, url: str, session):
+        t0 = time.monotonic()
+        out = call_flex(seo.fetch_pagespeed, url, strategy="mobile", key=self.settings.pagespeed_key or None,
+                        session=session)
+        if isinstance(out, dict):
+            out = {**out, "_ms": _ms(t0)}
+        return out
 
     def _wait_pagespeed(self, fut, session):
         deadline = getattr(session, "deadline", None)
@@ -204,3 +233,15 @@ class Engine:
         return plain(call_flex(ai.run_light_check, business, engines=tuple(self.settings.ai_engines),
                                keys=keys, demo=not live, lang=lang, budget=budget if live else None,
                                email=email))
+
+    # ---------------------------------------------------------------- AI plan
+    def run_ai_plan(self, analysis: dict, *, lang: str, budget=None) -> dict:
+        """geo_ai_plan.generate_plan on the v1 analysis dict. AI_PLAN_MODE=live with a key is the only way
+        it can spend money: the key is passed explicitly, and only then (demo never gets a key)."""
+        fn = getattr(self.module("geo_ai_plan"), "generate_plan", None)
+        if fn is None:
+            raise EngineError("geo_ai_plan is not available")
+        live = self.settings.ai_plan_live
+        return plain(call_flex(fn, analysis, lang=lang, mode="live" if live else "demo",
+                               key=self.settings.ai_plan_key if live else None,
+                               budget=budget if live else None))

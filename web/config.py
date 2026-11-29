@@ -61,6 +61,14 @@ class Settings:
     demo_site: bool = False
     trust_proxy: bool = False            # read the client IP from X-Forwarded-For (behind a proxy)
     ip_salt: str = "geo-web"
+    # JSON API v1 (/api/v1, for a separate frontend)
+    cors_origins: tuple = ("http://localhost:3000", "http://localhost:5173")
+    api_token: str = ""                  # set -> v1 POSTs need "Authorization: Bearer <token>"
+    api_docs: bool = True                # /api/v1/docs (ReDoc) and /api/v1/openapi.json
+    ai_stage_timeout_s: int = 300        # AI presence / AI plan still pending after this -> error "timeout"
+    # AI-written GEO plan (geo_ai_plan.py): off | demo | live. Live spends money; explicit opt-in.
+    ai_plan_mode: str = "demo"
+    ai_plan_key: str = ""                # ANTHROPIC_API_KEY, read only when AI_PLAN_MODE=live
 
     @property
     def db_path(self) -> Path:
@@ -69,6 +77,16 @@ class Settings:
     @property
     def ai_live(self) -> bool:
         return self.ai_mode == "live" and bool(self.ai_keys)
+
+    @property
+    def ai_plan_live(self) -> bool:
+        return self.ai_plan_mode == "live" and bool(self.ai_plan_key)
+
+
+def _origins(raw: str | None) -> tuple:
+    if raw is None or not raw.strip():
+        return Settings.cors_origins
+    return tuple(o.strip().rstrip("/") for o in raw.split(",") if o.strip())
 
 
 def load_settings() -> Settings:
@@ -80,6 +98,8 @@ def load_settings() -> Settings:
     keys = {e: os.environ.get(AI_KEY_ENV[e], "") for e in engines} if mode == "live" else {}
     daily_limit = os.environ.get("AI_CHECK_DAILY_LIMIT", "").strip()
     daily_usd = os.environ.get("AI_CHECK_DAILY_USD", "").strip()
+    plan_mode = os.environ.get("AI_PLAN_MODE", "demo").strip().lower()
+    plan_mode = plan_mode if plan_mode in ("off", "demo", "live") else "demo"
     return Settings(
         data_dir=Path(os.environ.get("GEO_WEB_DATA_DIR") or ROOT / "data"),
         result_ttl_days=_int("RESULT_TTL_DAYS", 30),
@@ -101,4 +121,11 @@ def load_settings() -> Settings:
         demo_site=_flag("DEMO_SITE"),
         trust_proxy=_flag("TRUST_PROXY"),
         ip_salt=os.environ.get("IP_HASH_SALT", "geo-web"),
+        cors_origins=_origins(os.environ.get("CORS_ORIGINS")),
+        api_token=os.environ.get("API_TOKEN", "").strip(),
+        api_docs=_flag("API_DOCS", True),
+        ai_stage_timeout_s=max(30, _int("AI_STAGE_TIMEOUT_S", 300)),
+        ai_plan_mode=plan_mode,
+        # Like the AI check keys: read only in live mode, so demo mode can't spend money by mistake.
+        ai_plan_key=os.environ.get("ANTHROPIC_API_KEY", "").strip() if plan_mode == "live" else "",
     )

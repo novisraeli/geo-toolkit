@@ -1,4 +1,5 @@
-"""SQLite storage (data/app.db): audit jobs and results, leads, and light AI checks.
+"""SQLite storage (data/app.db): audit jobs and results, leads, light AI checks, and API v1 analyses
+(an analysis is a job plus its options and the sections that run after the audit: AI presence, AI plan).
 
 Results expire after `ttl_days`; leads are kept. Visitor IPs are stored only as salted hashes."""
 
@@ -24,6 +25,9 @@ CREATE TABLE IF NOT EXISTS leads (
 CREATE TABLE IF NOT EXISTS ai_checks (
     job_id TEXT PRIMARY KEY, email TEXT NOT NULL, lang TEXT NOT NULL, status TEXT NOT NULL,
     result TEXT, error TEXT, created REAL NOT NULL, updated REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS analyses (
+    id TEXT PRIMARY KEY, options TEXT NOT NULL, sections TEXT NOT NULL, timings TEXT NOT NULL,
+    created REAL NOT NULL, updated REAL NOT NULL);
 """
 
 
@@ -109,6 +113,7 @@ class Store:
         self._last_purge = now
         n = self._exec("DELETE FROM jobs WHERE expires <= ?", (now,)).rowcount
         self._exec("DELETE FROM ai_checks WHERE job_id NOT IN (SELECT id FROM jobs)")
+        self._exec("DELETE FROM analyses WHERE id NOT IN (SELECT id FROM jobs)")
         return n
 
     # -------------------------------------------------------------------- leads
@@ -146,4 +151,41 @@ class Store:
         row = self._one("SELECT * FROM ai_checks WHERE job_id = ?", (job_id,))
         if row:
             row["result"] = json.loads(row["result"]) if row["result"] else None
+        return row
+
+
+    # ------------------------------------------------------------ v1 analyses
+    def create_analysis(self, job_id: str, options: dict, sections: dict) -> None:
+        """options: include / profile / lang (never the email); sections: name -> {"status", ...}."""
+        now = self.clock()
+        self._exec("INSERT INTO analyses (id, options, sections, timings, created, updated) VALUES (?, ?, ?, ?, ?, ?)",
+                   (job_id, json.dumps(options), json.dumps(sections, ensure_ascii=False), "{}", now, now))
+
+    def update_analysis(self, job_id: str, *, sections: dict | None = None, timings: dict | None = None,
+                        only_pending: bool = False) -> bool:
+        """Merge `sections` (name -> new section dict) and `timings` into the stored ones. only_pending:
+        replace a section only while its status is still 'pending' (a finished section stays finished)."""
+        with self._lock:
+            row = self._one("SELECT sections, timings FROM analyses WHERE id = ?", (job_id,))
+            if row is None:
+                return False
+            cur, tim = json.loads(row["sections"]), json.loads(row["timings"])
+            changed = False
+            for name, sec in (sections or {}).items():
+                if only_pending and (cur.get(name) or {}).get("status") not in (None, "pending"):
+                    continue
+                cur[name], changed = sec, True
+            if timings:
+                tim.update(timings)
+                changed = True
+            if changed:
+                self._exec("UPDATE analyses SET sections = ?, timings = ?, updated = ? WHERE id = ?",
+                           (json.dumps(cur, ensure_ascii=False), json.dumps(tim), self.clock(), job_id))
+            return changed
+
+    def get_analysis(self, job_id: str) -> dict | None:
+        row = self._one("SELECT * FROM analyses WHERE id = ?", (job_id,))
+        if row:
+            for k in ("options", "sections", "timings"):
+                row[k] = json.loads(row[k] or "{}")
         return row

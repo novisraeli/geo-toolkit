@@ -1,4 +1,7 @@
-"""Background audit jobs and light AI checks, with concurrency caps and a total time limit."""
+"""Background audit jobs and light AI checks, with concurrency caps and a total time limit.
+
+API v1 analyses are audit jobs with options (a forced profile, SEO on or off) and a follow-up
+(`after`) that runs the AI presence check and the AI plan on the AI pool once the audit is stored."""
 
 from __future__ import annotations
 
@@ -37,22 +40,28 @@ class JobManager:
         self._lock = threading.Lock()
 
     # -------------------------------------------------------------------- audits
-    def submit(self, url: str, lang: str, ip: str) -> str:
+    def submit(self, url: str, lang: str, ip: str, *, profile: str | None = None, with_seo: bool = True,
+               on_created=None, after=None) -> str:
+        """Queue an audit and return its id. on_created(job_id) runs before the audit can start (the API
+        stores its analysis row there); after(job_id, result) runs on the AI pool once the audit is done."""
         refused = self.gate.acquire(ip)
         if refused:
             raise Busy(refused)
         job_id = secrets.token_urlsafe(12)
+        opts = {k: v for k, v in (("profile", profile), ("with_seo", with_seo)) if v not in (None, True)}
         try:
             self.store.create_job(job_id, url, lang, ip, [{"id": s, "state": "pending"} for s in STEPS])
+            if on_created is not None:
+                on_created(job_id)
             self.deadlines[job_id] = time.monotonic() + self.settings.job_timeout_s
-            self.pool.submit(self._run, job_id, url, ip)
+            self.pool.submit(self._run, job_id, url, ip, opts, after)
         except Exception:
             self.gate.release(ip)
             self.deadlines.pop(job_id, None)
             raise
         return job_id
 
-    def _run(self, job_id: str, url: str, ip: str) -> None:
+    def _run(self, job_id: str, url: str, ip: str, opts: dict | None = None, after=None) -> None:
         steps = {s: "pending" for s in STEPS}
         step_lock = threading.Lock()
 
@@ -71,10 +80,11 @@ class JobManager:
             result = self.engine.run_audit(
                 url, session=self.session_factory(deadline),
                 pagespeed_session=self.pagespeed_session_factory(deadline),
-                progress=progress, pool=self.side_pool)
+                progress=progress, pool=self.side_pool, **(opts or {}))
             with step_lock:
                 final = [{"id": s, "state": "skipped" if st == "skipped" else "done"} for s, st in steps.items()]
-            self.store.update_job(job_id, status="done", result=result, steps=final, active_only=True)
+            if self.store.update_job(job_id, status="done", result=result, steps=final, active_only=True) and after:
+                self.ai_pool.submit(self._after, after, job_id, result)
         except Exception as exc:  # noqa: BLE001 - every failure becomes a visible job error
             code = "timeout" if isinstance(exc, TimeoutError) else "failed"
             log.exception("audit job %s failed", job_id)
@@ -91,6 +101,13 @@ class JobManager:
                 if self.store.update_job(job_id, status="error", error="timeout", active_only=True):
                     job = self.store.get_job(job_id)
         return job
+
+    @staticmethod
+    def _after(fn, job_id: str, result: dict) -> None:
+        try:
+            fn(job_id, result)
+        except Exception:  # noqa: BLE001 - the follow-up marks its own sections; never kill the pool
+            log.exception("follow-up for %s failed", job_id)
 
     # ---------------------------------------------------------------- AI checks
     def submit_ai(self, job_id: str, result: dict, email: str, lang: str, budget=None) -> None:
