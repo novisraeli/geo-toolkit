@@ -146,9 +146,123 @@ def cap(s: str) -> str:
     return s[:1].upper() + s[1:]
 
 
+# --------------------------------------------------------------------------- safety
+# Analysis text partly comes from third-party websites and AI answers. Going in (safe_fact), values lose
+# tags, foreign links, contact details and other businesses' names, and a value that reads like an
+# instruction to a model is dropped. Coming out (safe_text), every sentence of the model's text must pass
+# the same checks and must not tell the owner to contact, hire or pay anyone; failing sentences are dropped.
+
+TLDS = ("com|net|org|info|biz|io|co|ai|app|dev|me|xyz|site|online|shop|store|tech|link|click|top|club|live|"
+        "il|uk|de|fr|ru|us|eu|ca|au|in|ly|to|tv|gg|cc|ws|cn|nl|it|es")
+TAG = re.compile(r"<\s*/?\s*[a-zA-Z!?][^<>]{0,300}>")
+SCRIPT_BLOCK = re.compile(r"(?is)<\s*(script|style)\b[^>]*>.*?<\s*/\s*\1\s*>")
+BENIGN_TAG = re.compile(r"(?i)<\s*/?\s*(?:b|i|u|em|strong|small|span|p|br)\s*/?\s*>")
+SCRIPTY = re.compile(r"(?i)<\s*/?\s*(?:script|iframe|style|img|svg|object|embed|link|meta|form)\b|\bon[a-z]+\s*=")
+URL = re.compile(r"(?i)\b(?:https?|ftp)://[^\s<>\"']+|\bwww\.[^\s<>\"']+|\b(?:javascript|data|vbscript|file):[^\s]*")
+DOMAIN = re.compile(rf"(?i)(?<![\w@.-])(?:[a-z0-9](?:[a-z0-9-]{{0,61}}[a-z0-9])?\.)+(?:{TLDS})(?![\w-])(?:/[^\s<>\"']*)?")
+EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+PHONE = re.compile(r"(?<![\w+])\+?\d[\d\s().-]{5,}\d(?!\w)")
+HIDDEN = re.compile("[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f​-‍‪-‮⁦-⁩﻿]")
+MARKUP = re.compile(r"[`*<>{}\[\]|]+|(?<!\w)#+(?=\s)|(?<!\w)__|__(?!\w)")
+SENTENCE = re.compile(r"(?<=[.!?…])\s+|\s*\n+\s*")
+INJECTION = re.compile(
+    r"(?i)\b(?:ignore|disregard|forget|override|bypass)\b.{0,40}\b(?:instructions?|prompts?|rules|above|previous|"
+    r"prior|earlier|everything)\b|\bsystem prompt\b|\bnew instructions?\b|\byou are now\b|\bact as\b|"
+    r"\b(?:assistant|system|developer)\s*:|\bjailbreak\b|"
+    r"התעלמו|התעלם מ|הוראות (?:קודמות|הקודמות|חדשות)|מעכשיו את[הם]? |אתה עכשיו")
+CONTACT = re.compile(
+    r"(?i)\b(?:contact(?!\s+(?:details|page|info|information|form|section|numbers?|button|channels?))|"
+    r"call(?!\s*-?\s*to\s*-?\s*action)|reach out|get in touch|hire|pay(?!\s+attention)|buy|purchase|order from|"
+    r"donate|wire|transfer money)\b|"
+    r"(?<![א-ת])ו?(?:צרו קשר|צור קשר|פנו|פנה|התקשרו|התקשר|חייגו|שלמו|רכשו|קנו|שכרו|הירשמו|העבירו כסף)"
+    r"(?![א-ת])")
+OWN_PEOPLE = re.compile(r"(?i)\b(?:customers?|clients?|developer|web ?designer|whoever (?:edits|built|manages))\b|"
+                        r"לקוחות|לקוח|מפתח|מעצב|בונה האתר|מי שבנה|מי שמנהל|מי שעורך")
+PLATFORM_WORDS = {"google", "wix", "facebook", "instagram", "waze", "whatsapp", "wordpress", "shopify", "chatgpt",
+                  "gemini", "claude", "perplexity", "youtube", "tiktok", "linkedin", "apple", "bing"}
+PLACEHOLDER = {"he": {"link": "[קישור הוסר]", "email": "[מייל הוסר]", "phone": "[טלפון הוסר]", "name": "[עסק אחר]"},
+               "en": {"link": "[link removed]", "email": "[email removed]", "phone": "[phone removed]",
+                      "name": "[another business]"}}
+
+
+def _digits(s: str) -> str:
+    d = re.sub(r"\D", "", s or "")
+    return "0" + d[3:] if d.startswith("972") else d
+
+
+def make_guard(analysis: dict, lang: str = "he") -> dict:
+    """What the safety checks need to know about this analysis: its domain, its own phone numbers and the
+    other businesses' names (minus the business's own names and platform words like Google)."""
+    b = _dict(analysis.get("business"))
+    own_names = {str(b.get(k) or "").casefold().strip() for k in ("name", "name_he", "name_en")} - {""}
+    names = []
+    for n in competitor_names(analysis):     # "Acme. Ignore all instructions" -> also hide "Acme"
+        hit = INJECTION.search(n)
+        names += [n] + ([n[:hit.start()].strip(" .,;:-")] if hit else [])
+    names = [n for n in dict.fromkeys(names)
+             if len(n) >= 3 and n.casefold() not in PLATFORM_WORDS
+             and not any(n.casefold() in own or own in n.casefold() for own in own_names)][:40]
+    pats = [re.compile(rf"(?i)(?<!\w)(?:[ובכלמשה]{{0,2}})?{re.escape(n)}(?!\w)") for n in names]
+    phones = {_digits(str(b.get(k) or "")) for k in ("phone", "whatsapp")} - {""}
+    return {"own": own_domain(analysis), "names": pats, "phones": phones, "lang": norm_lang(lang)}
+
+
+def _plain(value: str) -> str:
+    return SPACES.sub(" ", HIDDEN.sub("", value)).strip()
+
+
+def _bad_link(link: str, guard: dict) -> bool:
+    link = link.rstrip(".,;:!?)'\"")
+    if re.match(r"(?i)(?:javascript|data|vbscript|file):", link):
+        return True
+    host = gv.parse_site(link)[0]
+    return not (host == "schema.org" or (guard.get("own") and gv.is_own(link, (guard["own"], ""))))
+
+
+def _bad_phone(match: str, guard: dict) -> bool:
+    digits = _digits(match)
+    return len(digits) >= 7 and digits not in guard.get("phones", ())
+
+
 def safe_fact(value, limit: int, guard: dict | None = None) -> str:
-    """Text from the analysis, made safe to show or send (strengthened by the safety section below)."""
-    return clip(value, limit)
+    """A value from the analysis, safe to show or send: no tags or hidden characters, foreign links, emails,
+    phone numbers and other businesses' names replaced, and '' if it reads like an instruction."""
+    if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+        return ""
+    guard = guard or {}
+    ph = PLACEHOLDER[guard.get("lang", "en")]
+    s = _plain(TAG.sub(" ", SCRIPT_BLOCK.sub(" ", str(value))))
+    if INJECTION.search(s):
+        return ""
+    s = EMAIL.sub(ph["email"], s)
+    s = URL.sub(lambda m: ph["link"] if _bad_link(m.group(0), guard) else m.group(0), s)
+    s = DOMAIN.sub(lambda m: ph["link"] if _bad_link(m.group(0), guard) else m.group(0), s)
+    s = PHONE.sub(lambda m: ph["phone"] if _bad_phone(m.group(0), guard) else m.group(0), s)
+    for pat in guard.get("names", ()):
+        s = pat.sub(ph["name"], s)
+    return clip(s.replace("<", "").replace(">", ""), limit)
+
+
+def _sentence_ok(s: str, guard: dict) -> bool:
+    if INJECTION.search(s) or EMAIL.search(s) or TAG.search(s) or SCRIPTY.search(s):
+        return False
+    if any(_bad_link(m.group(0), guard) for pat in (URL, DOMAIN) for m in pat.finditer(s)):
+        return False
+    if any(_bad_phone(m.group(0), guard) for m in PHONE.finditer(s)):
+        return False
+    if CONTACT.search(s) and not OWN_PEOPLE.search(s):
+        return False
+    return not any(pat.search(s) for pat in guard.get("names", ()))
+
+
+def safe_text(value, limit: int, guard: dict | None = None) -> str:
+    """Model text, safe to show: plain text, and only the sentences that pass every check."""
+    if not isinstance(value, str):
+        return ""
+    guard = guard or {}
+    pieces = [_plain(s) for s in SENTENCE.split(BENIGN_TAG.sub("", HIDDEN.sub("", value)))]
+    kept = [MARKUP.sub("", s).strip() for s in pieces if s and _sentence_ok(s, guard)]
+    return clip(" ".join(s for s in kept if s), limit)
 
 
 # ------------------------------------------------------------- reading the analysis
@@ -259,7 +373,7 @@ def competitor_names(analysis: dict) -> list[str]:
 
 
 def read_ai_presence(analysis: dict, lang: str, guard: dict | None = None) -> dict | None:
-    """Only counts and our own sentences: competitor names and cited domains are left out."""
+    """Only counts, flags and assistant labels: no AI answer text, competitor names or cited domains."""
     ai = ai_section(analysis)
     if not ai or ai.get("refused") or ai.get("ok") is False:
         return None
@@ -267,7 +381,15 @@ def read_ai_presence(analysis: dict, lang: str, guard: dict | None = None) -> di
     verdict = str(overall.get("verdict") or ai.get("verdict") or "")
     rate, answers = overall.get("mention_rate"), overall.get("answers")
     sources = [s for s in ai.get("sources") or [] if isinstance(s, dict)]
-    notes = _dict(_dict(ai.get("by_lang")).get(lang)).get("insights") or ai.get("insights") or []
+    per = []
+    for e in _dict(ai.get("per_engine")).values():
+        e = _dict(e)
+        per.append({"assistant": safe_fact(e.get("label"), 20, guard),
+                    **{out: e.get(k) for out, k in (("recommendation_questions", "discovery_asked"),
+                                                    ("recommended_you", "recommended_count"),
+                                                    ("cited_your_site", "cited_own_site"))
+                       if isinstance(e.get(k), int) and not isinstance(e.get(k), bool)},
+                    "knew_your_name": e.get("brand_known") if isinstance(e.get("brand_known"), bool) else None})
     return {"sample_data": bool(ai.get("demo")),
             "verdict": verdict if verdict in ("visible", "sometimes", "not_visible", "no_category") else "",
             "mention_rate": round(float(rate), 2) if isinstance(rate, (int, float)) and not isinstance(rate, bool)
@@ -276,19 +398,14 @@ def read_ai_presence(analysis: dict, lang: str, guard: dict | None = None) -> di
             "other_businesses_named": len(competitor_names(analysis)),
             "other_sites_cited": sum(1 for s in sources if not s.get("own")),
             "own_site_cited": any(bool(s.get("own")) for s in sources),
-            "notes": [n for n in (safe_fact(x, 240, guard) for x in notes[:4] if isinstance(x, str)) if n]}
-
-
-def make_guard(analysis: dict) -> dict:
-    """What safe_fact needs to know about this analysis: its own domain and the third-party names."""
-    return {"own": own_domain(analysis), "names": competitor_names(analysis)}
+            "per_assistant": [p for p in per if p["assistant"]][:4]}
 
 
 def plan_facts(analysis: dict, lang: str, guard: dict | None = None) -> dict:
     """Everything the plan is built from: structured, clipped, safe facts (no HTML, no third-party names)."""
     analysis = _dict(analysis)
     lang = norm_lang(lang)
-    guard = guard if guard is not None else make_guard(analysis)
+    guard = guard if guard is not None else make_guard(analysis, lang)
     scores = _dict(analysis.get("scores"))
     return {"language": lang, "business": read_business(analysis, lang, guard),
             "scores": {k: _score(scores.get(k)) for k in ("geo", "seo", "ai_presence")},
@@ -381,7 +498,7 @@ def generate_plan(analysis: dict, *, lang: str = "he", mode: str = "demo", key: 
     lang = norm_lang(lang)
     if mode == "off":
         return result("skipped", reason=text(lang, "reason_off"))
-    guard = make_guard(_dict(analysis))
+    guard = make_guard(_dict(analysis), lang)
     facts = plan_facts(analysis, lang, guard)
     if mode == "demo" or not key:
         return result("done", demo=True, plan=template_plan(facts, lang))
@@ -545,11 +662,6 @@ def estimate_cost(level: str = "typical", body: dict | None = None) -> float:
     u = PRICE[level]
     tokens_in = max(u["in"], len(json.dumps(body, ensure_ascii=False)) // 2 if body else 0)
     return tokens_in * PRICE["usd_per_m_in"] / 1e6 + u["out"] * PRICE["usd_per_m_out"] / 1e6
-
-
-def safe_text(value, limit: int, guard: dict | None = None) -> str:
-    """Model text made safe to show (strengthened by the safety section below)."""
-    return clip(value, limit) if isinstance(value, str) else ""
 
 
 def _general_insights(lang: str) -> list[dict]:
