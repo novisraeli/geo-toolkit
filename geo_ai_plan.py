@@ -18,10 +18,13 @@ Env: AI_PLAN_DAILY_USD (default 1.00), AI_PLAN_EFFORT (low|medium|high, default 
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
 import re
+import sqlite3
+import threading
 import time
 
 import requests
@@ -627,3 +630,129 @@ def live_plan(facts: dict, lang: str, *, key: str, budget=None, post=None, guard
     finally:
         if plan_id is not None:
             budget.finish(plan_id, status=status, cost_usd=cost, plan=plan if status == "done" else None)
+
+
+# --------------------------------------------------------------------- cost guard
+
+DAY = 24 * 3600
+BUSY_S = 300          # a plan still "running" after 5 minutes is taken as crashed
+
+
+class PlanRefused(Exception):
+    """A live plan was refused by the PlanBudget. `code`: daily_usd or busy; `retry_after_s` may be None."""
+
+    def __init__(self, code: str, retry_after_s: float | None = None):
+        super().__init__(code)
+        self.code = code
+        self.retry_after_s = None if retry_after_s is None else max(0, int(retry_after_s + 0.999))
+
+
+def _env_usd(name: str, default: float) -> float:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        raise ValueError(f"{name} must be a number, got {raw!r}") from None
+    if not value >= 0:
+        raise ValueError(f"{name} must be 0 or more, got {raw!r}")
+    return value
+
+
+def _is_plan(value) -> bool:
+    return (isinstance(value, dict) and isinstance(value.get("summary"), str) and isinstance(value.get("steps"), list)
+            and isinstance(value.get("quick_wins"), list))
+
+
+class PlanBudget:
+    """SQLite cost guard for live plans, safe across threads and processes.
+
+    Over any rolling 24 hours at most `daily_usd` dollars (env AI_PLAN_DAILY_USD, default 1.00): a plan counts at
+    its reserved ceiling while it is written, then at its real cost. A finished plan is cached per domain and
+    language for 24 hours, so asking again returns it at no cost; one plan per domain and language is written
+    at a time."""
+
+    TABLE = "ai_plans"
+
+    def __init__(self, db_path: str, *, daily_usd: float | None = None, cache_s: float = DAY,
+                 window_s: float = DAY, clock=time.time):
+        self.db_path = str(db_path)
+        self.daily_usd = float(_env_usd("AI_PLAN_DAILY_USD", 1.00) if daily_usd is None else daily_usd)
+        self.cache_s, self.window_s, self.clock = cache_s, window_s, clock
+        self._lock = threading.Lock()
+        os.makedirs(os.path.dirname(os.path.abspath(self.db_path)), exist_ok=True)
+        with self._tx() as db:
+            db.execute(f"""CREATE TABLE IF NOT EXISTS {self.TABLE} (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, created REAL NOT NULL, domain TEXT NOT NULL,
+                lang TEXT NOT NULL, cost_usd REAL NOT NULL, status TEXT NOT NULL, plan TEXT)""")
+            db.execute(f"CREATE INDEX IF NOT EXISTS {self.TABLE}_created ON {self.TABLE}(created)")
+            db.execute(f"CREATE INDEX IF NOT EXISTS {self.TABLE}_domain ON {self.TABLE}(domain, lang)")
+
+    @contextlib.contextmanager
+    def _tx(self):
+        """One write transaction at a time: a lock across threads, BEGIN IMMEDIATE across processes."""
+        with self._lock:
+            db = sqlite3.connect(self.db_path, timeout=30, isolation_level=None)
+            try:
+                db.execute("BEGIN IMMEDIATE")
+                try:
+                    yield db
+                except BaseException:
+                    db.execute("ROLLBACK")
+                    raise
+                db.execute("COMMIT")
+            finally:
+                db.close()
+
+    @staticmethod
+    def _domain(domain: str) -> str:
+        return gv.parse_site(domain or "")[0]
+
+    def cached(self, domain: str, lang: str) -> dict | None:
+        """The plan written for this domain and language in the last 24 hours, if any."""
+        domain = self._domain(domain)
+        if not domain:
+            return None
+        with self._tx() as db:
+            row = db.execute(f"SELECT plan FROM {self.TABLE} WHERE domain = ? AND lang = ? AND status = 'done' "
+                             "AND plan IS NOT NULL AND created > ? ORDER BY created DESC LIMIT 1",
+                             (domain, norm_lang(lang), self.clock() - self.cache_s)).fetchone()
+        try:
+            plan = json.loads(row[0]) if row else None
+        except (TypeError, ValueError):
+            return None
+        return plan if _is_plan(plan) else None
+
+    def reserve(self, domain: str, lang: str, cost_usd: float) -> int:
+        """Atomically check the caps and record a running plan at `cost_usd`. Returns its id; raises PlanRefused."""
+        domain, lang, now, cost_usd = self._domain(domain), norm_lang(lang), self.clock(), max(0.0, float(cost_usd))
+        t = self.TABLE
+        with self._tx() as db:
+            if domain:
+                busy = db.execute(f"SELECT MAX(created) FROM {t} WHERE domain = ? AND lang = ? AND status = 'running' "
+                                  "AND created > ?", (domain, lang, now - BUSY_S)).fetchone()[0]
+                if busy is not None:
+                    raise PlanRefused("busy", 60)
+            spent, oldest = db.execute(f"SELECT COALESCE(SUM(cost_usd), 0), MIN(created) FROM {t} WHERE created > ?",
+                                       (now - self.window_s,)).fetchone()
+            if spent + cost_usd > self.daily_usd + 1e-9:
+                raise PlanRefused("daily_usd", None if oldest is None else oldest + self.window_s - now)
+            cur = db.execute(f"INSERT INTO {t} (created, domain, lang, cost_usd, status) VALUES (?, ?, ?, ?, 'running')",
+                             (now, domain, lang, cost_usd))
+            return int(cur.lastrowid)
+
+    def finish(self, plan_id: int, *, status: str = "done", cost_usd: float | None = None,
+               plan: dict | None = None) -> None:
+        """Record how a reserved plan ended (done, failed or refused), its real cost and, when done, the plan."""
+        with self._tx() as db:
+            db.execute(f"UPDATE {self.TABLE} SET status = ?, cost_usd = COALESCE(?, cost_usd), plan = ? WHERE id = ?",
+                       (status, None if cost_usd is None else max(0.0, float(cost_usd)),
+                        json.dumps(plan, ensure_ascii=False) if plan is not None else None, plan_id))
+
+    def usage(self) -> dict:
+        """Plans written and dollars spent in the last 24 hours, with the cap."""
+        with self._tx() as db:
+            count, spent = db.execute(f"SELECT COUNT(*), COALESCE(SUM(cost_usd), 0) FROM {self.TABLE} WHERE created > ?",
+                                      (self.clock() - self.window_s,)).fetchone()
+        return {"plans": count, "usd": round(spent, 6), "daily_usd": self.daily_usd}
