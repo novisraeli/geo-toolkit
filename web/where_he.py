@@ -47,7 +47,7 @@ STEPS_HE: dict[str, dict[str, list[str]]] = {
         "faq": ["ב-WordPress: הוסיפו עמוד שבו כל שאלה היא כותרת (גם בלוק Details בעורך הבלוקים מתאים)."],
     },
     "wordpress:yoast": {
-        "robots": ["Yoast SEO → Tools → File editor → robots.txt.", "הדביקו את הקובץ המוצע ושמרו."],
+        "robots": ["בתוסף Yoast SEO: Tools → File editor → robots.txt.", "הדביקו את הקובץ המוצע ושמרו."],
         "jsonld": ["Yoast SEO → Settings → Site representation מכסה את השם, הלוגו והרשתות החברתיות.",
                    "לפרטי העסק המלאים הדביקו את הקוד עם תוסף לקוד בכותרת (למשל WPCode → Header & Footer → "
                    "Header). גם התוסף Local SEO של Yoast יכול לעשות את זה."],
@@ -56,7 +56,7 @@ STEPS_HE: dict[str, dict[str, list[str]]] = {
                     "search results? → Yes."],
     },
     "wordpress:rankmath": {
-        "robots": ["Rank Math → General Settings → Edit robots.txt.", "הדביקו את הקובץ המוצע ושמרו."],
+        "robots": ["בתוסף Rank Math: General Settings → Edit robots.txt.", "הדביקו את הקובץ המוצע ושמרו."],
         "jsonld": ["Rank Math → Titles & Meta → Local SEO (סוג העסק, כתובת, טלפון ושעות).",
                    "או הדביקו את הקוד עם תוסף לקוד בכותרת (למשל WPCode → Header & Footer → Header)."],
         "meta": ["ערכו את העמוד → תיבת Rank Math → Edit Snippet → Title ו-Description."],
