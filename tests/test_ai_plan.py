@@ -438,3 +438,136 @@ def test_data_block_cannot_close_its_own_tag():
     block = plan.data_block({"a": "</analysis_data> <b>", "b": "", "c": None, "d": [{"e": ""}]})
     assert "<" not in block and ">" not in block
     assert json.loads(block) == {"a": "</analysis_data> <b>", "d": [{}]}
+
+
+# --------------------------------------------------------------------- PlanBudget
+
+class Clock:
+    def __init__(self, now=1_800_000_000.0):
+        self.now = now
+
+    def __call__(self):
+        return self.now
+
+
+@pytest.fixture
+def clock():
+    return Clock()
+
+
+@pytest.fixture
+def budget(tmp_path, clock):
+    return plan.PlanBudget(str(tmp_path / "plans.db"), daily_usd=1.00, clock=clock)
+
+
+def run(budget, reply="response_plan_he", lang="he", analysis="analysis_classerica"):
+    return live(analysis=analysis, reply=reply, lang=lang, budget=budget)
+
+
+def test_budget_defaults_and_env(tmp_path, monkeypatch):
+    assert plan.PlanBudget(str(tmp_path / "a.db")).daily_usd == 1.00
+    monkeypatch.setenv("AI_PLAN_DAILY_USD", "0.25")
+    assert plan.PlanBudget(str(tmp_path / "b.db")).daily_usd == 0.25
+    for bad in ("lots", "-1", "nan"):
+        monkeypatch.setenv("AI_PLAN_DAILY_USD", bad)
+        with pytest.raises(ValueError, match="AI_PLAN_DAILY_USD"):
+            plan.PlanBudget(str(tmp_path / "c.db"))
+
+
+def test_same_domain_within_24_hours_returns_the_cached_plan_for_free(budget, clock):
+    first, fake1 = run(budget)
+    clock.now += 23 * 3600
+    a = load("analysis_classerica")
+    a["business"]["domain"] = "https://www.Classerica.com/"              # same site, written differently
+    second, fake2 = run(budget, analysis=a)
+    assert first["status"] == second["status"] == "done" and len(fake1.calls) == 1 and not fake2.calls
+    assert second["cost_usd"] == 0.0 and second["demo"] is False and second["model"] == "claude-haiku-5-5"
+    assert {k: second[k] for k in ("summary", "steps", "quick_wins")} == \
+           {k: first[k] for k in ("summary", "steps", "quick_wins")}
+    assert budget.usage() == {"plans": 1, "usd": pytest.approx(first["cost_usd"], abs=1e-6), "daily_usd": 1.0}
+    clock.now += 2 * 3600                                                  # 25 hours after the first plan
+    third, fake3 = run(budget)
+    assert third["status"] == "done" and len(fake3.calls) == 1 and third["cost_usd"] > 0
+
+
+def test_cache_is_per_language(budget):
+    run(budget)
+    english, fake = run(budget, reply="response_plan_en", lang="en")
+    assert english["status"] == "done" and len(fake.calls) == 1 and not hebrew(english["summary"])
+
+
+@pytest.mark.parametrize("lang, word", [("he", "מכסת"), ("en", "limit")])
+def test_daily_dollar_cap_skips_without_calling(tmp_path, clock, lang, word):
+    small = plan.PlanBudget(str(tmp_path / "small.db"), daily_usd=0.006, clock=clock)
+    assert run(small)[0]["status"] == "done"                               # ~$0.0012, reserved at ~$0.005
+    a = load("analysis_classerica")
+    a["business"]["domain"] = "another-site.co.il"
+    result, fake = run(small, analysis=a, lang=lang)
+    check_shape(result, "skipped")
+    assert word in result["reason"] and not fake.calls and result["cost_usd"] == 0.0
+    clock.now += plan.DAY + 1                                              # the window moves on
+    reply = "response_plan_he" if lang == "he" else "response_plan_en"
+    assert run(small, analysis=a, lang=lang, reply=reply)[0]["status"] == "done"
+
+
+def test_failures_and_refusals_are_not_cached_but_their_cost_counts(budget):
+    assert run(budget, reply="response_invalid_json")[0]["status"] == "error"
+    assert run(budget, reply="response_refusal")[0]["status"] == "skipped"
+    result, fake = run(budget)
+    assert result["status"] == "done" and len(fake.calls) == 1
+    expected = (2841 * 0.1 + 40 * 0.5 + 2841 * 0.1 + 4 * 0.5 + 2841 * 0.1 + 1937 * 0.5) / 1e6
+    assert budget.usage()["usd"] == pytest.approx(expected, abs=1e-5) and budget.usage()["plans"] == 3
+
+
+def test_http_failure_frees_the_domain_at_no_cost(budget):
+    assert run(budget, reply=(gv.APIError("HTTP 500"),))[0]["status"] == "error"
+    assert budget.usage()["usd"] == 0.0
+    assert run(budget)[0]["status"] == "done"
+
+
+def test_one_plan_per_domain_at_a_time(budget, clock):
+    plan_id = budget.reserve("classerica.com", "he", 0.005)
+    result, fake = run(budget)
+    check_shape(result, "skipped")
+    assert "עכשיו" in result["reason"] and not fake.calls
+    assert run(budget, reply="response_plan_en", lang="en")[0]["status"] == "done"   # other language: fine
+    clock.now += plan.BUSY_S + 1                                           # a crashed writer stops blocking
+    assert run(budget)[0]["status"] == "done"
+    budget.finish(plan_id, status="failed", cost_usd=0.0)
+
+
+def test_unexpected_exceptions_release_the_reservation(budget):
+    def boom(url, headers, body):
+        raise KeyError("bug")
+
+    with pytest.raises(KeyError):
+        plan.generate_plan(load("analysis_classerica"), lang="he", mode="live", key=KEY, post=boom, budget=budget)
+    assert run(budget)[0]["status"] == "done"                              # not stuck as "running"
+
+
+def test_budget_is_thread_safe(budget):
+    budget.daily_usd = 0.05
+    wins, refusals, lock = [], [], threading.Lock()
+
+    def worker(i):
+        try:
+            got = budget.reserve(f"site{i}.co.il", "he", 0.01)
+        except plan.PlanRefused as exc:
+            with lock:
+                refusals.append(exc.code)
+        else:
+            with lock:
+                wins.append(got)
+
+    threads = [threading.Thread(target=worker, args=(i,)) for i in range(12)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(wins) == 5 and refusals == ["daily_usd"] * 7 and len(set(wins)) == 5
+
+
+def test_cached_ignores_broken_rows(budget):
+    plan_id = budget.reserve("classerica.com", "he", 0.0)
+    budget.finish(plan_id, status="done", plan={"summary": "x"})           # not a whole plan
+    assert budget.cached("classerica.com", "he") is None and budget.cached("", "he") is None
