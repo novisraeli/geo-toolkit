@@ -230,6 +230,16 @@ def test_plan_module_reasons_are_kept_as_messages(tmp_path, real):
     assert (plan["status"], plan["reason"]) == ("skipped", "plan_skipped") and "today's limit" in plan["message"]
 
 
+@pytest.mark.parametrize("status, code", [("skipped", "daily_usd"), ("skipped", "refused"), ("error", "network"),
+                                          ("error", "invalid_output")])
+def test_plan_module_reason_codes_become_the_section_reason(tmp_path, real, status, code):
+    out = {"status": status, "demo": False, "summary": "", "steps": [], "quick_wins": [], "model": "claude-haiku-5-5",
+           "cost_usd": 0.0, "reason": "A sentence for the owner.", "reason_code": code}
+    client, _ = make_client(tmp_path, FakeEngine(real, plan_result=out))
+    plan = wait(client, post(client).json()["id"])["sections"]["ai_plan"]
+    assert (plan["status"], plan["reason"], plan["message"]) == (status, code, "A sentence for the owner.")
+
+
 # -------------------------------------------------------------------- insights
 
 def test_insights_merge_rank_and_dedupe(tmp_path, real):

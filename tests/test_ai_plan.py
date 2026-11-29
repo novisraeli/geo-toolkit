@@ -57,9 +57,10 @@ class FakePost:
         return json.loads(re.search(r"<analysis_data>\n(.*)\n</analysis_data>", self.user, re.S).group(1))
 
 
-def check_shape(result: dict, status: str = "done"):
+def check_shape(result: dict, status: str = "done", code: str | None = None):
     assert result["status"] == status
-    assert set(result) - {"reason"} == KEYS
+    assert set(result) - {"reason", "reason_code"} == KEYS
+    assert result.get("reason_code") == code and (code is None or code in plan.REASON_CODES)
     if status == "done":
         assert "reason" not in result
         assert plan.MIN_STEPS <= len(result["steps"]) <= plan.MAX_STEPS
@@ -79,7 +80,7 @@ def check_shape(result: dict, status: str = "done"):
 @pytest.mark.parametrize("lang, word", [("he", "כבויה"), ("en", "turned off")])
 def test_off_is_skipped_with_a_reason_in_the_language(lang, word):
     result = plan.generate_plan(load("analysis_classerica"), lang=lang, mode="off", key=KEY)
-    check_shape(result, "skipped")
+    check_shape(result, "skipped", "mode_off")
     assert word in result["reason"] and result["model"] is None and result["cost_usd"] == 0.0
 
 
@@ -141,7 +142,7 @@ def test_unknown_language_defaults_to_hebrew():
 def test_live_without_a_key_falls_back_to_the_free_demo_plan():
     fake = FakePost("response_plan_he")
     result = plan.generate_plan(load("analysis_classerica"), lang="he", mode="live", key=None, post=fake)
-    check_shape(result)
+    check_shape(result, "done", "no_key")
     assert result["demo"] is True and not fake.calls
 
 
@@ -231,7 +232,7 @@ def test_effort_can_be_tuned_from_the_environment(monkeypatch, env, effort):
 @pytest.mark.parametrize("lang, word", [("he", "סירב"), ("en", "declined")])
 def test_refusal_is_skipped_with_a_reason_in_the_language(lang, word):
     result, _ = live(reply="response_refusal", lang=lang)
-    check_shape(result, "skipped")
+    check_shape(result, "skipped", "refused")
     assert word in result["reason"] and result["demo"] is False
     assert result["cost_usd"] == pytest.approx((2841 * 0.10 + 4 * 0.50) / 1e6, abs=1e-6)
 
@@ -250,7 +251,7 @@ NO_GROUNDED_STEP = {"stop_reason": "end_turn", "content": [{"type": "text", "tex
                                    NO_GROUNDED_STEP, {"stop_reason": "pause_turn", "content": []}, ["not", "a dict"]])
 def test_unusable_replies_are_errors(reply):
     result, _ = live(reply=reply)
-    check_shape(result, "error")
+    check_shape(result, "error", "max_tokens" if reply == "response_max_tokens" else "invalid_output")
     assert result["reason"] == plan.text("he", "reason_error") and result["model"] == "claude-haiku-5-5"
 
 
@@ -262,7 +263,7 @@ def test_max_tokens_reply_still_counts_its_cost():
 
 def test_http_failure_is_an_error_without_cost():
     result, _ = live(reply=(gv.APIError("HTTP 400: bad request"),))
-    check_shape(result, "error")
+    check_shape(result, "error", "api_error")
     assert result["cost_usd"] == 0.0
 
 
@@ -326,6 +327,14 @@ def test_server_errors_and_dropped_connections_back_off_then_give_up():
     with pytest.raises(gv.APIError, match="gave up after 4 tries: HTTP 503"):
         plan.post_json(plan.API_URL, {"x-api-key": KEY}, {}, http=http, sleep=sleeps.append)
     assert len(http.calls) == 4 and len(sleeps) == 3 and all(0 < s <= gv.MAX_BACKOFF for s in sleeps)
+
+
+def test_giving_up_after_retries_is_a_network_error():
+    http = FakeHTTP(*[FakeResponse(429, text="rate limited", headers={"retry-after": "1"})] * plan.MAX_TRIES)
+    post = partial(plan.post_json, http=http, sleep=lambda s: None)
+    result = plan.generate_plan(load("analysis_classerica"), lang="en", mode="live", key=KEY, post=post)
+    check_shape(result, "error", "network")
+    assert len(http.calls) == plan.MAX_TRIES and result["cost_usd"] == 0.0
 
 
 def test_client_errors_fail_at_once_and_never_show_the_key():
@@ -503,7 +512,7 @@ def test_daily_dollar_cap_skips_without_calling(tmp_path, clock, lang, word):
     a = load("analysis_classerica")
     a["business"]["domain"] = "another-site.co.il"
     result, fake = run(small, analysis=a, lang=lang)
-    check_shape(result, "skipped")
+    check_shape(result, "skipped", "daily_usd")
     assert word in result["reason"] and not fake.calls and result["cost_usd"] == 0.0
     clock.now += plan.DAY + 1                                              # the window moves on
     reply = "response_plan_he" if lang == "he" else "response_plan_en"
@@ -528,7 +537,7 @@ def test_http_failure_frees_the_domain_at_no_cost(budget):
 def test_one_plan_per_domain_at_a_time(budget, clock):
     plan_id = budget.reserve("classerica.com", "he", 0.005)
     result, fake = run(budget)
-    check_shape(result, "skipped")
+    check_shape(result, "skipped", "busy")
     assert "עכשיו" in result["reason"] and not fake.calls
     assert run(budget, reply="response_plan_en", lang="en")[0]["status"] == "done"   # other language: fine
     clock.now += plan.BUSY_S + 1                                           # a crashed writer stops blocking
@@ -595,7 +604,7 @@ def test_api_v1_analysis_english_plan_from_hebrew_insights():
     titles = [s["title"] for s in result["steps"]]
     assert titles[:2] == ["List your opening hours on the site",              # 'geo:hours' -> catalogue 'hours'
                           "Describe your business in code AI tools read (schema.org)"]
-    assert result["summary"].startswith("Your website scored 68 out of 100")  # Hebrew-only name left out
+    assert result["summary"].startswith("demo-bakery.co.il scored 68 out of 100")  # no Hebrew name in English
     assert not hebrew(all_text(result))
 
 

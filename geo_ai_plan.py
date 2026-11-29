@@ -8,7 +8,8 @@ Gemini, Claude, Perplexity) to find, understand and recommend.
 
     generate_plan(analysis, *, lang="he", mode="demo", key=None, budget=None, post=None) -> dict
         {status: "done"|"skipped"|"error", demo, summary, steps: [{title, why, how, effort}],
-         quick_wins: [str], model, cost_usd, reason?}
+         quick_wins: [str], model, cost_usd, reason?, reason_code?}
+        reason is a sentence in the plan's language; reason_code is one of REASON_CODES.
     PlanBudget(db_path)     SQLite cost guard: daily dollars + a 24-hour cache per domain
 
 mode "off" -> skipped. mode "demo", or "live" with no key -> a plan built from templates and the
@@ -456,10 +457,15 @@ def _step(item: dict) -> dict:
 
 def template_summary(facts: dict, steps: list[dict], lang: str) -> str:
     name, scores, ai = facts["business"]["name"], facts["scores"], facts.get("ai_presence")
-    named = name and (lang == "he" or fits_lang(name, lang))     # no Hebrew-only name in an English sentence
-    who = text(lang, "of", name=name) if named else text(lang, "you")
+    domain = facts["business"].get("domain") or ""
+    if name and (lang == "he" or fits_lang(name, lang)):
+        who = text(lang, "of", name=name)
+    elif lang == "en" and domain:                 # no Hebrew-only name in an English sentence: the domain
+        who = domain
+    else:
+        who = text(lang, "you")
     if scores.get("geo") is not None:
-        first = text(lang, "score", who=cap(who), geo=scores["geo"])
+        first = text(lang, "score", who=who if who == domain else cap(who), geo=scores["geo"])
         if scores.get("seo") is not None:
             first += text(lang, "score_seo", seo=scores["seo"])
     else:
@@ -498,14 +504,21 @@ def template_plan(facts: dict, lang: str, done=()) -> dict:
 
 # ------------------------------------------------------------------------ the entry
 
+# reason_code values: why a plan was skipped, failed, or (no_key) is only a sample plan.
+REASON_CODES = ("mode_off", "no_key", "daily_usd", "busy", "refused", "max_tokens", "invalid_output", "network",
+                "api_error")
+
+
 def result(status: str, *, demo: bool = False, plan: dict | None = None, model: str | None = None,
-           cost: float = 0.0, reason: str | None = None) -> dict:
+           cost: float = 0.0, reason: str | None = None, code: str | None = None) -> dict:
     out = {"status": status, "demo": demo, "summary": "", "steps": [], "quick_wins": [], "model": model,
            "cost_usd": round(float(cost or 0.0), 6)}
     if plan:
         out.update(summary=plan["summary"], steps=[dict(s) for s in plan["steps"]], quick_wins=list(plan["quick_wins"]))
     if reason:
         out["reason"] = reason
+    if code:
+        out["reason_code"] = code
     return out
 
 
@@ -521,11 +534,11 @@ def generate_plan(analysis: dict, *, lang: str = "he", mode: str = "demo", key: 
         raise ValueError(f"mode must be 'off', 'demo' or 'live', got {mode!r}")
     lang = norm_lang(lang)
     if mode == "off":
-        return result("skipped", reason=text(lang, "reason_off"))
+        return result("skipped", reason=text(lang, "reason_off"), code="mode_off")
     guard = make_guard(_dict(analysis), lang)
     facts = plan_facts(analysis, lang, guard)
     if mode == "demo" or not key:
-        return result("done", demo=True, plan=template_plan(facts, lang))
+        return result("done", demo=True, plan=template_plan(facts, lang), code=None if mode == "demo" else "no_key")
     return live_plan(facts, lang, key=key, budget=budget, post=post, guard=guard)
 
 
@@ -578,7 +591,8 @@ SYSTEM = (
 LANG_NOTE = {
     "he": "\nWrite every field in natural, simple Hebrew, addressing the owner in the plural (אתם). Keep names such "
           "as robots.txt, schema.org, llms.txt, Google and FAQ in Latin letters.",
-    "en": "\nWrite every field in plain English, addressing the owner as \"you\".",
+    "en": "\nWrite every field in plain English, addressing the owner as \"you\". If the business name is only in "
+          "Hebrew, call the business by its domain or \"your business\" instead of writing the Hebrew name.",
 }
 
 
@@ -744,7 +758,7 @@ def live_plan(facts: dict, lang: str, *, key: str, budget=None, post=None, guard
         try:
             plan_id = budget.reserve(domain, lang, estimate_cost("high", body))
         except PlanRefused as exc:
-            return result("skipped", reason=text(lang, "reason_" + exc.code, hours=exc.retry_after_s))
+            return result("skipped", reason=text(lang, "reason_" + exc.code, hours=exc.retry_after_s), code=exc.code)
     cost, status, plan = 0.0, "failed", None
     try:
         data = post(url, headers, body)
@@ -758,11 +772,13 @@ def live_plan(facts: dict, lang: str, *, key: str, budget=None, post=None, guard
         log.warning("AI plan for %s not used: %s", domain or "a site without a domain", exc)
         if exc.code == "refused":
             status = "refused"
-            return result("skipped", model=MODEL, cost=cost, reason=text(lang, "reason_refused"))
-        return result("error", model=MODEL, cost=cost, reason=text(lang, "reason_error"))
+            return result("skipped", model=MODEL, cost=cost, reason=text(lang, "reason_refused"), code="refused")
+        return result("error", model=MODEL, cost=cost, reason=text(lang, "reason_error"),
+                      code="max_tokens" if exc.code == "max_tokens" else "invalid_output")
     except gv.APIError as exc:
         log.warning("AI plan for %s failed: %s", domain or "a site without a domain", exc)
-        return result("error", model=MODEL, reason=text(lang, "reason_error"))
+        return result("error", model=MODEL, reason=text(lang, "reason_error"),
+                      code="network" if "gave up after" in str(exc) else "api_error")
     finally:
         if plan_id is not None:
             budget.finish(plan_id, status=status, cost_usd=cost, plan=plan if status == "done" else None)

@@ -15,7 +15,9 @@ from .analysis import build_analysis
 from .analysis_sections import REFUSAL_REASON
 
 log = logging.getLogger("geo_web.followups")
-PLAN_KEYS = ("status", "demo", "summary", "steps", "quick_wins", "model", "cost_usd", "reason", "message")
+PLAN_KEYS = ("status", "demo", "summary", "steps", "quick_wins", "model", "cost_usd", "reason", "reason_code",
+             "message")
+CODE = re.compile(r"[a-z_]{1,40}")
 
 
 def _ms(t0: float) -> int:
@@ -78,10 +80,14 @@ def _plan_budget(c):
 
 
 def _plan_reason(status, out: dict) -> tuple[str, str | None]:
-    """geo_ai_plan gives its reason as a sentence in the plan's language: keep it as the message and use
-    a stable code (a code-like reason is kept as the code)."""
-    reason = str(out.get("reason") or "")
-    if re.fullmatch(r"[a-z_]{1,40}", reason):
+    """geo_ai_plan gives its reason as a sentence in the plan's language plus a stable reason_code
+    (mode_off, daily_usd, busy, refused, max_tokens, invalid_output, network, ...): the code becomes the
+    section's reason and the sentence its message. Without a reason_code, a code-like reason is kept as the
+    code, and anything else falls back to plan_skipped / failed."""
+    reason, code = str(out.get("reason") or ""), str(out.get("reason_code") or "")
+    if CODE.fullmatch(code):
+        return code, reason[:300] or str(out.get("message") or "")[:300] or None
+    if CODE.fullmatch(reason):
         return reason, str(out.get("message") or "")[:300] or None
     return ("plan_skipped" if status == "skipped" else "failed"), reason[:300] or None
 
