@@ -349,11 +349,14 @@ def test_job_error_and_timeout(tmp_path, monkeypatch):
     monkeypatch.setattr(web_jobs, "GRACE_S", 0)
     client, ctx = make_client(tmp_path / "t", engine=FakeEngine(gate=gate), demo_site=True, job_timeout_s=1)
     job_id = start(client)
-    time.sleep(1.2)
+    ctx.jobs.deadlines[job_id] -= 2                         # the time limit has passed, without waiting for it
     st = client.get(f"/api/audit/{job_id}", params={"lang": "en"}).json()
     assert st["status"] == "error" and st["error"] == "timeout" and "too long" in st["message"]
     gate.set()                                              # the late result must not overwrite the timeout
-    time.sleep(0.3)
+    end = time.monotonic() + 5
+    while ctx.jobs.gate.active() and time.monotonic() < end:  # the job thread has handled its late result
+        time.sleep(0.01)
+    assert ctx.jobs.gate.active() == 0
     assert client.get(f"/api/audit/{job_id}").json()["status"] == "error"
 
 
