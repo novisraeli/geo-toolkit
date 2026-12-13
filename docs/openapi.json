@@ -2042,7 +2042,7 @@
               }
             ],
             "title": "Geo",
-            "description": "0-100, AI readiness"
+            "description": "0-100, AI readiness; null when AI crawlers can't read the site (a bot wall, a block page or no answer: show sections.geo.problem.message instead)"
           },
           "seo": {
             "anyOf": [

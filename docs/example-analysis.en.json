@@ -1440,10 +1440,10 @@
       "crawl_ms": 31,
       "geo_ms": 16,
       "pagespeed_ms": 0,
-      "seo_ms": 15,
-      "audit_ms": 62,
-      "ai_presence_ms": 0,
-      "ai_plan_ms": 16
+      "seo_ms": 16,
+      "audit_ms": 63,
+      "ai_presence_ms": 15,
+      "ai_plan_ms": 0
     },
     "modules": {
       "geo": true,

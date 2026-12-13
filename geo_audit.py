@@ -3876,7 +3876,10 @@ def audit_from_snapshot(snap: SiteSnapshot, *, profile: str | None = None,
         if c is not None and fx.snippet and c.status in ("fail", "warn"):
             c.snippet = fx.snippet
     result.checks = checks
-    result.score = score(checks)
+    # A site AI crawlers can't read (bot wall, block page, no answer) gets no score: the few checks we could
+    # run (robots.txt, HTTPS) would give it a misleading 45-50. ctx.problem explains what happened.
+    readable = ctx.home is not None and (ctx.problem is None or ctx.problem["kind"] == "placeholder")
+    result.score = score(checks) if readable else None
     result.business = business_summary(ctx)
     return result
 

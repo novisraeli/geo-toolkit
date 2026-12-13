@@ -1174,7 +1174,7 @@ def test_e2e_bot_challenge():
     assert st["content"] == "fail" and "bot-check page" in check(r, "content").found
     for cid in ("schema", "phone", "hours", "faq", "meta", "mobile"):
         assert st[cid] == "unknown"
-    assert r.score is not None and r.score < 60
+    assert r.score is None                           # live: firestorm.coop's Anubis wall scored 50
     assert [u for u in s.urls() if u.endswith("/events")] == []   # no crawling behind the wall
     html = G.render_html(r)
     assert "We couldn’t check everything" in html and "Couldn’t check" in html
@@ -1269,6 +1269,8 @@ def test_e2e_cloudflare_403_still_writes_a_report(tmp_path):
     assert st["crawler_view"] == "fail"
     assert st["content"] == "fail" and st["phone"] == "unknown"
     assert "blocked too (HTTP 403)" in check(r, "crawlers").found
+    assert r.score is None                           # live: mtdunnplumbing.com's Cloudflare 403 scored 45
+    assert "No score (we couldn't read the site)" in G.report_text(r)
     out = tmp_path / "r.html"
     assert G.main(["https://www.blocked-plumbing.test/", "--html", str(out)], session=FakeSession("cloudflare_403")) == 0
     assert "403" in out.read_text(encoding="utf-8")

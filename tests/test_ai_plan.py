@@ -208,7 +208,7 @@ def test_prompt_holds_only_structured_facts_and_no_raw_html():
     assert user.count("<analysis_data>") == 1 and user.count("</analysis_data>") == 1
     assert "<" not in user.replace("<analysis_data>", "").replace("</analysis_data>", "")
     data = fake.data
-    assert set(data) == {"language", "business", "scores", "insights", "ai_presence"}
+    assert set(data) == {"language", "business", "scores", "insights", "ai_presence"}       # no site_problem: left out
     assert [i["id"] for i in data["insights"]] == ["name_in_text", "phone_consistency", "schema",
                                                    "ai_brand_unknown", "seo_meta_description", "llms"]
     assert data["business"]["domain"] == "classerica.com" and data["scores"] == {"geo": 80, "seo": 74,
@@ -629,3 +629,25 @@ def test_ai_presence_that_did_not_run_is_left_out():
     a["sections"]["ai_presence"]["status"] = "skipped"
     assert plan.plan_facts(a, "he")["ai_presence"] is None
     assert "בבדיקת ה-AI" not in plan.generate_plan(a, lang="he")["summary"]
+
+
+@pytest.mark.parametrize("kind, lang, start", [
+    ("challenge", "en", "firestorm.coop shows a bot check instead of its content"),
+    ("blocked", "en", "firestorm.coop turns automated visitors away"),
+    ("unreachable", "he", "לא הצלחנו לטעון את האתר שלכם"),
+    ("placeholder", "he", "האתר שלכם הוא עדיין דף זמני"),
+])
+def test_template_summary_leads_with_the_site_problem(kind, lang, start):
+    """Live: firestorm.coop's plan began 'scored 50 out of 100' although AI crawlers can't read the site."""
+    analysis = {"business": {"name": None, "domain": "firestorm.coop"}, "scores": {"geo": None, "seo": None},
+                "sections": {"geo": {"status": "done", "problem": {"kind": kind, "message": "Bot check."}}},
+                "insights": [{"id": "geo:crawler_view", "source": "geo", "title": "Let AI search crawlers through",
+                              "why": "They can't read it.", "how": "Allow them in your firewall.", "effort": "medium",
+                              "impact": "high", "priority": 1, "status": "fail", "demo": False}]}
+    if lang == "he":
+        analysis["insights"][0].update(title="לתת לסורקי AI לעבור", why="הם לא יכולים לקרוא.", how="אשרו אותם.")
+    out = plan.generate_plan(analysis, lang=lang, mode="demo")
+    assert out["status"] == "done" and out["summary"].startswith(start), out["summary"]
+    assert "out of 100" not in out["summary"] and "מתוך 100" not in out["summary"]
+    assert plan.plan_facts(analysis, lang)["site_problem"] == kind
+    assert f'"site_problem": "{kind}"' in plan.data_block(plan.plan_facts(analysis, lang))     # the live model sees it

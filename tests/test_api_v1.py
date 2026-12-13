@@ -369,6 +369,17 @@ def test_language_switching_and_fully_hebrew_texts(tmp_path, real):
     assert he["business"]["category"] == "מאפייה" and en["business"]["category"] == "bakery"
 
 
+def test_unreadable_site_has_no_geo_score(tmp_path, real):
+    """Live: firestorm.coop (Anubis bot wall) got GEO 50 and mtdunnplumbing.com (Cloudflare 403) 45."""
+    result = copy.deepcopy(real["result"])
+    result["geo"].update(score=None, problem={"kind": "challenge", "message": "Your homepage shows a bot-check page.",
+                                              "message_he": "דף הבית שלכם מציג דף בדיקת בוטים."})
+    client, _ = make_client(tmp_path, FakeEngine({"result": result, "ai": real["ai"]}))
+    a = wait(client, post(client).json()["id"], lang="en")
+    assert a["scores"]["geo"] is None and a["sections"]["geo"]["score"] is None
+    assert a["sections"]["geo"]["problem"] == {"kind": "challenge", "message": "Your homepage shows a bot-check page."}
+
+
 def test_city_follows_the_response_language(tmp_path, real):
     client, _ = make_client(tmp_path, FakeEngine(real))
     aid = wait(client, post(client).json()["id"])["id"]

@@ -55,6 +55,10 @@ TEXT = {
         "score": "{who} scored {geo} out of 100 for AI readiness",
         "score_seo": " and {seo} out of 100 for classic SEO",
         "no_score": "We checked how ready {who} is for AI assistants",
+        "problem_challenge": "{who} shows a bot check instead of its content, so AI assistants can't read it yet",
+        "problem_blocked": "{who} turns automated visitors away, so AI assistants can't read it yet",
+        "problem_unreachable": "We couldn't load {who}, and AI assistants probably can't either",
+        "problem_placeholder": "{who} is still a placeholder page, so AI assistants have nothing to read about you yet",
         "ai": "In our AI check", "ai_demo": "In the sample AI check",
         "verdict_visible": "{intro}, AI assistants recommended you in most answers.",
         "verdict_sometimes": "{intro}, AI assistants recommended you in some answers, but not in most.",
@@ -72,6 +76,10 @@ TEXT = {
         "score": "{who} קיבל {geo} מתוך 100 במוכנות לעוזרי AI",
         "score_seo": ", ו-{seo} מתוך 100 בקידום אתרים קלאסי (SEO)",
         "no_score": "בדקנו עד כמה {who} מוכן לעוזרי AI",
+        "problem_challenge": "{who} מציג בדיקת בוטים במקום התוכן, ולכן עוזרי AI עדיין לא יכולים לקרוא אותו",
+        "problem_blocked": "{who} חוסם מבקרים אוטומטיים, ולכן עוזרי AI עדיין לא יכולים לקרוא אותו",
+        "problem_unreachable": "לא הצלחנו לטעון את {who}, וכנראה שגם עוזרי AI לא מצליחים",
+        "problem_placeholder": "{who} הוא עדיין דף זמני, ולכן לעוזרי AI אין עדיין מה לקרוא עליכם",
         "ai": "בבדיקת ה-AI", "ai_demo": "בבדיקת ה-AI לדוגמה",
         "verdict_visible": "{intro}, עוזרי AI המליצו עליכם ברוב התשובות.",
         "verdict_sometimes": "{intro}, עוזרי AI המליצו עליכם בחלק מהתשובות, אבל לא ברובן.",
@@ -424,13 +432,18 @@ def read_ai_presence(analysis: dict, lang: str, guard: dict | None = None) -> di
             "per_assistant": [p for p in per if p["assistant"]][:4]}
 
 
+SITE_PROBLEMS = ("challenge", "blocked", "unreachable", "placeholder")     # sections.geo.problem.kind
+
+
 def plan_facts(analysis: dict, lang: str, guard: dict | None = None) -> dict:
     """Everything the plan is built from: structured, clipped, safe facts (no HTML, no third-party names)."""
     analysis = _dict(analysis)
     lang = norm_lang(lang)
     guard = guard if guard is not None else make_guard(analysis, lang)
     scores = _dict(analysis.get("scores"))
+    problem = _dict(_dict(_dict(analysis.get("sections")).get("geo")).get("problem")).get("kind")
     return {"language": lang, "business": read_business(analysis, lang, guard),
+            "site_problem": problem if problem in SITE_PROBLEMS else None,
             "scores": {k: _score(scores.get(k)) for k in ("geo", "seo", "ai_presence")},
             "insights": read_insights(analysis, lang, guard),
             "ai_presence": read_ai_presence(analysis, lang, guard)}
@@ -464,7 +477,11 @@ def template_summary(facts: dict, steps: list[dict], lang: str) -> str:
         who = domain
     else:
         who = text(lang, "you")
-    if scores.get("geo") is not None:
+    problem = facts.get("site_problem")
+    if problem in SITE_PROBLEMS:              # the site couldn't be read (or isn't built yet): say that first
+        lead = TEXT[norm_lang(lang)]["problem_" + problem].startswith("{who}")
+        first = text(lang, "problem_" + problem, who=cap(who) if lead and who != domain else who)
+    elif scores.get("geo") is not None:
         first = text(lang, "score", who=who if who == domain else cap(who), geo=scores["geo"])
         if scores.get("seo") is not None:
             first += text(lang, "score_seo", seo=scores["seo"])
@@ -578,6 +595,9 @@ SYSTEM = (
     "- Don't invent facts about the business (products, prices, numbers, customers, awards), and don't promise "
     "rankings, traffic or results: say what a change makes easier, not what it guarantees.\n"
     "- If ai_presence.sample_data is true, the AI check used sample answers: don't present its numbers as real.\n"
+    "- If site_problem is set, the site couldn't be read normally (challenge: a bot check; blocked: automated "
+    "visitors are turned away; unreachable: it didn't load; placeholder: a 'coming soon' page). Start the summary "
+    "with that, and make fixing it the first step.\n"
     "- Write for an owner who isn't technical: short sentences, everyday words, any technical term explained in a "
     "few words. No code, HTML or markdown.\n"
     "- Leave out links, web addresses, phone numbers and email addresses. Don't name other businesses, and don't "
