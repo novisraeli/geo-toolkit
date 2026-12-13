@@ -125,9 +125,11 @@ before the body is read are in Hebrew). Optional fields: `reason`, `retry_after`
 
 ### business
 
-`name` (in the response language when the site has it, else the other), `name_he`, `name_en` (only a
-name the site itself writes in Latin letters; never made up from the web address, so "tellerbakery.co.il"
-gives no English name unless the site writes "Teller Bakery" somewhere),
+`name` (in the response language when the site has it, else the other), `name_he`, `name_en` (a
+name the site itself writes in Latin letters, or a one-word web address the site also uses in its email,
+logo or social links: "classerica.com" with sales@classerica.com gives "Classerica"; a run-together address
+that ends in a category word is never split, so "tellerbakery.co.il" gives no English name unless the site
+writes "Teller Bakery" somewhere),
 `category` (specific, e.g. "יצרן קלסרים וציוד משרדי" / "binder and office supplies manufacturer"),
 `city` (in the response language when we know the place: common Israeli cities and towns are transliterated,
 e.g. "קיבוץ עין השלושה" / "Kibbutz Ein HaShlosha"; otherwise it is site text, as the site writes it, so an

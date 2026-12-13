@@ -2601,7 +2601,24 @@ def is_logo(img: Tag) -> bool:
     return bool(re.search(r"logo|לוגו", attrs, re.I))
 
 
-WEB_ADDRESS = "web address"      # business_names() source: the bare label from the domain, not a real name
+BARE_LABEL = "bare web address"   # business_names() source: a run-together domain label, not a name we show
+# A domain label that ends in one of these words is two words run together ('tellerbakery', 'acmeplumbing'):
+# capitalizing it ('Tellerbakery') would invent a name, so it isn't used as one.
+CATEGORY_SUFFIXES = (
+    "bakery", "bakeries", "plumbing", "plumber", "plumbers", "dental", "dentist", "dentistry", "clinic", "lawyer",
+    "lawyers", "legal", "cafe", "coffee", "pizza", "pizzeria", "sushi", "burger", "burgers", "grill", "kitchen",
+    "kitchens", "restaurant", "shop", "store", "studio", "design", "designs", "media", "group", "service",
+    "services", "solutions", "construction", "electric", "electrical", "cleaning", "moving", "movers", "garden",
+    "gardens", "flowers", "florist", "motors", "travel", "tours", "realty", "homes", "insurance", "beauty", "salon",
+    "fitness", "yoga", "pilates", "photo", "photography", "printing", "doors", "windows", "furniture", "optics",
+    "foods", "wines", "winery", "brewery", "hvac", "roofing", "painting", "locksmith", "catering", "events",
+    "consulting", "accounting", "marketing", "tech", "pets", "auto", "cars", "spa", "law", "bar",
+)
+
+
+def run_together(label: str) -> bool:
+    """'tellerbakery' -> True (teller + bakery); 'classerica', 'lawdin' -> False."""
+    return any(label.endswith(w) and len(label) - len(w) >= 3 for w in CATEGORY_SUFFIXES)
 
 
 def is_web_address(ctx: Context, text: str) -> bool:
@@ -2627,9 +2644,10 @@ def site_spelling(ctx: Context, label: str) -> str:
 def business_names(ctx: Context) -> dict[str, tuple[str, str]]:
     """{'he': (name, where we got it), 'en': (...)}: the business name in Hebrew and in Latin letters,
     from schema.org names, the site-name tag, the homepage title and the logo's alt text. Otherwise the
-    web address's label, spelled as the site writes it ('Teller Bakery'), else as it is ('classerica',
-    source WEB_ADDRESS) when the site also uses it elsewhere (email, logo, social). A WEB_ADDRESS label
-    is not a name we show or put in snippets (see real_names); the name check still reports it."""
+    web address's label, spelled as the site writes it ('Teller Bakery'), or, when the site also uses it in
+    an email address, logo or social link, capitalized ('classerica' -> 'Classerica', source 'web address').
+    A run-together label ('tellerbakery') stays as it is (source BARE_LABEL): it's not a name we show or put
+    in snippets (see real_names), but the name check still reports it."""
     def make():
         cands: list[tuple[str, str]] = []
         for it in ctx.schema.items:
@@ -2660,14 +2678,14 @@ def business_names(ctx: Context) -> dict[str, tuple[str, str]]:
             if spelled:
                 out["en"] = (spelled, "page text")
             elif any(re.search(rf"(?<![a-z]){label}(?![a-z])", e.lower()) for e in name_off_text_places(ctx)):
-                out["en"] = (label, WEB_ADDRESS)
+                out["en"] = (label, BARE_LABEL) if run_together(label) else (label.capitalize(), "web address")
         return out
     return _cached(ctx, "names", make)
 
 
 def real_names(ctx: Context) -> dict[str, tuple[str, str]]:
-    """business_names() without a bare web-address label: we don't turn 'tellerbakery' into a name."""
-    return {k: v for k, v in business_names(ctx).items() if v[1] != WEB_ADDRESS}
+    """business_names() without a run-together web-address label: we don't turn 'tellerbakery' into a name."""
+    return {k: v for k, v in business_names(ctx).items() if v[1] != BARE_LABEL}
 
 
 def name_off_text_places(ctx: Context) -> list[str]:
@@ -2716,7 +2734,7 @@ def check_name_in_text(ctx: Context) -> Check:
     ok, missing, ok_he, missing_he = [], [], [], []
     for lang, (name, src) in names.items():
         # A bare web-address label isn't a name we know: 'the name in your web address', as written there.
-        who, who_he = ((f"The name in your web address (“{name}”)", f"השם שבכתובת האתר (“{name}”)") if src == WEB_ADDRESS
+        who, who_he = ((f"The name in your web address (“{name}”)", f"השם שבכתובת האתר (“{name}”)") if src == BARE_LABEL
                        else (f"Your {lang_word[lang]} name “{name}”", f"השם {lang_he[lang]} “{name}”"))
         where = [pl for pl, text in places.items() if squash(name) in text]
         if where:
@@ -3816,7 +3834,7 @@ def build_fixes(ctx: Context, checks: list[Check], platform: F.Platform) -> list
         elif c.id == "name_in_text":
             web = business_names(ctx).get("en")
             named = facts      # the English name is only in the web address: a blank to fill, not 'Papira'
-            if lang == "he" and not facts.alt_name and web and web[1] == WEB_ADDRESS:
+            if lang == "he" and not facts.alt_name and web and web[1] == BARE_LABEL:
                 named = replace(facts, alt_name=F.fill("השם באנגלית", "English name", lang))
             kw.update(snippet=F.name_text(named), snippet_type="text", snippet_lang=lang)
         elif c.id == "phone_consistency":

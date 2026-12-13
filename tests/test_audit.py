@@ -761,9 +761,9 @@ def test_english_name_only_in_domain_and_email():
     r, _ = run("b2b_manufacturer_he")
     c = check(r, "name_in_text")
     assert c.status == "warn"
-    assert ("The name in your web address (“papira”) appears only in your web address, email address "
-            "(sales@papira.test)" in c.found)
-    assert "השם שבכתובת האתר (“papira”) מופיע רק בכתובת האתר" in c.he["found"]
+    assert ("Your English name “Papira” appears only in your web address, email address (sales@papira.test)"
+            in c.found)
+    assert "השם באנגלית “Papira” מופיע רק בכתובת האתר" in c.he["found"]
     assert "Your Hebrew name “פפירה” is in your page titles, headings and page text." in c.found
     assert "file name ('logo-papira1.jpg')" in c.found
     assert "3 brand images have no meaningful alt text (e.g. /brands/alpha)" in c.found
@@ -1056,7 +1056,7 @@ def test_e2e_b2b_manufacturer_top_fixes():
     assert all(top[i].priority >= top[i + 1].priority for i in range(len(top) - 1))
     by = {f.id: f for f in r.fixes}
     schema = assert_safe_jsonld(by["schema"].snippet)
-    assert schema["@type"] == "Organization" and schema["name"] == "פפירה" and "alternateName" not in schema
+    assert schema["@type"] == "Organization" and schema["name"] == "פפירה" and schema["alternateName"] == "Papira"
     assert schema["telephone"] == "+972-52-111-2233" and schema["email"] == "sales@papira.test"
     assert {b["name"] for b in schema["brand"]} == {"Alpha", "Beta", "Gamma"}
     assert schema["contactPoint"]["contactType"] == "sales" and "openingHours" not in schema
@@ -1066,8 +1066,7 @@ def test_e2e_b2b_manufacturer_top_fixes():
     assert robots.snippet.endswith("User-agent: OAI-SearchBot\nDisallow: *?lightbox=\nAllow: /\n")
     assert "# [GEO audit] User-agent: OAI-SearchBot" in robots.snippet and "User-agent: GPTBot" in robots.snippet
     assert "Robots.txt Editor" in robots.where_to_put and "your choice" in robots.how
-    assert by["name_in_text"].snippet_lang == "he" and "פפירה ([FILL IN: השם באנגלית])" in by["name_in_text"].snippet
-    assert "Papira" not in by["name_in_text"].snippet + by["meta"].snippet
+    assert by["name_in_text"].snippet_lang == "he" and "פפירה (Papira)" in by["name_in_text"].snippet
     # the FAQ is readable but not labeled: an optional FAQPage fix built from the site's own Q&As
     faq = assert_safe_jsonld(by["faq_schema"].snippet)
     assert [q["name"] for q in faq["mainEntity"]][0] == "האם פפירה היא יצרנית ישראלית?"
@@ -1563,7 +1562,7 @@ def test_business_category_is_specific_enough_to_ask_about(site, he, en):
 def test_business_facts_for_a_hebrew_manufacturer():
     result, _ = run("b2b_manufacturer_he")
     b = result.business
-    assert b["name"] == b["name_he"] == "פפירה" and b["name_en"] == "" and b["aliases"] == ["papira"]
+    assert b["name"] == b["name_he"] == "פפירה" and b["name_en"] == "Papira" and b["aliases"] == ["Papira"]
     assert b["profile"] == "b2b" and b["country"] == "IL" and b["city"] and b["phone"]
     assert b["domain"] == result.domain and b["products_he"][:2] == ["קלסרים", "ציוד משרדי"]
     assert G.result_to_json(result)["business"] == b
@@ -1605,6 +1604,28 @@ def test_english_name_is_never_a_capitalized_domain():
     assert facts.alt_name == "" and "alternateName" not in G.build_schema_snippet(ctx)
     found = G.check_name_in_text(ctx).found
     assert "The name in your web address (“tellerbakery”) appears only in your web address" in found
+
+
+@pytest.mark.parametrize("label, joined", [("tellerbakery", True), ("acmeplumbing", True), ("pacificcrestplumbing", True),
+                                           ("classerica", False), ("lawdin", False), ("papira", False), ("bar", False)])
+def test_run_together_domain_labels(label, joined):
+    assert G.run_together(label) is joined
+
+
+def test_one_word_domain_name_used_in_the_email_is_the_english_name():
+    """Live regression: classerica.com (sales@classerica.com) and lawdin.co.il (office@lawdin.co.il) lost their
+    English names, and with them alternateName and the 'קלסריקה (Classerica)' sentence."""
+    snap = G.SiteSnapshot("https://lawdin.test/", home=page(
+        "<html><head><title>עורך דין גירושין | עו\"ד אביטל חורף</title></head><body><h1>עו\"ד אביטל חורף</h1>"
+        "<p>" + "ייעוץ משפטי בדיני משפחה. " * 60 + "</p><a href='mailto:office@lawdin.test'>מייל</a></body></html>",
+        url="https://lawdin.test/"))
+    snap.pages = [snap.home]
+    ctx = G.build_context(snap)
+    G.choose_profile(ctx)
+    b = G.business_summary(ctx)
+    assert b["name_en"] == "Lawdin" and "Lawdin" in b["aliases"]
+    assert G.extract_facts(ctx).alt_name == "Lawdin" and '"alternateName": "Lawdin"' in G.build_schema_snippet(ctx)
+    assert "Your English name “Lawdin” appears only in your web address and email address (office@lawdin.test)" in G.check_name_in_text(ctx).found
 
 
 def test_english_name_is_spelled_as_the_site_writes_it():
