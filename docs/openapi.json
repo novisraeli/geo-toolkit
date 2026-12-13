@@ -2007,6 +2007,18 @@
           "label": {
             "type": "string",
             "title": "Label"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason",
+            "description": "When skipped or error: the section's reason code (e.g. speed: needs_key), else null"
           }
         },
         "type": "object",

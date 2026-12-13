@@ -115,7 +115,7 @@ before the body is read are in Hebrew). Optional fields: `reason`, `retry_after`
 | `lang` | `he` \| `en` | Language of every text in this response |
 | `url` / `final_url` | string | The address as checked (normalised) / where it ended up after redirects |
 | `created_at` / `updated_at` | ISO 8601 UTC | |
-| `progress` | `[{id, state, label}]` | Steps for a progress bar: `fetch`, `geo`, `seo`, `speed`, `ai_presence`, `ai_plan`; `state` is `pending`, `active`, `done`, `skipped` or `error`; `label` is ready to show |
+| `progress` | `[{id, state, label, reason}]` | Steps for a progress bar: `fetch`, `geo`, `seo`, `speed`, `ai_presence`, `ai_plan`; `state` is `pending`, `active`, `done`, `skipped` or `error`; `label` is ready to show. Once the audit is done, `seo`, `speed`, `ai_presence` and `ai_plan` mirror their sections: `reason` is the section's reason code when the step is `skipped` or `error` (e.g. `speed`: `error` / `needs_key` without a PageSpeed key), else null |
 | `error` | `{code, message}` \| null | Only when `status` is `error`: `code` is `timeout` or `failed` |
 | `business` | object \| null | Facts found on the site (null until the audit is done), see below |
 | `scores` | object | `geo` (0-100 AI readiness), `seo` (0-100), `ai_presence` (`{mention_rate, verdict, demo}`); each null until its section is done. `seo` also stays null when the site couldn't be read at all (a bot wall or a block page: `sections.geo.problem` says which; every SEO check is then `unknown`) |

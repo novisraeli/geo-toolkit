@@ -10,32 +10,38 @@
     {
       "id": "fetch",
       "state": "done",
-      "label": "קוראים את האתר"
+      "label": "קוראים את האתר",
+      "reason": null
     },
     {
       "id": "geo",
       "state": "done",
-      "label": "בודקים גישה של סורקי AI ואת פרטי העסק"
+      "label": "בודקים גישה של סורקי AI ואת פרטי העסק",
+      "reason": null
     },
     {
       "id": "seo",
       "state": "done",
-      "label": "בודקים יסודות SEO"
+      "label": "בודקים יסודות SEO",
+      "reason": null
     },
     {
       "id": "speed",
       "state": "done",
-      "label": "מודדים מהירות (Google PageSpeed)"
+      "label": "מודדים מהירות (Google PageSpeed)",
+      "reason": null
     },
     {
       "id": "ai_presence",
       "state": "done",
-      "label": "בודקים אם עוזרי AI ממליצים עליכם"
+      "label": "בודקים אם עוזרי AI ממליצים עליכם",
+      "reason": null
     },
     {
       "id": "ai_plan",
       "state": "done",
-      "label": "כותבים תוכנית GEO אישית"
+      "label": "כותבים תוכנית GEO אישית",
+      "reason": null
     }
   ],
   "error": null,
@@ -1417,12 +1423,12 @@
     ],
     "profile_requested": null,
     "timings_ms": {
-      "crawl_ms": 32,
-      "geo_ms": 47,
-      "pagespeed_ms": 16,
-      "seo_ms": 15,
-      "audit_ms": 94,
-      "ai_presence_ms": 16,
+      "crawl_ms": 31,
+      "geo_ms": 31,
+      "pagespeed_ms": 15,
+      "seo_ms": 0,
+      "audit_ms": 78,
+      "ai_presence_ms": 15,
       "ai_plan_ms": 0
     },
     "modules": {

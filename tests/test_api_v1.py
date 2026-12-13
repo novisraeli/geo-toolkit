@@ -240,6 +240,46 @@ def test_plan_module_reason_codes_become_the_section_reason(tmp_path, real, stat
     assert (plan["status"], plan["reason"], plan["message"]) == (status, code, "A sentence for the owner.")
 
 
+def test_speed_step_mirrors_the_pagespeed_section(tmp_path, real):
+    """Live: with no PageSpeed key, `speed` said done while sections.seo.pagespeed said error / needs_key."""
+    result = copy.deepcopy(real["result"])
+    result["pagespeed"] = {"available": True, "data": {"status": "error", "error": "bad_key"}, "has_key": False}
+    client, _ = make_client(tmp_path, FakeEngine({"result": result, "ai": real["ai"]}))
+    a = wait(client, post(client).json()["id"], lang="en")
+    steps = {p["id"]: (p["state"], p["reason"]) for p in a["progress"]}
+    ps = a["sections"]["seo"]["pagespeed"]
+    assert (ps["status"], ps["reason"]) == ("error", "needs_key") and steps["speed"] == ("error", "needs_key")
+    assert steps["seo"] == ("done", None) and steps["fetch"] == ("done", None)
+    assert steps["ai_presence"] == ("skipped", "email_required") and steps["ai_plan"] == ("done", None)
+    result["pagespeed"] = {"available": False, "data": None, "has_key": False}       # RUN_PAGESPEED=0
+    client, _ = make_client(tmp_path, FakeEngine({"result": result, "ai": real["ai"]}))
+    a = wait(client, post(client, include=["geo", "seo"]).json()["id"])
+    steps = {p["id"]: (p["state"], p["reason"]) for p in a["progress"]}
+    assert steps["speed"] == ("skipped", "disabled") and steps["ai_plan"] == ("skipped", "not_requested")
+    client, _ = make_client(tmp_path, FakeEngine({"result": result, "ai": real["ai"]}))
+    a = wait(client, post(client, include=["geo"]).json()["id"])
+    steps = {p["id"]: (p["state"], p["reason"]) for p in a["progress"]}
+    assert steps["seo"] == steps["speed"] == ("skipped", "not_requested")
+
+
+def test_engine_speed_step_is_not_done_without_data(tmp_path):
+    from web import engine as E
+
+    class Seo:
+        def fetch_pagespeed(self, url, strategy="mobile", key=None, session=None):
+            return {"status": "error", "error": "bad_key"}
+
+        def seo_from_snapshot(self, snap, pagespeed=None, lang="he"):
+            return {"score": 50, "checks": []}
+
+    steps = []
+    eng = Engine(Settings(data_dir=tmp_path, demo_site=True), seo_mod=Seo(), plan_mod=None)
+    with ThreadPoolExecutor(2) as pool:
+        eng.run_audit("https://demo-bakery.co.il/", session=DemoSession(), pool=pool,
+                      progress=lambda s, st: steps.append((s, st)))
+    assert ("speed", "skipped") in steps and ("speed", "done") not in steps and E
+
+
 # -------------------------------------------------------------------- insights
 
 def test_insights_merge_rank_and_dedupe(tmp_path, real):

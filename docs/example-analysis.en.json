@@ -10,32 +10,38 @@
     {
       "id": "fetch",
       "state": "done",
-      "label": "Reading your site"
+      "label": "Reading your site",
+      "reason": null
     },
     {
       "id": "geo",
       "state": "done",
-      "label": "Checking AI crawlers and business details"
+      "label": "Checking AI crawlers and business details",
+      "reason": null
     },
     {
       "id": "seo",
       "state": "done",
-      "label": "Checking SEO basics"
+      "label": "Checking SEO basics",
+      "reason": null
     },
     {
       "id": "speed",
       "state": "done",
-      "label": "Measuring speed (Google PageSpeed)"
+      "label": "Measuring speed (Google PageSpeed)",
+      "reason": null
     },
     {
       "id": "ai_presence",
       "state": "done",
-      "label": "Checking whether AI assistants recommend you"
+      "label": "Checking whether AI assistants recommend you",
+      "reason": null
     },
     {
       "id": "ai_plan",
       "state": "done",
-      "label": "Writing a personal GEO plan"
+      "label": "Writing a personal GEO plan",
+      "reason": null
     }
   ],
   "error": null,
@@ -1417,13 +1423,13 @@
     ],
     "profile_requested": null,
     "timings_ms": {
-      "crawl_ms": 32,
+      "crawl_ms": 16,
       "geo_ms": 31,
       "pagespeed_ms": 0,
-      "seo_ms": 0,
-      "audit_ms": 78,
-      "ai_presence_ms": 0,
-      "ai_plan_ms": 16
+      "seo_ms": 16,
+      "audit_ms": 172,
+      "ai_presence_ms": 15,
+      "ai_plan_ms": 0
     },
     "modules": {
       "geo": true,

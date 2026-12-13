@@ -119,7 +119,8 @@ class Engine:
         pagespeed = self._wait_pagespeed(ps_future, session) if ps_future else None
         if isinstance(pagespeed, dict) and "_ms" in pagespeed:
             timings["pagespeed_ms"] = pagespeed.pop("_ms")
-        progress("speed", "done" if ps_future else "skipped")
+        # No key, Google's quota or an error: the speed step didn't produce data, so it isn't 'done'.
+        progress("speed", "done" if isinstance(pagespeed, dict) and pagespeed.get("status") == "ok" else "skipped")
         progress("seo", "active" if caps["seo"] else "skipped")
         t2 = time.monotonic()
         seo_out = self._seo(seo, snap, url, rec, pagespeed) if caps["seo"] else {"available": False}

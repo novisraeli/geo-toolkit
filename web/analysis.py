@@ -57,17 +57,30 @@ def _follow_up(name: str, stored: dict, job: dict, lang: str) -> dict:
     return stored or {"status": "pending"}
 
 
+def _mirror(section: dict) -> tuple[str, str | None]:
+    """A progress step that shows its section's status: (state, reason; the reason only when skipped or error)."""
+    st = STEP_STATE.get(str(section.get("status")), "pending")
+    return st, (section.get("reason") if st in ("skipped", "error") else None)
+
+
 def progress_view(job: dict, sections: dict, lang: str) -> list[dict]:
+    """The progress bar. Once the audit is done, `seo` and `speed` mirror their sections, so a PageSpeed
+    run that had no key says error / needs_key instead of done."""
     states = {s.get("id"): s.get("state") for s in job.get("steps") or [] if isinstance(s, dict)}
+    seo = sections.get("seo") or {}
     out = []
     for sid in AUDIT_STEPS:
-        st = states.get(sid) or "pending"
+        st, reason = states.get(sid) or "pending", None
         if job["status"] == "error" and st in ("pending", "active"):
             st = "error"
-        out.append({"id": sid, "state": st, "label": t(lang, "step_" + sid)})
+        elif job["status"] == "done" and sid == "seo":
+            st, reason = _mirror(seo)
+        elif job["status"] == "done" and sid == "speed":
+            st, reason = _mirror(seo.get("pagespeed") or seo)    # no pagespeed part: SEO wasn't run at all
+        out.append({"id": sid, "state": st, "label": t(lang, "step_" + sid), "reason": reason})
     for sid in FOLLOW_UPS:
-        st = STEP_STATE.get(sections[sid]["status"], "pending")
-        out.append({"id": sid, "state": st, "label": text(lang, "step_" + sid)})
+        st, reason = _mirror(sections[sid])
+        out.append({"id": sid, "state": st, "label": text(lang, "step_" + sid), "reason": reason})
     return out
 
 

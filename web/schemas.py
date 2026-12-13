@@ -145,6 +145,8 @@ class ProgressStep(Model):
     id: str = Field(..., description="fetch | geo | seo | speed | ai_presence | ai_plan")
     state: str = Field(..., description="pending | active | done | skipped | error")
     label: str
+    reason: Optional[str] = Field(None, description="When skipped or error: the section's reason code (e.g. "
+                                  "speed: needs_key), else null")
 
 
 # ----------------------------------------------------------------- sections
