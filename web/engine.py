@@ -123,7 +123,8 @@ class Engine:
         progress("speed", "done" if isinstance(pagespeed, dict) and pagespeed.get("status") == "ok" else "skipped")
         progress("seo", "active" if caps["seo"] else "skipped")
         t2 = time.monotonic()
-        seo_out = self._seo(seo, snap, url, rec, pagespeed) if caps["seo"] else {"available": False}
+        seo_out = (self._seo(seo, snap, url, rec, pagespeed, business=geo.get("business")) if caps["seo"]
+                   else {"available": False})
         if caps["seo"]:
             timings["seo_ms"] = _ms(t2)
         timings["audit_ms"] = _ms(t0)
@@ -177,18 +178,18 @@ class Engine:
             log.info("PageSpeed failed: %s", exc)
             return {"error": type(exc).__name__}
 
-    def _seo(self, seo, snap, url: str, rec, pagespeed) -> dict:
+    def _seo(self, seo, snap, url: str, rec, pagespeed, business=None) -> dict:
         by_lang = {}
         try:
             if hasattr(seo, "seo_from_snapshot"):
                 fn, args = seo.seo_from_snapshot, (snap,)
-                kw = {"pagespeed": pagespeed}
+                kw = {"pagespeed": pagespeed, "business": business if isinstance(business, dict) else None}
             else:
                 fn, args = seo.seo_audit, (url,)
                 kw = {"session": rec, "max_pages": self.settings.max_pages, "run_pagespeed": False}
             for lang in ("he", "en"):
                 if not accepts(fn, "lang"):
-                    by_lang["he"] = by_lang["en"] = plain(fn(*args, **kw))
+                    by_lang["he"] = by_lang["en"] = plain(call_flex(fn, *args, **kw))
                     break
                 by_lang[lang] = plain(call_flex(fn, *args, lang=lang, **kw))
         except Exception as exc:  # noqa: BLE001 - a broken optional module mustn't sink the report

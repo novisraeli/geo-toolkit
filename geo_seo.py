@@ -152,17 +152,16 @@ EN = {
     "w.speed_opportunities": "Fixing the biggest items first gives the most speed for the effort.",
 
     "f.title": "Give every page its own title of about 30-60 characters: what the page offers, then the business "
-               "name. For example: “Wedding cakes in Haifa | Dana's Bakery”. It's in each page's SEO settings.",
+               "name. For example: “{ex_title}”. It's in each page's SEO settings.",
     "f.meta_description": "Write a 1-2 sentence description for each page (about 70-160 characters): what you offer, "
                           "where, and a reason to get in touch. It's in each page's SEO settings.",
-    "f.headings": "Give each page exactly one H1 that says what the page is about (for example “Office binders made "
-                  "in Israel”). Use H2 for sections and H3 inside them, without skipping levels.",
+    "f.headings": "Give each page exactly one H1 that says what the page is about (for example “{ex_h1}”). Use H2 for sections and H3 inside them, without skipping levels.",
     "f.canonical": "Turn on canonical tags in your site's SEO settings (most builders and SEO plugins do it "
                    "automatically): each page should point to its own full https:// address on your site.",
     "f.language": "Set <html lang=\"he\" dir=\"rtl\"> on Hebrew pages (lang=\"en\" on English ones); in most builders "
                   "this follows the site language setting. Mark language versions with hreflang codes such as he "
                   "and en, with full addresses, including the page itself.",
-    "f.images": "Add a short alt text to each image saying what it shows (for example “red A4 ring binder”). In "
+    "f.images": "Add a short alt text to each image saying what it shows (for example “{ex_alt}”). In "
                 "most builders it's in the image settings, under “alt text”.",
     "f.social": "Set a share title, description and image (1200×630 pixels) in your site's SEO or social-sharing "
                 "settings, and add twitter:card with the value summary_large_image.",
@@ -173,7 +172,7 @@ EN = {
     "f.favicon": "Upload a square site icon (at least 48×48 pixels, for example your logo) in your site settings.",
     "f.structured_data": "Add schema.org JSON-LD for your business (Organization or LocalBusiness with name, logo, "
                          "phone and address) and fix any block with errors. Check it with Google's Rich Results Test.",
-    "f.url_hygiene": "Use short, readable page addresses (for example /binders instead of /?page_id=123). The "
+    "f.url_hygiene": "Use short, readable page addresses (for example {ex_slug} instead of /?page_id=123). The "
                      "address is in each page's SEO settings; when you change one, set up a 301 redirect from the old "
                      "address.",
     "f.mixed_content": "Change these addresses from http:// to https://: insert the image or script again with its "
@@ -349,17 +348,17 @@ HE = {
     "w.speed_opportunities": "כשמתחילים מהפריטים הגדולים מקבלים הכי הרבה מהירות על כל שעת עבודה.",
 
     "f.title": "תנו לכל עמוד כותרת משלו, באורך 30-60 תווים בערך: מה העמוד מציע, ואחר כך שם העסק. לדוגמה: "
-               "„עוגות חתונה בחיפה | המאפייה של דנה”. זה נמצא בהגדרות ה-SEO של כל עמוד.",
+               "„{ex_title}”. זה נמצא בהגדרות ה-SEO של כל עמוד.",
     "f.meta_description": "כתבו לכל עמוד תיאור של משפט או שניים (70-160 תווים בערך): מה אתם מציעים, איפה, ולמה "
                           "כדאי לפנות אליכם. זה נמצא בהגדרות ה-SEO של כל עמוד.",
-    "f.headings": "תנו לכל עמוד כותרת H1 אחת בדיוק שאומרת על מה העמוד (לדוגמה „קלסרים מתוצרת ישראל”). השתמשו "
+    "f.headings": "תנו לכל עמוד כותרת H1 אחת בדיוק שאומרת על מה העמוד (לדוגמה „{ex_h1}”). השתמשו "
                   "ב-H2 לחלקי העמוד וב-H3 בתוכם, בלי לדלג על רמות.",
     "f.canonical": "הפעילו תגיות canonical בהגדרות ה-SEO של האתר (רוב בוני האתרים ותוספי ה-SEO עושים את זה "
                    "אוטומטית): כל עמוד צריך להפנות לכתובת https:// המלאה שלו באתר שלכם.",
     "f.language": "הגדירו <html lang=\"he\" dir=\"rtl\"> בעמודים בעברית (ו-lang=\"en\" בעמודים באנגלית); ברוב בוני "
                   "האתרים זה נקבע לפי הגדרת שפת האתר. סמנו גרסאות שפה עם קודי hreflang כמו he ו-en, עם כתובות "
                   "מלאות, כולל העמוד עצמו.",
-    "f.images": "הוסיפו לכל תמונה טקסט alt קצר שמתאר מה רואים בה (לדוגמה „קלסר טבעות אדום A4”). ברוב בוני האתרים "
+    "f.images": "הוסיפו לכל תמונה טקסט alt קצר שמתאר מה רואים בה (לדוגמה „{ex_alt}”). ברוב בוני האתרים "
                 "זה נמצא בהגדרות התמונה, תחת „טקסט חלופי” (alt).",
     "f.social": "הגדירו כותרת, תיאור ותמונה לשיתוף (1200×630 פיקסלים) בהגדרות ה-SEO או השיתוף ברשתות של האתר, "
                 "והוסיפו twitter:card עם הערך summary_large_image.",
@@ -369,7 +368,7 @@ HE = {
     "f.favicon": "העלו סמל אתר ריבועי (לפחות 48×48 פיקסלים, למשל הלוגו) בהגדרות האתר.",
     "f.structured_data": "הוסיפו JSON-LD של schema.org לעסק (Organization או LocalBusiness עם שם, לוגו, טלפון "
                          "וכתובת) ותקנו בלוקים עם שגיאות. בדקו את התוצאה בכלי Rich Results Test של גוגל.",
-    "f.url_hygiene": "השתמשו בכתובות עמודים קצרות וברורות (לדוגמה /binders במקום /?page_id=123). הכתובת נמצאת "
+    "f.url_hygiene": "השתמשו בכתובות עמודים קצרות וברורות (לדוגמה {ex_slug} במקום /?page_id=123). הכתובת נמצאת "
                      "בהגדרות ה-SEO של כל עמוד; כשמשנים כתובת, הגדירו הפניה 301 מהכתובת הישנה.",
     "f.mixed_content": "שנו את הכתובות האלה מ-http:// ל-https://: הכניסו שוב את התמונה או הסקריפט עם כתובת https:// "
                        "(או העלו אותם מחדש), ועדכנו קישורים לעמודים שלכם. בוורדפרס, חיפוש והחלפה של "
@@ -1254,12 +1253,61 @@ def page_checks(snapshot, lang: str) -> list[dict]:
     return out
 
 
-def seo_from_snapshot(snapshot, *, pagespeed=None, lang: str = "he") -> dict:
+# The examples in the fix texts ({ex_title}, {ex_h1}, {ex_alt}, {ex_slug}): built from the business when
+# geo_audit found its name and category, else neutral placeholders (never another business's words).
+DEFAULT_EXAMPLES = {
+    "en": {"ex_title": "[what the page offers] | [business name]", "ex_h1": "[your main service] in [your city]",
+           "ex_alt": "[what the photo shows]", "ex_slug": "/services"},
+    "he": {"ex_title": "[מה העמוד מציע] | [שם העסק]", "ex_h1": "[השירות העיקרי שלכם] ב[עיר שלכם]",
+           "ex_alt": "[מה רואים בתמונה]", "ex_slug": "/services"},
+}
+
+
+def example_texts(business: dict | None, lang: str) -> dict:
+    """{ex_title, ex_h1, ex_alt, ex_slug} for the fix texts, from geo_audit's business facts (name,
+    category_he/en, city / city_he / city_en, products_en). A category or city in the other script is
+    left out (no English words in a Hebrew sentence), and so is a Hebrew-only name in English texts; a
+    Latin name may stay in a Hebrew text (brand names often are)."""
+    b = business if isinstance(business, dict) else {}
+    he = lang == "he"
+
+    def pick(key: str, any_script: bool = False) -> str:
+        for v in (b.get(f"{key}_{lang}"), b.get(key)):
+            v = str(v or "").strip()
+            if v and (any_script or bool(HEB_RE.search(v)) == he):
+                return v
+        return ""
+    out = dict(DEFAULT_EXAMPLES["he" if he else "en"])
+    name, category, city = pick("name", any_script=he), pick("category"), pick("city")
+    if category:
+        h1 = (f"{category} ב{city}" if he else f"{category} in {city}") if city else category
+        out["ex_h1"] = h1 if he else h1[:1].upper() + h1[1:]
+        out["ex_title"] = f"{out['ex_h1']} | {name or ('[שם העסק]' if he else '[business name]')}"
+    if name:
+        out["ex_alt"] = f"הלוגו של {name}" if he else f"{name} logo"
+    products = b.get("products_en") if isinstance(b.get("products_en"), list) else []
+    words = re.findall(r"[a-z0-9]+", str((products or [""])[0] or b.get("category_en") or "").lower())
+    if words:
+        out["ex_slug"] = "/" + "-".join(words[:3])
+    return out
+
+
+def fill_examples(text: str, examples: dict) -> str:
+    for key, value in examples.items():
+        text = text.replace("{" + key + "}", value)
+    return text
+
+
+def seo_from_snapshot(snapshot, *, pagespeed=None, lang: str = "he", business: dict | None = None) -> dict:
     """Pure (no network): SEO checks for a geo_audit.crawl() snapshot, plus speed checks when
-    `pagespeed` (fetch_pagespeed()'s result) is given. Texts in `lang` ('he' or 'en')."""
+    `pagespeed` (fetch_pagespeed()'s result) is given. Texts in `lang` ('he' or 'en'). `business`:
+    geo_audit's business facts, for examples in the fix texts built from this business."""
     lang = lang if lang in STRINGS else "he"
     ps = normalize_pagespeed(pagespeed)
     checks = page_checks(snapshot, lang) + speed_checks(ps, lang)
+    examples = example_texts(business, lang)
+    for c in checks:
+        c["fix"] = fill_examples(c["fix"], examples)
     return {"score": score(checks), "checks": checks, "pagespeed": ps, "lang": lang}
 
 

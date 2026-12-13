@@ -658,6 +658,40 @@ def test_good_and_bad_fixture_sites():
     assert all(w in mixed for w in ("insecure http:// version", "Images or scripts"))
 
 
+CLASSERICA_WORDS = ("binder", "/binders", "קלסר", "Dana", "דנה")
+
+
+def _fixes(result: dict) -> str:
+    return " ".join(c["fix"] for c in result["checks"])
+
+
+def test_fix_examples_never_name_another_business():
+    """Live: a Sacramento plumber's plan said 'Office binders made in Israel' and '/binders'."""
+    bad = fixture_page("bad/home.html")
+    for lang in ("en", "he"):
+        text = _fixes(run(bad, lang=lang))
+        assert "{ex_" not in text and not any(w in text for w in CLASSERICA_WORDS), lang
+    en = _fixes(run(bad, lang="en"))
+    assert "“[your main service] in [your city]”" in en and "/services instead of /?page_id=123" in en
+
+
+def test_fix_examples_are_built_from_the_business():
+    plumber = {"name": "Flowrite Plumbing", "name_en": "Flowrite Plumbing", "category_he": "אינסטלטור",
+               "category_en": "plumber", "city": "Sacramento", "products_en": ["plumbing"]}
+    snap = snapshot(fixture_page("bad/home.html"))
+    en = _fixes(S.seo_from_snapshot(snap, lang="en", business=plumber))
+    assert "“Plumber in Sacramento | Flowrite Plumbing”" in en and "“Plumber in Sacramento”" in en
+    assert "“Flowrite Plumbing logo”" in en and "/plumbing instead of /?page_id=123" in en
+    he = _fixes(S.seo_from_snapshot(snap, lang="he", business=plumber))
+    assert "„אינסטלטור”" in he and "Sacramento" not in he and "„הלוגו של Flowrite Plumbing”" in he
+    shop = {"name": "קלסריקה", "name_he": "קלסריקה", "category_he": "יצרן קלסרים", "category_en": "binder manufacturer",
+            "city_he": "קיבוץ עין השלושה", "city_en": "Kibbutz Ein HaShlosha", "products_en": ["office supplies"]}
+    he = _fixes(S.seo_from_snapshot(snap, lang="he", business=shop))
+    assert "„יצרן קלסרים בקיבוץ עין השלושה | קלסריקה”" in he and "/office-supplies" in he
+    en = _fixes(S.seo_from_snapshot(snap, lang="en", business=shop))
+    assert "“Binder manufacturer in Kibbutz Ein HaShlosha | [business name]”" in en and "קלסריקה" not in en
+
+
 # ----------------------------------------------------------------- bilingual
 
 def placeholders(s: str) -> set:

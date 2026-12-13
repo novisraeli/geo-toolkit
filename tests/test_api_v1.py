@@ -305,6 +305,11 @@ def test_insights_merge_rank_and_dedupe(tmp_path, real):
     assert schema["evidence"] and ids[0].startswith("geo:")
 
 
+def test_engine_gives_the_seo_fix_texts_this_business_as_the_example(real):
+    fixes = {c["id"]: c["fix"] for c in real["result"]["seo"]["by_lang"]["he"]["checks"]}
+    assert "„מאפייה ברעננה | מאפיית השקד”" in fixes["title"] and "קלסר" not in " ".join(fixes.values())
+
+
 def test_mixed_content_is_an_easy_insight_of_its_own():
     checks = [{"id": "mixed_content", "status": "warn", "weight": 1, "why": "w", "fix": "f",
                "detail": "Images or scripts loaded over insecure http:// on secure pages: 1"},

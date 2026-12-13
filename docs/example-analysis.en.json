@@ -167,7 +167,7 @@
       "source": "seo",
       "title": "Write a clear title for every page",
       "why": "The title is the blue headline people click in Google, and the first thing search and AI tools read about a page.",
-      "how": "Give every page its own title of about 30-60 characters: what the page offers, then the business name. For example: “Wedding cakes in Haifa | Dana's Bakery”. It's in each page's SEO settings.",
+      "how": "Give every page its own title of about 30-60 characters: what the page offers, then the business name. For example: “Bakery | [business name]”. It's in each page's SEO settings.",
       "impact": "medium",
       "effort": "easy",
       "priority": 5,
@@ -207,7 +207,7 @@
       "source": "seo",
       "title": "Fix the page headings (one H1, then H2s)",
       "why": "The H1 tells Google what the page is about; headings in order make the page easy to scan.",
-      "how": "Give each page exactly one H1 that says what the page is about (for example “Office binders made in Israel”). Use H2 for sections and H3 inside them, without skipping levels.",
+      "how": "Give each page exactly one H1 that says what the page is about (for example “Bakery”). Use H2 for sections and H3 inside them, without skipping levels.",
       "impact": "low",
       "effort": "easy",
       "priority": 7,
@@ -841,7 +841,7 @@
           "title": "Page titles (title tag)",
           "found": "Homepage title: “מאפיית השקד | לחם ומאפים טריים ברעננה” (37 characters). Short title (under 30 characters) on: /contact, /about, /faq.",
           "why": "The title is the blue headline people click in Google, and the first thing search and AI tools read about a page.",
-          "fix": "Give every page its own title of about 30-60 characters: what the page offers, then the business name. For example: “Wedding cakes in Haifa | Dana's Bakery”. It's in each page's SEO settings.",
+          "fix": "Give every page its own title of about 30-60 characters: what the page offers, then the business name. For example: “Bakery | [business name]”. It's in each page's SEO settings.",
           "weight": 3.0,
           "less_relevant": false,
           "note": null,
@@ -869,7 +869,7 @@
           "title": "Main heading (H1) and heading order",
           "found": "Heading levels are skipped (for example H2 straight to H4) on: /faq.",
           "why": "The H1 tells Google what the page is about; headings in order make the page easy to scan.",
-          "fix": "Give each page exactly one H1 that says what the page is about (for example “Office binders made in Israel”). Use H2 for sections and H3 inside them, without skipping levels.",
+          "fix": "Give each page exactly one H1 that says what the page is about (for example “Bakery”). Use H2 for sections and H3 inside them, without skipping levels.",
           "weight": 2.0,
           "less_relevant": false,
           "note": null,
@@ -1414,7 +1414,7 @@
         {
           "title": "Write a clear title for every page",
           "why": "The title is the blue headline people click in Google, and the first thing search and AI tools read about a page.",
-          "how": "Give every page its own title of about 30-60 characters: what the page offers, then the business name. For example: “Wedding cakes in Haifa | Dana's Bakery”. It's in each page's SEO settings.",
+          "how": "Give every page its own title of about 30-60 characters: what the page offers, then the business name. For example: “Bakery | [business name]”. It's in each page's SEO settings.",
           "effort": "easy"
         }
       ],
@@ -1439,11 +1439,11 @@
     "timings_ms": {
       "crawl_ms": 32,
       "geo_ms": 31,
-      "pagespeed_ms": 16,
-      "seo_ms": 16,
-      "audit_ms": 79,
-      "ai_presence_ms": 0,
-      "ai_plan_ms": 15
+      "pagespeed_ms": 0,
+      "seo_ms": 0,
+      "audit_ms": 78,
+      "ai_presence_ms": 16,
+      "ai_plan_ms": 16
     },
     "modules": {
       "geo": true,
