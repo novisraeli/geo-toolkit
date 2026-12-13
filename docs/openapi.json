@@ -2041,7 +2041,7 @@
               }
             ],
             "title": "Seo",
-            "description": "0-100"
+            "description": "0-100; stays null when no SEO check could be run (e.g. a bot wall, see sections.geo.problem)"
           },
           "ai_presence": {
             "anyOf": [

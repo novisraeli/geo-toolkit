@@ -136,7 +136,8 @@ class AiScore(Model):
 
 class Scores(Model):
     geo: Optional[int] = Field(None, description="0-100, AI readiness")
-    seo: Optional[int] = Field(None, description="0-100")
+    seo: Optional[int] = Field(None, description="0-100; stays null when no SEO check could be run "
+                               "(e.g. a bot wall, see sections.geo.problem)")
     ai_presence: Optional[AiScore] = None
 
 

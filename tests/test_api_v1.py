@@ -315,6 +315,18 @@ def test_language_switching_and_fully_hebrew_texts(tmp_path, real):
     assert he["business"]["category"] == "מאפייה" and en["business"]["category"] == "bakery"
 
 
+def test_english_profile_reason_names_the_profile_not_its_id():
+    """Live: flowriteplumbing.com said "Detected: home_service, from ..." in English (Hebrew used the label)."""
+    from web.v1_text import profile_reason
+    raw = "Detected: home_service, from schema type Plumber and the words “plumber” and “plumbing” on the site."
+    assert profile_reason(raw, "en", "Home service (trades)", "detected") == (
+        "Detected: Home service (trades), from schema type Plumber and the words “plumber” and “plumbing” on the site.")
+    assert profile_reason("Detected: b2b.", "en", "B2B (manufacturer, wholesaler, importer)", "detected") == \
+        "Detected: B2B (manufacturer, wholesaler, importer)."
+    other = "No clear signs of one business type, so we used the general profile."
+    assert profile_reason(other, "en", "General business", "detected") == other
+
+
 def test_hebrew_where_to_put_covers_every_platform_step():
     import geo_fixes
     from web import where_he
@@ -449,7 +461,10 @@ def test_error_shapes_and_codes(tmp_path, real):
     error_of(client.get("/api/v1/analyses/doesnotexist123"), 404, "analysis_not_found")
     e = error_of(client.get("/api/v1/analyses/bad id!", params={"lang": "en"}), 404, "analysis_not_found")
     assert not hebrew(e["message"])
-    error_of(client.get("/api/v1/nothing-here"), 404, "not_found")
+    e = error_of(client.get("/api/v1/nothing-here"), 404, "not_found")
+    assert "API" in e["message"] and "30" not in e["message"]      # not "analysis not found ... 30 days"
+    e = error_of(client.get("/api/v1/nothing-here", params={"lang": "en"}), 404, "not_found")
+    assert e["message"] == "There's no such address in the API."
     error_of(client.delete("/api/v1/analyses"), 405, "method_not_allowed")
 
 

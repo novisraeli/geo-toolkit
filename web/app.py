@@ -138,7 +138,7 @@ def create_app(settings: Settings | None = None, *, engine: Engine | None = None
         path = request.url.path
         if path.startswith(V1 + "/"):
             code = {404: "not_found", 405: "method_not_allowed"}.get(exc.status_code, "error")
-            msg = message(request_lang(request), "bad_request" if exc.status_code != 404 else "analysis_not_found")
+            msg = message(request_lang(request), "bad_request" if exc.status_code != 404 else "unknown_path")
             return ApiError(exc.status_code, code, msg).response()
         if exc.status_code == 404 and not path.startswith(("/api/", "/static/")):
             return not_found(request, "en" if path == "/en" or path.startswith("/en/") else "he")

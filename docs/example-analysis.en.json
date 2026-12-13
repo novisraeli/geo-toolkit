@@ -51,7 +51,7 @@
     "domain": "demo-bakery.co.il",
     "profile": "restaurant",
     "profile_label": "Restaurant, cafe or bakery",
-    "profile_reason": "Detected: restaurant, from the words “מאפייה”, “מאפיית” and “התפריט שלנו” on the site.",
+    "profile_reason": "Detected: Restaurant, cafe or bakery, from the words “מאפייה”, “מאפיית” and “התפריט שלנו” on the site.",
     "platform": {
       "id": "custom",
       "name": "Custom or unknown",
@@ -430,7 +430,7 @@
         "id": "restaurant",
         "label": "Restaurant, cafe or bakery",
         "source": "detected",
-        "reason": "Detected: restaurant, from the words “מאפייה”, “מאפיית” and “התפריט שלנו” on the site."
+        "reason": "Detected: Restaurant, cafe or bakery, from the words “מאפייה”, “מאפיית” and “התפריט שלנו” on the site."
       },
       "platform": {
         "id": "custom",
@@ -1365,7 +1365,7 @@
       "message": null,
       "demo": true,
       "lang": "en",
-      "summary": "מאפיית השקד's website scored 68 out of 100 for AI readiness and 59 out of 100 for classic SEO. In the sample AI check, AI assistants recommended you in some answers, but not in most. Start with the step that should help most: List your opening hours on the site.",
+      "summary": "demo-bakery.co.il scored 68 out of 100 for AI readiness and 59 out of 100 for classic SEO. In the sample AI check, AI assistants recommended you in some answers, but not in most. Start with the step that should help most: List your opening hours on the site.",
       "steps": [
         {
           "title": "List your opening hours on the site",
@@ -1417,13 +1417,13 @@
     ],
     "profile_requested": null,
     "timings_ms": {
-      "crawl_ms": 31,
-      "geo_ms": 32,
+      "crawl_ms": 32,
+      "geo_ms": 31,
       "pagespeed_ms": 0,
       "seo_ms": 0,
-      "audit_ms": 63,
-      "ai_presence_ms": 16,
-      "ai_plan_ms": 0
+      "audit_ms": 78,
+      "ai_presence_ms": 0,
+      "ai_plan_ms": 16
     },
     "modules": {
       "geo": true,

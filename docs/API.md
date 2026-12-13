@@ -118,7 +118,7 @@ before the body is read are in Hebrew). Optional fields: `reason`, `retry_after`
 | `progress` | `[{id, state, label}]` | Steps for a progress bar: `fetch`, `geo`, `seo`, `speed`, `ai_presence`, `ai_plan`; `state` is `pending`, `active`, `done`, `skipped` or `error`; `label` is ready to show |
 | `error` | `{code, message}` \| null | Only when `status` is `error`: `code` is `timeout` or `failed` |
 | `business` | object \| null | Facts found on the site (null until the audit is done), see below |
-| `scores` | object | `geo` (0-100 AI readiness), `seo` (0-100), `ai_presence` (`{mention_rate, verdict, demo}`); each null until its section is done |
+| `scores` | object | `geo` (0-100 AI readiness), `seo` (0-100), `ai_presence` (`{mention_rate, verdict, demo}`); each null until its section is done. `seo` also stays null when the site couldn't be read at all (a bot wall or a block page: `sections.geo.problem` says which; every SEO check is then `unknown`) |
 | `insights` | array | **The ranked to-do list** (see [Insights](#insights)) |
 | `sections` | object | `geo`, `seo`, `ai_presence`, `ai_plan`: the details (see [Sections](#sections)) |
 | `meta` | object | `api_version`, `result_version`, `include`, `profile_requested`, `timings_ms` (`crawl_ms`, `geo_ms`, `seo_ms`, `pagespeed_ms`, `audit_ms`, `ai_presence_ms`, `ai_plan_ms`), `modules` (which parts the server has), `demo_flags` (see [Demo data](#what-is-demo-data)) |
