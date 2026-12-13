@@ -2232,20 +2232,18 @@ def check_content(ctx: Context) -> Check:
         return _check("content", "unknown", (f"Not checked: {ctx.problem['message']}",
                                              f"לא נבדק: {ctx.problem['message_he']}"))
     if kind in ("blocked", "challenge"):
-        # We only get here when no simulated AI crawler got a real page either.
-        return _check("content", "fail",
-                      ("AI crawlers can't read any text on your homepage: they get "
-                       + ("a bot-check page." if kind == "challenge" else f"an error page (HTTP {home.status}).")
-                       + " Our normal visit got the same.",
-                       "סורקי AI לא יכולים לקרוא שום טקסט בדף הבית שלכם: הם מקבלים "
-                       + ("דף בדיקת בוטים." if kind == "challenge" else f"דף שגיאה (HTTP {home.status}).")
-                       + " גם הביקור הרגיל שלנו קיבל את אותו הדבר."),
-                      ("If AI tools can't read your pages, they can't describe or recommend your business.",
-                       "אם כלי AI לא יכולים לקרוא את העמודים שלכם, הם לא יכולים לתאר את העסק או להמליץ עליו."),
-                      ("Let AI search crawlers through your firewall or bot protection (see 'AI crawlers see the same "
-                       "site your visitors do' in this report).",
-                       "אפשרו לסורקי החיפוש של AI לעבור את חומת האש או ההגנה מפני בוטים (ראו בדוח את הבדיקה "
-                       "'סורקי AI רואים את אותו האתר שהלקוחות רואים')."))
+        # We only get here when no simulated AI crawler got a real page either. The text is most likely there,
+        # behind the wall: 'Add readable text' would be the wrong advice, so this is 'couldn't check' (no fix);
+        # letting the crawlers through is crawler_view's fix.
+        wall, wall_he = (("a bot-check page", "דף בדיקת בוטים") if kind == "challenge"
+                         else (f"an error page (HTTP {home.status})", f"דף שגיאה (HTTP {home.status})"))
+        return _check("content", "unknown",
+                      (f"We couldn't read your homepage text: AI crawlers get {wall} instead of it, and so did our "
+                       "normal visit. The text is probably there, behind the block. Letting AI crawlers through fixes "
+                       "this (see 'AI crawlers see the same site your visitors do').",
+                       f"לא הצלחנו לקרוא את הטקסט בדף הבית שלכם: סורקי AI מקבלים {wall_he} במקומו, וגם הביקור הרגיל "
+                       "שלנו קיבל את אותו הדבר. כנראה שהטקסט קיים, מאחורי החסימה. כדי לתקן את זה צריך לאפשר לסורקי AI "
+                       "לעבור (ראו בדוח את הבדיקה 'סורקי AI רואים את אותו האתר שהלקוחות רואים')."))
     if kind == "placeholder":
         return _check("content", "fail", (ctx.problem["message"], ctx.problem["message_he"]),
                       ("AI tools can only describe what's on your site. A placeholder page tells them nothing.",

@@ -721,3 +721,18 @@ def test_phone_quick_win_only_when_the_site_shows_a_phone(phone, shown):
     check_shape(out)
     assert ("Check that your phone number is the same on every page." in out["quick_wins"]) is shown
     assert ("general_contact" in [g["id"] for g in plan._general("en", plan.plan_facts(a, "en"))]) is shown
+
+
+@pytest.mark.parametrize("kind, kept", [("challenge", False), ("blocked", False), ("unreachable", False),
+                                        ("placeholder", True), (None, True)])
+def test_stored_readable_text_insight_is_dropped_for_an_unreadable_site(kind, kept):
+    """Live: firestorm and mtdunn plans said 'Add readable text to your homepage': the text is behind the wall."""
+    a = problem_analysis(kind or "challenge", "en")
+    a["insights"].append({**a["insights"][0], "id": "geo:content", "title": "Add readable text to your homepage",
+                          "how": "Add a few clear paragraphs.", "priority": 2})
+    if kind is None:
+        a["sections"]["geo"]["problem"] = None
+    ids = [i["id"] for i in plan.plan_facts(a, "en")["insights"]]
+    assert ("geo:content" in ids) is kept
+    out = plan.generate_plan(a, lang="en", mode="demo")
+    assert ("Add readable text to your homepage" in [s_["title"] for s_ in out["steps"]]) is kept

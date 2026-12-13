@@ -1184,7 +1184,9 @@ def test_e2e_bot_challenge():
     assert found.count("It looks like") == 1
     assert "robots.txt allows them" in found
     assert st["crawlers"] == "pass"                  # the challenge page's noindex is not the site's
-    assert st["content"] == "fail" and "bot-check page" in check(r, "content").found
+    assert st["content"] == "unknown" and "get a bot-check page instead of it" in check(r, "content").found
+    assert "probably there, behind the block" in check(r, "content").found
+    assert [f.id for f in r.fixes] == ["crawler_view"]     # live: firestorm's 2nd step was 'Add readable text'
     for cid in ("schema", "phone", "hours", "faq", "meta", "mobile"):
         assert st[cid] == "unknown"
     assert r.score is None                           # live: firestorm.coop's Anubis wall scored 50
@@ -1298,7 +1300,11 @@ def test_e2e_cloudflare_403_still_writes_a_report(tmp_path):
     assert r.problem["kind"] == "blocked" and "403" in r.problem["message"]
     assert "Cloudflare" in r.problem["message"]
     assert st["crawler_view"] == "fail"
-    assert st["content"] == "fail" and st["phone"] == "unknown"
+    assert st["content"] == "unknown" and st["phone"] == "unknown"
+    content = check(r, "content")       # live: mtdunn's plan said 'Add readable text' although the text is behind the block
+    assert content.found.startswith("We couldn't read your homepage text: AI crawlers get an error page (HTTP 403)")
+    assert content.he["found"].startswith("לא הצלחנו לקרוא את הטקסט בדף הבית שלכם")
+    assert [f.id for f in r.fixes] == ["crawler_view"]
     assert "blocked too (HTTP 403)" in check(r, "crawlers").found
     assert r.score is None                           # live: mtdunnplumbing.com's Cloudflare 403 scored 45
     assert "No score (we couldn't read the site)" in G.report_text(r)

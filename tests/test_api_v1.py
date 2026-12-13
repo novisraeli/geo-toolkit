@@ -380,6 +380,21 @@ def test_unreadable_site_has_no_geo_score(tmp_path, real):
     assert a["sections"]["geo"]["problem"] == {"kind": "challenge", "message": "Your homepage shows a bot-check page."}
 
 
+def test_unreadable_site_has_no_readable_text_insight(tmp_path, real):
+    """Older stored results of a bot-walled site carry a 'content' fix ('Add readable text'): the API drops it."""
+    import geo_fixes as F
+    from web.engine import plain
+    result = copy.deepcopy(real["result"])
+    result["geo"].update(score=None, problem={"kind": "blocked", "message": "Your homepage: HTTP 403.",
+                                              "message_he": "דף הבית שלכם: HTTP 403."})
+    result["geo"]["fixes"] = [plain(F.make_fix("content", "content", 9, "fail")),
+                              plain(F.make_fix("crawler_view", "crawler_view", 8, "fail"))]
+    client, _ = make_client(tmp_path, FakeEngine({"result": result, "ai": real["ai"]}))
+    a = wait(client, post(client).json()["id"], lang="en")
+    ids = [i["id"] for i in a["insights"]]
+    assert "geo:content" not in ids and ids[0] == "geo:crawler_view"
+
+
 def test_placeholder_site_leads_with_publish_your_site(tmp_path, real):
     """Live: pacificcrestplumbing.com ('Launching Soon') got schema, hours and phone as its top 5."""
     import geo_fixes as F

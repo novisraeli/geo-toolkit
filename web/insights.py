@@ -16,7 +16,9 @@ Dedupe: when a GEO fix and an SEO check report the same problem (OVERLAPS), the 
 has the snippet and the steps), takes the higher impact, and lists the SEO check in `related`.
 Placeholder homepage ('Launching Soon'): geo:publish_site comes first, and the SEO items are left out
 (they'd be about the placeholder page, not the business); geo_audit already keeps only the GEO fixes
-that will still matter after launch."""
+that will still matter after launch.
+Unreadable site (bot wall, block page): no 'add readable text' item (older stored results have one); the text
+is behind the wall, and letting the crawlers through is the fix."""
 
 from __future__ import annotations
 
@@ -148,6 +150,9 @@ def rank(items: list[dict]) -> list[dict]:
     return items
 
 
-def merge(geo: list[dict], seo: list[dict], ai: list[dict], *, placeholder: bool = False) -> list[dict]:
+def merge(geo: list[dict], seo: list[dict], ai: list[dict], *, placeholder: bool = False,
+          unreadable: bool = False) -> list[dict]:
+    if unreadable:
+        geo = [g for g in geo if g.get("id") != "geo:content"]
     seo = [] if placeholder else dedupe(geo, seo)
     return rank(geo + seo + ai)

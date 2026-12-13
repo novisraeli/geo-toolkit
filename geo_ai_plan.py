@@ -445,6 +445,7 @@ def read_ai_presence(analysis: dict, lang: str, guard: dict | None = None) -> di
 
 
 SITE_PROBLEMS = ("challenge", "blocked", "unreachable", "placeholder")     # sections.geo.problem.kind
+UNREADABLE = ("challenge", "blocked", "unreachable")
 
 
 def plan_facts(analysis: dict, lang: str, guard: dict | None = None) -> dict:
@@ -457,7 +458,8 @@ def plan_facts(analysis: dict, lang: str, guard: dict | None = None) -> dict:
     return {"language": lang, "business": read_business(analysis, lang, guard),
             "site_problem": problem if problem in SITE_PROBLEMS else None,
             "scores": {k: _score(scores.get(k)) for k in ("geo", "seo", "ai_presence")},
-            "insights": read_insights(analysis, lang, guard),
+            "insights": [i for i in read_insights(analysis, lang, guard)      # text behind a wall isn't missing
+                         if not (problem in UNREADABLE and _bare(i["id"]) == "content")],
             "ai_presence": read_ai_presence(analysis, lang, guard)}
 
 

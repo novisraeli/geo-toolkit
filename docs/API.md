@@ -185,6 +185,11 @@ phone, titles, the SEO checks ...) is left out rather than marked optional: it w
 not the business, and a JSON-LD snippet would name the domain. The full checks stay in `sections`, and
 `scores.geo` / `scores.seo` are null (show `sections.geo.problem.message` in their place).
 
+**Unreadable sites.** Behind a bot wall or block page (`kind` `challenge` / `blocked` / `unreachable`) the
+text is most likely there, just hidden from AI crawlers, so there is no "add readable text" item
+(`geo:content`): the GEO `content` check is `unknown` and says the wall stopped us, and the fix is
+`geo:crawler_view` (let AI crawlers through the firewall or bot protection). The AI plan follows the same rule.
+
 **Dedupe.** Some problems show up in both audits. When a GEO fix and an SEO check report the same
 thing, the GEO insight stays (it has the snippet and the steps), takes the higher of the two impacts,
 and lists the SEO check in `related`: title / description (`geo:meta` covers `seo:title`,
