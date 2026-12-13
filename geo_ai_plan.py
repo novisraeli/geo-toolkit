@@ -169,7 +169,10 @@ TAG = re.compile(r"<\s*/?\s*[a-zA-Z!?][^<>]{0,300}>")
 SCRIPT_BLOCK = re.compile(r"(?is)<\s*(script|style)\b[^>]*>.*?<\s*/\s*\1\s*>")
 BENIGN_TAG = re.compile(r"(?i)<\s*/?\s*(?:b|i|u|em|strong|small|span|p|br)\s*/?\s*>")
 SCRIPTY = re.compile(r"(?i)<\s*/?\s*(?:script|iframe|style|img|svg|object|embed|link|meta|form)\b|\bon[a-z]+\s*=")
-URL = re.compile(r"(?i)\b(?:https?|ftp)://[^\s<>\"']+|\bwww\.[^\s<>\"']+|\b(?:javascript|data|vbscript|file):[^\s]*")
+# A bare scheme ("change http:// to https://:") is a word, not a link: a link needs something after the "//"
+# other than punctuation.
+URL = re.compile(r"(?i)\b(?:https?|ftp)://(?![\s<>\"'.,;:!?)\]]*(?:[\s<>\"']|$))[^\s<>\"']+|\bwww\.[^\s<>\"']+|"
+                 r"\b(?:javascript|data|vbscript|file):[^\s]*")
 DOMAIN = re.compile(rf"(?i)(?<![\w@.-])(?:[a-z0-9](?:[a-z0-9-]{{0,61}}[a-z0-9])?\.)+(?:{TLDS})(?![\w-])(?:/[^\s<>\"']*)?")
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 PHONE = re.compile(r"(?<![\w+])\+?\d[\d\s().-]{5,}\d(?!\w)")
@@ -232,6 +235,8 @@ def _bad_link(link: str, guard: dict) -> bool:
     if re.match(r"(?i)(?:javascript|data|vbscript|file):", link):
         return True
     host = gv.parse_site(link)[0]
+    if host and "." not in host:         # http://your-domain in our own fix texts: a placeholder, not a site
+        return False
     return not (host == "schema.org" or (guard.get("own") and gv.is_own(link, (guard["own"], ""))))
 
 

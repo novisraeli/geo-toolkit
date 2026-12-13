@@ -651,3 +651,22 @@ def test_template_summary_leads_with_the_site_problem(kind, lang, start):
     assert "out of 100" not in out["summary"] and "מתוך 100" not in out["summary"]
     assert plan.plan_facts(analysis, lang)["site_problem"] == kind
     assert f'"site_problem": "{kind}"' in plan.data_block(plan.plan_facts(analysis, lang))     # the live model sees it
+
+
+@pytest.mark.parametrize("lang", ["he", "en"])
+def test_bare_http_and_https_in_the_mixed_content_fix_survive_the_link_filter(lang):
+    """Live: flowrite's step read 'Change these addresses from http:// to [link removed] insert the image...'."""
+    import geo_seo
+    text = (geo_seo.HE if lang == "he" else geo_seo.EN)["f.mixed_content"]
+    analysis = {"business": {"name": "Flowrite", "domain": "flowrite.test"}, "scores": {"geo": 92, "seo": 80},
+                "insights": [{"id": "seo:mixed_content", "source": "seo", "title": "Load everything over https",
+                              "why": "Browsers block insecure files.", "how": text, "effort": "easy",
+                              "impact": "medium", "priority": 1, "status": "warn", "demo": False}]}
+    out = plan.generate_plan(analysis, lang=lang, mode="demo")
+    how = out["steps"][0]["how"]
+    assert "http://" in how and "https://" in how and ("your-domain" in how or "הדומיין-שלכם" in how)
+    assert plan.PLACEHOLDER[lang]["link"] not in all_text(out)
+    guard = {"own": "flowrite.test", "lang": lang}
+    assert plan.safe_fact("Fix http://evil.example.com/x.jpg and http:///evil.example.com", 200, guard).count(
+        plan.PLACEHOLDER[lang]["link"]) == 2
+    assert plan.safe_fact("Fix http://flowrite.test/x.jpg", 200, guard) == "Fix http://flowrite.test/x.jpg"
