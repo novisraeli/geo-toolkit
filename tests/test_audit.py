@@ -1289,7 +1289,7 @@ def test_e2e_duplicate_url_variants_are_fetched_once():
     assert len(keys) == len(set(keys)) == 4          # home, contact, services, about
     assert not any(u.endswith("/terms") for u in s.urls())
     prices = check(r, "prices")
-    assert prices.status == "warn" and prices.found.startswith("2 different price(s)")
+    assert prices.status == "warn" and prices.found.startswith("2 different prices found")
 
 
 def test_e2e_cloudflare_403_still_writes_a_report(tmp_path):
@@ -1741,3 +1741,31 @@ def test_hebrew_phrases_for_errors_and_notes():
     assert G.he_phrase("https://a.test/ redirects to https://b.test/, so we checked that site.") == \
         "https://a.test/ מפנה אל https://b.test/, ולכן בדקנו את האתר הזה."
     assert G._he_list(["Googlebot", "Bingbot"]) == "Googlebot ו-Bingbot" and G._he_list(["א", "ב", "ג"]) == "א, ב וג"
+
+
+def _one_of_each_ctx():
+    body = "<p>" + "אנחנו מאפייה שכונתית ותיקה. " * 40 + "</p>"
+    home = page("<html lang='he'><head><title>מאפייה</title></head><body><h1>מאפייה</h1>" + body +
+                "<h3>האם יש משלוחים?</h3><p>כן, אנחנו שולחים לכל העיר, בכל יום חוץ משבת, ובדרך כלל ההזמנה מגיעה "
+                "תוך שעתיים או שלוש מרגע שהיא יצאה מהמאפייה שלנו.</p><p>עוגת שמרים ב-49 ₪</p></body></html>",
+                url="https://onebakery.test/")
+    svc = page("<html><head><title>שירותים</title></head><body><h1>השירותים שלנו</h1>" + body + "</body></html>",
+               url="https://onebakery.test/services")
+    snap = G.SiteSnapshot("https://onebakery.test/", home=home)
+    snap.pages = [home, svc]
+    ctx = G.build_context(snap)
+    G.choose_profile(ctx)
+    return ctx
+
+
+def test_counts_of_one_are_singular():
+    """Live: 'נמצאו רק 1 שאלות עם תשובה'. One question, page or price gets the singular in both languages."""
+    ctx = _one_of_each_ctx()
+    faq, prices, services = G.check_faq(ctx), G.check_prices(ctx), G.check_services(ctx)
+    assert faq.found.startswith("Only 1 question with an answer found ('האם יש משלוחים?')")
+    assert faq.he["found"].startswith("נמצאה רק שאלה אחת עם תשובה ('האם יש משלוחים?')")
+    assert prices.found == "1 price found (49 ₪)." and prices.he["found"] == "נמצא מחיר אחד (49 ₪)."
+    assert services.found == "Services described on 1 page." and services.he["found"] == "השירותים מתוארים בעמוד אחד."
+    assert (G.en_count(1, "page"), G.en_count(3, "page"), G.he_count(1, "עמוד", "עמודים", masc=True),
+            G.he_count(1, "שאלה", "שאלות"), G.he_count(4, "שאלה", "שאלות")) == (
+        "1 page", "3 pages", "עמוד אחד", "שאלה אחת", "4 שאלות")

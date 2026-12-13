@@ -951,7 +951,7 @@
           "status": "pass",
           "status_label": "OK",
           "title": "Pages hidden from Google (noindex / nofollow)",
-          "found": "We checked 4 page(s); none is hidden from Google.",
+          "found": "We checked 4 pages; none is hidden from Google.",
           "why": "A noindex page doesn't appear in Google at all. The setting is sometimes left on by mistake after the site was built.",
           "fix": "",
           "weight": 3.0,

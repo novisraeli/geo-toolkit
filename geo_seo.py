@@ -207,6 +207,7 @@ EN = {
     "h.many": "More than one H1 on: {pages}.",
     "h.skip": "Heading levels are skipped (for example H2 straight to H4) on: {pages}.",
     "c.ok": "All {n} pages have a canonical tag pointing to your site.",
+    "c.ok1": "The page we checked has a canonical tag pointing to your site.",
     "c.missing": "No canonical tag on: {pages}.",
     "c.relative": "The canonical address isn't a full https:// address on: {pages}.",
     "c.other_site": "The canonical tag points to another website on: {pages}. Google may credit that site instead.",
@@ -233,10 +234,12 @@ EN = {
     "s.missing": "Link-preview tags missing on the homepage: {tags}.",
     "s.relative_image": "The preview image (og:image) isn't a full https:// address.",
     "lk.ok": "All {n} internal links we followed work.",
+    "lk.ok1": "The internal link we followed works.",
     "lk.broken": "Broken internal links: {items}.",
     "lk.item": "“{label}” ({url}, {code})", "lk.item_nolabel": "{url} ({code})",
     "lk.none": "We didn't follow any internal links, so we couldn't check for broken ones.",
-    "r.ok": "We checked {n} page(s); none is hidden from Google.",
+    "r.ok": "We checked {n} pages; none is hidden from Google.",
+    "r.ok1": "We checked 1 page; it isn't hidden from Google.",
     "r.noindex": "Hidden from Google (noindex) on: {pages}.",
     "r.nofollow": "Google is told not to follow the links (nofollow) on: {pages}.",
     "fv.ok": "Site icon (favicon) found.",
@@ -402,6 +405,7 @@ HE = {
     "h.many": "עמודים עם יותר מ-H1 אחת: {pages}.",
     "h.skip": "עמודים שמדלגים על רמות כותרת (למשל מ-H2 ישר ל-H4): {pages}.",
     "c.ok": "בכל {n} העמודים יש תגית canonical שמפנה לאתר שלכם.",
+    "c.ok1": "בעמוד שבדקנו יש תגית canonical שמפנה לאתר שלכם.",
     "c.missing": "עמודים בלי תגית canonical: {pages}.",
     "c.relative": "הכתובת הקנונית אינה כתובת https:// מלאה: {pages}.",
     "c.other_site": "תגית ה-canonical מפנה לאתר אחר: {pages}. גוגל עלול לזקוף את העמוד לזכות האתר ההוא.",
@@ -428,10 +432,12 @@ HE = {
     "s.missing": "תגיות תצוגה מקדימה שחסרות בדף הבית: {tags}.",
     "s.relative_image": "תמונת התצוגה המקדימה (og:image) אינה כתובת https:// מלאה.",
     "lk.ok": "כל {n} הקישורים הפנימיים שבדקנו עובדים.",
+    "lk.ok1": "הקישור הפנימי שבדקנו עובד.",
     "lk.broken": "קישורים פנימיים שבורים: {items}.",
     "lk.item": "„{label}” ({url}, {code})", "lk.item_nolabel": "{url} ({code})",
     "lk.none": "לא עקבנו אחרי קישורים פנימיים, ולכן לא בדקנו קישורים שבורים.",
     "r.ok": "בדקנו {n} עמודים, ואף אחד מהם לא מוסתר מגוגל.",
+    "r.ok1": "בדקנו עמוד אחד, והוא לא מוסתר מגוגל.",
     "r.noindex": "עמודים שמוסתרים מגוגל (noindex): {pages}.",
     "r.nofollow": "עמודים שמבקשים מגוגל לא לעקוב אחרי הקישורים (nofollow): {pages}.",
     "fv.ok": "נמצא סמל אתר (favicon).",
@@ -692,7 +698,7 @@ def check_canonical(snap, pages: list, lang: str) -> dict:
             found["http"].append(p.url)
     parts = [tr(lang, "c." + k, pages=_names(urls, home.url, lang)) for k, urls in found.items() if urls]
     status = _worst((bool(found["other_site"] or found["to_home"]), "fail"), (bool(parts), "warn"))
-    return _check("canonical", status, " ".join(parts) or tr(lang, "c.ok", n=len(pages)), lang)
+    return _check("canonical", status, " ".join(parts) or tr(lang, "c.ok1" if len(pages) == 1 else "c.ok", n=len(pages)), lang)
 
 
 HREFLANG_RE = re.compile(r"^(?:x-default|[a-z]{2,3}(?:-[a-z]{4})?(?:-(?:[a-z]{2}|\d{3}))?)$", re.I)
@@ -839,7 +845,7 @@ def check_links(snap, pages: list, lang: str) -> dict:
     working = (snap.links_followed or 0) - len(errors)
     if working <= 0:
         return _check("links", "info", tr(lang, "lk.none"), lang)
-    return _check("links", "pass", tr(lang, "lk.ok", n=working), lang)
+    return _check("links", "pass", tr(lang, "lk.ok1" if working == 1 else "lk.ok", n=working), lang)
 
 
 def _nofollow(page) -> bool:
@@ -860,7 +866,7 @@ def check_robots_meta(snap, pages: list, lang: str) -> dict:
     if nofollow:
         parts.append(tr(lang, "r.nofollow", pages=_names(nofollow, home.url, lang)))
     status = _worst((bool(noindex), "fail"), (bool(nofollow), "warn"))
-    return _check("robots_meta", status, " ".join(parts) or tr(lang, "r.ok", n=len(pages)), lang)
+    return _check("robots_meta", status, " ".join(parts) or tr(lang, "r.ok1" if len(pages) == 1 else "r.ok", n=len(pages)), lang)
 
 
 def check_favicon(snap, pages: list, lang: str) -> dict:

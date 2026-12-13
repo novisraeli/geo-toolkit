@@ -314,7 +314,7 @@ def issue(path: str, status_code: int | None, label: str = "") -> G.FetchIssue:
 
 def test_links_pass_and_info():
     c = check(run(mk(), mk("/about", title="About | Dana's Bakery Haifa")), "links")
-    assert c["status"] == "pass" and c["detail"] == "All 1 internal links we followed work."
+    assert c["status"] == "pass" and c["detail"] == "The internal link we followed works."
     c = check(run(mk(), followed=0), "links")
     assert c["status"] == "info" and c["weight"] == 0
 
@@ -746,7 +746,7 @@ def test_seo_audit_without_pagespeed_and_with_few_pages():
     r = S.seo_audit(SITE, session=s, run_pagespeed=False, max_pages=2, lang="en")
     assert r["pagespeed"] is None and not s.psi_calls()
     assert not [c for c in r["checks"] if c["id"].startswith("speed")]
-    assert "All 1 internal links we followed work." == check(r, "links")["detail"]
+    assert "The internal link we followed works." == check(r, "links")["detail"]
 
 
 def test_seo_audit_rejects_what_is_not_a_web_address():
@@ -799,3 +799,14 @@ def test_placeholder_site_has_no_seo_score(lang):
     out = run(home, lang=lang, pagespeed=psi("psi_field"))
     assert out["score"] is None and out["checks"]
     assert run(*good_pages(), lang=lang)["score"] is not None
+
+
+@pytest.mark.parametrize("lang, canonical, robots", [
+    ("en", "The page we checked has a canonical tag", "We checked 1 page; it isn't hidden from Google."),
+    ("he", "בעמוד שבדקנו יש תגית canonical", "בדקנו עמוד אחד, והוא לא מוסתר מגוגל.")])
+def test_one_page_is_singular(lang, canonical, robots):
+    """'All 1 pages' / 'בדקנו 1 עמודים' read badly: one page or link gets its own sentence."""
+    r = run(mk(), lang=lang)
+    assert check(r, "canonical")["detail"].startswith(canonical) and check(r, "robots_meta")["detail"] == robots
+    assert check(run(mk(), mk("/about"), lang=lang), "robots_meta")["detail"] in (
+        "We checked 2 pages; none is hidden from Google.", "בדקנו 2 עמודים, ואף אחד מהם לא מוסתר מגוגל.")

@@ -1795,7 +1795,7 @@ def detect_profile(ctx: Context) -> tuple[str, str]:
     prices = find_prices(ctx.all_text)
     if len(prices) >= 5 or has_price_range(ctx.all_text):
         scores["local_shop"] += 2
-        signals.append(f"{len(prices)} prices")
+        signals.append(en_count(len(prices), "price") if len(prices) >= 2 else "a price range")
     if signals:
         why["local_shop"].append(_human_list(signals))
     if ctx_catalog_sections(ctx):
@@ -1884,6 +1884,16 @@ def _check(cid: str, status: str, found, why="", fix="", snippet: str = "") -> C
     c = Check(cid, TITLES[cid], status, 0, found, why, fix, snippet)
     c.he = {"title": TITLES_HE[cid], "found": found_he, "why": why_he, "fix": fix_he}
     return c
+
+
+def en_count(n: int, one: str, many: str = "") -> str:
+    """'1 page' / '3 pages'."""
+    return f"{n} {one if n == 1 else many or one + 's'}"
+
+
+def he_count(n: int, one: str, many: str, masc: bool = False) -> str:
+    """'עמוד אחד' / 'שאלה אחת' / '3 עמודים': in Hebrew 'one' follows the noun and agrees with it."""
+    return f"{one} {'אחד' if masc else 'אחת'}" if n == 1 else f"{n} {many}"
 
 
 def _human_list(items: list[str]) -> str:
@@ -2018,8 +2028,11 @@ def check_crawlers(ctx: Context) -> Check:
             bits.append(f"robots.txt blocks {', '.join(partly)} from some of your key pages")
             bits_he.append(f"קובץ robots.txt חוסם את {', '.join(partly)} מחלק מהעמודים החשובים")
         if hidden:
-            bits.append(f"{len(hidden)} key page(s) are marked 'noindex' ({', '.join(hidden[:3])})")
-            bits_he.append(f"{len(hidden)} עמודים חשובים מסומנים noindex ({', '.join(hidden[:3])})")
+            one = len(hidden) == 1
+            bits.append(f"{en_count(len(hidden), 'key page')} {'is' if one else 'are'} marked 'noindex' "
+                        f"({', '.join(hidden[:3])})")
+            bits_he.append(("עמוד חשוב אחד מסומן" if one else f"{len(hidden)} עמודים חשובים מסומנים")
+                           + f" noindex ({', '.join(hidden[:3])})")
         return _check("crawlers", "warn", (_human_list(bits).capitalize() + ".", _he_list(bits_he) + "."), why,
                       ("Allow AI and search crawlers to read your contact, services and FAQ pages.",
                        "אפשרו לסורקי AI וחיפוש לקרוא את עמודי יצירת הקשר, השירותים והשאלות הנפוצות."))
@@ -2933,7 +2946,8 @@ def product_evidence(ctx: Context, lang: str = "en") -> list[str]:
         named = []
         for seg, urls in sorted(sections.items(), key=lambda kv: -len(kv[1]))[:4]:
             label = labels.get(url_key(urljoin(home, "/" + seg)), "") or f"/{seg}/"
-            named.append(f"'{label}' ({len(urls)} עמודים)" if he else f"'{label}' ({len(urls)} pages)")
+            named.append(f"'{label}' ({he_count(len(urls), 'עמוד', 'עמודים', masc=True)})" if he
+                         else f"'{label}' ({en_count(len(urls), 'page')})")
         ev.append("מחלקות בקטלוג: " + ", ".join(named) if he else "catalog sections " + _human_list(named))
     if any(ECOMMERCE_RE.search(p.html) for p in ctx.pages):
         ev.append("חנות אונליין" if he else "an online shop")
@@ -2995,8 +3009,9 @@ def check_services(ctx: Context) -> Check:
                 and not FAQ_NOT_A_QUESTION_RE.search(t) and not _skip_heading(h)]
     menu = services_menu(ctx)
     if service_pages:
-        return _check("services", "pass", (f"Services described on {len(service_pages)} page(s).",
-                                           f"השירותים מתוארים ב-{len(service_pages)} עמודים."))
+        n = len(service_pages)
+        return _check("services", "pass", (f"Services described on {en_count(n, 'page')}.",
+                                           "השירותים מתוארים " + ("בעמוד אחד." if n == 1 else f"ב-{n} עמודים.")))
     if menu:
         return _check("services", "pass", (f"Your '{menu[0]}' menu links to {menu[1]} pages.",
                                            f"בתפריט '{menu[0]}' יש קישורים ל-{menu[1]} עמודים."))
@@ -3023,8 +3038,11 @@ def check_prices(ctx: Context) -> Check:
     has_range = has_price_range(ctx.all_text)
     ok = len(prices) >= 3 or has_range
     shown = ", ".join(prices[:5])
-    found = ((f"{len(prices)} different price(s) found ({shown})" + (", including a price range." if has_range else "."),
-              f"נמצאו {len(prices)} מחירים שונים ({shown})" + (", כולל טווח מחירים." if has_range else "."))
+    one = len(prices) == 1
+    found = ((("1 price found" if one else f"{len(prices)} different prices found") + f" ({shown})"
+              + (", including a price range." if has_range else "."),
+              ("נמצא מחיר אחד" if one else f"נמצאו {len(prices)} מחירים שונים") + f" ({shown})"
+              + (", כולל טווח מחירים." if has_range else "."))
              if prices else ("No prices found.", "לא נמצאו מחירים."))
     return _check("prices", "pass" if ok else "warn", found,
                   ("People often ask AI tools 'how much does it cost to...'. Businesses with visible prices "
@@ -3128,8 +3146,9 @@ def check_faq(ctx: Context) -> Check:
     if "FAQPage" in ctx.schema.types:
         n = sum(len(it.get("mainEntity") or []) if isinstance(it.get("mainEntity"), list) else 1
                 for it in ctx.schema.items if "FAQPage" in schema_types(it))
-        return _check("faq", "pass", (f"FAQ data found ({n} question(s) labeled for machines).",
-                                      f"נמצאו נתוני שאלות נפוצות ({n} שאלות מסומנות למכונות)."))
+        return _check("faq", "pass", (f"FAQ data found ({en_count(n, 'question')} labeled for machines).",
+                                      "נמצאו נתוני שאלות נפוצות ("
+                                      + ("שאלה אחת מסומנת" if n == 1 else f"{n} שאלות מסומנות") + " למכונות)."))
     per_page = {p.url: faq_pairs(p) for p in ctx.pages}
     # A question repeated on most pages is template text (a call to action), not an FAQ.
     seen_on: dict[str, int] = {}
@@ -3158,9 +3177,11 @@ def check_faq(ctx: Context) -> Check:
     if pairs:
         spread = sum(1 for qs in per_page.values() if qs)
         return _check("faq", "warn",
-                      (f"Only {len(pairs)} question(s) with an answer found ('{pairs[0][:60]}')"
+                      (("Only 1 question with an answer found" if len(pairs) == 1
+                        else f"Only {len(pairs)} questions with answers found") + f" ('{pairs[0][:60]}')"
                        + (f", spread over {spread} pages rather than grouped as an FAQ." if spread > 1 else "."),
-                       f"נמצאו רק {len(pairs)} שאלות עם תשובה ('{pairs[0][:60]}')"
+                       ("נמצאה רק שאלה אחת עם תשובה" if len(pairs) == 1 else f"נמצאו רק {len(pairs)} שאלות עם תשובה")
+                       + f" ('{pairs[0][:60]}')"
                        + (f", מפוזרות על פני {spread} עמודים ולא מרוכזות בעמוד שאלות נפוצות." if spread > 1 else ".")),
                       why, fix)
     return _check("faq", "fail", ("No FAQ or question-and-answer content found.",
