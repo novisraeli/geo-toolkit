@@ -1161,9 +1161,16 @@ def inspect_sitemap(session, base: str, declared: list[str]) -> SitemapInfo:
 
 # ------------------------------------------------------------- key-page selection
 
+# Hebrew key words must start a word (after a ו/ה/ב/ל/מ/ש prefix): 'שרות' (services) is inside 'כשרות'
+# (kashrut), and a kosher page took the services slot of the crawl. English words match anywhere.
+_KEY_PAGE_RES = {t: re.compile("|".join(rf"{NOT_HEB_BEFORE}[והבלמש]{{0,2}}{re.escape(w)}" if re.search(f"[{HEB}]", w)
+                                        else re.escape(w) for w in words))
+                 for t, words in KEY_PAGE_TYPES.items()}
+
+
 def _link_types(label: str) -> set[str]:
     low = label.lower()
-    return {t for t, words in KEY_PAGE_TYPES.items() if any(w in low for w in words)}
+    return {t for t, rx in _KEY_PAGE_RES.items() if rx.search(low)}
 
 
 def _usable_link(url: str, home_url: str) -> bool:

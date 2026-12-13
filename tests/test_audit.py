@@ -559,6 +559,20 @@ def test_pick_key_pages_types_exclusions_and_hebrew():
     assert len(G.pick_key_pages(home, 2)) == 2
 
 
+def test_kosher_page_is_not_a_services_page():
+    """Live: tellerbakery.co.il's 'כשרות ואלרגנים' (kashrut) link matched 'שרות' and took the services slot,
+    so its products page ('כל המוצרים' -> /order) wasn't read and 'Describe each service' came out wrong."""
+    assert G._link_types("כשרות ואלרגנים") == set() and G._link_types("התקשרו אלינו") == set()
+    assert G._link_types("השירותים שלנו") == {"services"} and G._link_types("שרותי ניקיון") == {"services"}
+    assert G._link_types("כל המוצרים") == {"products"} and G._link_types("Our Services") == {"services"}
+    home = page("<html><body><a href='/contact'>יצירת קשר</a><a href='/about'>אודות</a>"
+                "<a href='/kosher'>כשרות ואלרגנים</a><a href='/branches'>סניפים</a><a href='/order'>כל המוצרים</a>"
+                "</body></html>", url="https://bakery.test/")
+    urls = [u for u, _, _ in G.pick_key_pages(home, 4)]
+    assert urls == ["https://bakery.test/contact", "https://bakery.test/about", "https://bakery.test/branches",
+                    "https://bakery.test/order"]
+
+
 def test_pick_key_pages_fills_from_sitemap():
     home = page('<html><body><a href="/contact">Contact</a></body></html>', url="https://ex.test/")
     picked = G.pick_key_pages(home, 3, ["https://ex.test/", "https://ex.test/blog/2020/post", "https://ex.test/faq",
