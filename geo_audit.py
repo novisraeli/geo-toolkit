@@ -43,7 +43,7 @@ import sys
 import textwrap
 import time
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Callable, Iterable
 from urllib.parse import quote, unquote, urldefrag, urljoin, urlsplit, urlunsplit
 
@@ -1839,6 +1839,11 @@ def _b(word: str) -> str:
     return ("ב" if HEB_LETTER_RE.match(word) else "ב-") + word
 
 
+def _he_in(phrase: str) -> str:
+    """'ב' + a Hebrew phrase; the definite article folds in: 'הטקסט' -> 'בטקסט', 'כותרות' -> 'בכותרות'."""
+    return "ב" + (phrase[1:] if phrase.startswith("ה") else phrase)
+
+
 def _he_list(items: list[str]) -> str:
     """'א, ב וג' ('ו-' before a word that isn't Hebrew: 'Googlebot ו-Bingbot')."""
     items = [i for i in items if i]
@@ -2538,10 +2543,28 @@ def is_logo(img: Tag) -> bool:
     return bool(re.search(r"logo|לוגו", attrs, re.I))
 
 
+WEB_ADDRESS = "web address"      # business_names() source: the bare label from the domain, not a real name
+
+
+def site_spelling(ctx: Context, label: str) -> str:
+    """How the site itself writes a domain label in readable text: 'tellerbakery' -> 'Teller Bakery' when a
+    title, heading, image alt or the page text has it with a capital letter. '' when it doesn't."""
+    rx = re.compile(r"(?<![A-Za-z])" + r"[\s\-]?".join(map(re.escape, label)) + r"(?![A-Za-z])", re.I)
+    texts = [p.title for p in ctx.pages] + [URLISH_RE.sub(" ", EMAIL_RE.sub(" ", ctx.all_text))]
+    texts += [str(i.get("alt") or "") for p in ctx.pages for i in p.soup.find_all("img")]
+    for text in texts:
+        for m in rx.finditer(text):
+            if re.search("[A-Z]", m.group()):
+                return m.group()
+    return ""
+
+
 def business_names(ctx: Context) -> dict[str, tuple[str, str]]:
     """{'he': (name, where we got it), 'en': (...)}: the business name in Hebrew and in Latin letters,
-    from schema.org names, the site-name tag, the homepage title and the logo's alt text. The web
-    address counts as the English name only when the site also uses it elsewhere (email, logo, social)."""
+    from schema.org names, the site-name tag, the homepage title and the logo's alt text. Otherwise the
+    web address's label, spelled as the site writes it ('Teller Bakery'), else as it is ('classerica',
+    source WEB_ADDRESS) when the site also uses it elsewhere (email, logo, social). A WEB_ADDRESS label
+    is not a name we show or put in snippets (see real_names); the name check still reports it."""
     def make():
         cands: list[tuple[str, str]] = []
         for it in ctx.schema.items:
@@ -2568,11 +2591,18 @@ def business_names(ctx: Context) -> dict[str, tuple[str, str]]:
                     out[lang] = (m.group().strip(" -'’"), src)
         label = domain_label(ctx.home.url if ctx.home else ctx.snap.requested_url)
         if "en" not in out and label.isalpha() and len(label) >= 3:
-            used = [e for e in name_off_text_places(ctx) if re.search(rf"(?<![a-z]){label}(?![a-z])", e.lower())]
-            if used:
-                out["en"] = (label.capitalize(), "web address")
+            spelled = site_spelling(ctx, label)
+            if spelled:
+                out["en"] = (spelled, "page text")
+            elif any(re.search(rf"(?<![a-z]){label}(?![a-z])", e.lower()) for e in name_off_text_places(ctx)):
+                out["en"] = (label, WEB_ADDRESS)
         return out
     return _cached(ctx, "names", make)
+
+
+def real_names(ctx: Context) -> dict[str, tuple[str, str]]:
+    """business_names() without a bare web-address label: we don't turn 'tellerbakery' into a name."""
+    return {k: v for k, v in business_names(ctx).items() if v[1] != WEB_ADDRESS}
 
 
 def name_off_text_places(ctx: Context) -> list[str]:
@@ -2619,11 +2649,14 @@ def check_name_in_text(ctx: Context) -> Check:
     lang_word = {"he": "Hebrew", "en": "English"}
     lang_he = {"he": "בעברית", "en": "באנגלית"}
     ok, missing, ok_he, missing_he = [], [], [], []
-    for lang, (name, _src) in names.items():
+    for lang, (name, src) in names.items():
+        # A bare web-address label isn't a name we know: 'the name in your web address', as written there.
+        who, who_he = ((f"The name in your web address (“{name}”)", f"השם שבכתובת האתר (“{name}”)") if src == WEB_ADDRESS
+                       else (f"Your {lang_word[lang]} name “{name}”", f"השם {lang_he[lang]} “{name}”"))
         where = [pl for pl, text in places.items() if squash(name) in text]
         if where:
-            ok.append(f"Your {lang_word[lang]} name “{name}” is in your {_human_list(where[:3])}.")
-            ok_he.append(f"השם {lang_he[lang]} “{name}” מופיע ב{_he_list([place_he[w] for w in where[:3]])}.")
+            ok.append(f"{who} is in your {_human_list(where[:3])}.")
+            ok_he.append(f"{who_he} מופיע {_he_in(_he_list([place_he[w] for w in where[:3]]))}.")
         else:
             hidden = [e for e in name_off_text_places(ctx) if squash(name) in squash(e)]
             spots, spots_he = [], []
@@ -2640,9 +2673,9 @@ def check_name_in_text(ctx: Context) -> Check:
             if any("@" not in h and not SOCIAL_RE.search(h) for h in hidden):
                 spots.append("logo")
                 spots_he.append("הלוגו")
-            missing.append(f"Your {lang_word[lang]} name “{name}” appears only in your "
+            missing.append(f"{who} appears only in your "
                            f"{_human_list(spots or ['logo image'])}, not in any text AI tools read.")
-            missing_he.append(f"השם {lang_he[lang]} “{name}” מופיע רק ב{_he_list(spots_he or ['תמונת הלוגו'])}, "
+            missing_he.append(f"{who_he} מופיע רק {_he_in(_he_list(spots_he or ['תמונת הלוגו']))}, "
                               "ולא בשום טקסט שכלי AI קוראים.")
     img_notes, img_he = [], []
     for img in (ctx.home.soup.find_all("img") if ctx.home else []):
@@ -3367,7 +3400,7 @@ def extract_facts(ctx: Context) -> F.BusinessFacts:
     """What we know about the business, for the ready-to-paste fixes."""
     def make():
         lang = site_language(ctx)
-        names = business_names(ctx)
+        names = real_names(ctx)
         other = "en" if lang == "he" else "he"
         primary = names.get(lang) or names.get(other)
         name = primary[0] if primary else (guess_business_name(ctx.home) if ctx.home else "")
@@ -3591,10 +3624,11 @@ def business_summary(ctx: Context) -> dict:
     if ctx.home is None or (ctx.problem and ctx.problem["kind"] != "placeholder"):
         return out
     facts = extract_facts(ctx)
-    names = business_names(ctx)
+    names = real_names(ctx)
     he_cat, en_cat = business_category(ctx)
     terms = product_terms(ctx)
-    aliases = [n for n in [facts.alt_name, *(n for n, _ in names.values())] if n and n != facts.name]
+    # A bare web-address label ('classerica') isn't shown as a name, but the AI check matches it as an alias.
+    aliases = [n for n in [facts.alt_name, *(n for n, _ in business_names(ctx).values())] if n and n != facts.name]
     out.update(name=facts.name, name_he=names.get("he", ("", ""))[0], name_en=names.get("en", ("", ""))[0],
                aliases=list(dict.fromkeys(aliases))[:5], category_he=he_cat, category_en=en_cat,
                city=facts.city, country=facts.country, phone=facts.phone, email=facts.email,
@@ -3650,7 +3684,11 @@ def build_fixes(ctx: Context, checks: list[Check], platform: F.Platform) -> list
                              + (" Check the spelling of the brand names (we read them from your brand page "
                                 "addresses)." if facts.brands else ""))
         elif c.id == "name_in_text":
-            kw.update(snippet=F.name_text(facts), snippet_type="text", snippet_lang=lang)
+            web = business_names(ctx).get("en")
+            named = facts      # the English name is only in the web address: a blank to fill, not 'Papira'
+            if lang == "he" and not facts.alt_name and web and web[1] == WEB_ADDRESS:
+                named = replace(facts, alt_name=F.fill("השם באנגלית", "English name", lang))
+            kw.update(snippet=F.name_text(named), snippet_type="text", snippet_lang=lang)
         elif c.id == "phone_consistency":
             fid = "phone_malformed" if c.status == "fail" else fid
             kw["where_to_put"] = where("buttons")

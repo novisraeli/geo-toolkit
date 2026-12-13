@@ -125,7 +125,9 @@ before the body is read are in Hebrew). Optional fields: `reason`, `retry_after`
 
 ### business
 
-`name` (in the response language when the site has it, else the other), `name_he`, `name_en`,
+`name` (in the response language when the site has it, else the other), `name_he`, `name_en` (only a
+name the site itself writes in Latin letters; never made up from the web address, so "tellerbakery.co.il"
+gives no English name unless the site writes "Teller Bakery" somewhere),
 `category` (specific, e.g. "יצרן קלסרים וציוד משרדי" / "binder and office supplies manufacturer"),
 `city`, `country` (`IL`), `phone`, `email` (the business's public email from the site), `domain`,
 `profile` (the business type id), `profile_label` (its name), `profile_reason` (why we think so),
