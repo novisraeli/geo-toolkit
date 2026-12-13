@@ -199,7 +199,11 @@ class Engine:
         """geo_audit's business facts (name, category, city ...), cleaned up for storage."""
         b = geo.get("business") if isinstance(geo.get("business"), dict) else {}
         out = {k: str(b.get(k) or "")[:120] for k in BUSINESS_FIELDS}
-        if not out["name"] and getattr(snap, "home", None) is not None and hasattr(ga, "guess_business_name"):
+        # A bot-check or block page's title ("Attention Required!") is not the business name.
+        problem = geo.get("problem") if isinstance(geo.get("problem"), dict) else None
+        unreadable = bool(problem) and problem.get("kind") != "placeholder"
+        if (not out["name"] and not unreadable and getattr(snap, "home", None) is not None
+                and hasattr(ga, "guess_business_name")):
             try:
                 out["name"] = (ga.guess_business_name(snap.home) or "")[:120]
             except Exception:  # noqa: BLE001

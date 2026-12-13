@@ -956,6 +956,23 @@ def test_full_flow_with_real_engine_on_demo_site(tmp_path):
     assert_csp_clean(en)
 
 
+@pytest.mark.parametrize("site, url", [("bot_challenge", "https://challenge.test/"),
+                                       ("cloudflare_403", "https://www.blocked-plumbing.test/")])
+def test_block_page_title_is_not_the_business_name(tmp_path, site, url):
+    """Live: firestorm.coop (Anubis) came back named "Making sure you're not a bot!" and mtdunnplumbing.com
+    (Cloudflare 403) "Attention Required!": the engine's fallback read the block page's title."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from test_audit import FakeSession
+    from web.analysis import business_view
+    engine = Engine(Settings(data_dir=tmp_path, run_pagespeed=False), seo_mod=None, ai_mod=None)
+    with ThreadPoolExecutor(1) as pool:
+        result = engine.run_audit(url, session=FakeSession(site), pool=pool)
+    assert result["geo"]["problem"]["kind"] in ("challenge", "blocked")
+    assert result["business"]["name"] == ""
+    assert business_view(result, "en")["name"] is None and business_view(result, "he")["name"] is None
+
+
 def test_real_audit_shape_profile_fixes_and_less_relevant_checks(tmp_path):
     """geo_audit's real JSON on a B2B fixture: profile, ranked bilingual fixes, 'info' checks with base_status."""
     from test_audit import FakeSession
