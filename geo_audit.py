@@ -2907,18 +2907,69 @@ def product_evidence(ctx: Context, lang: str = "en") -> list[str]:
     return ev
 
 
+MENU_NAV_WORDS = 40       # a <nav> with this much text outside its links is a page section, not a menu
+SECTION_CLASS_RE = re.compile(r"elementor-(?:section|container|column|widget-wrap)|\be-con\b", re.I)
+
+
+def nav_is_menu(nav: Tag) -> bool:
+    """A real menu: mostly links. Page builders (Elementor) can wrap whole page sections in <nav>; those,
+    or a <nav> with MENU_NAV_WORDS+ words outside its links, are content."""
+    cls = " ".join(nav.get("class") or [])
+    if SECTION_CLASS_RE.search(cls) and "nav-menu" not in cls:
+        return False
+    words = sum(len(str(t).split()) for t in nav.find_all(string=True)
+                if t.find_parent("a") is None and t.parent is not None and t.parent.name not in _SKIP_TEXT_TAGS)
+    return words < MENU_NAV_WORDS
+
+
+def _skip_heading(el: Tag) -> bool:
+    """A heading in a form, footer or menu isn't a section of the page (a heading in a big <nav> is)."""
+    return any(par.name in ("form", "label", "legend", "footer", "select", "option")
+               or (par.name == "nav" and nav_is_menu(par)) for par in [el, *el.parents] if isinstance(par, Tag))
+
+
+def services_menu(ctx: Context) -> tuple[str, int] | None:
+    """(label, n): a services or products menu item ('Services', 'השירותים שלנו', 'מוצרים', 'Menu') whose
+    dropdown links to 3+ other pages of the site. 'Main menu' / 'תפריט ניווט' don't count, and neither
+    does a 'Menu' button that holds the whole menu (its dropdown links to the homepage)."""
+    def make():
+        home = ctx.home.url if ctx.home else ctx.snap.requested_url
+        for p in ctx.pages:
+            for li in p.soup.find_all("li"):
+                first = li.find(["a", "span", "button"])
+                label = first.get_text(" ", strip=True) if first is not None else ""
+                if not label or len(label.split()) > 4 or not is_service_label(label):
+                    continue
+                own = first if first.name == "a" else first.find_parent("a")
+                targets = set()
+                for a in li.find_all("a", href=True):
+                    u = clean_link(p.url, a["href"]) if a is not own else None
+                    if u and same_site(u, home):
+                        targets.add(url_key(u))
+                if url_key(home) in targets:
+                    continue
+                if len(targets) >= 3:
+                    return label[:60], len(targets)
+        return None
+    return _cached(ctx, "services_menu", make)
+
+
 def check_services(ctx: Context) -> Check:
     service_pages = [p.url for p in ctx.pages if is_service_path(p.url)]
     headings = [t for p in ctx.pages for h in p.soup.find_all(["h1", "h2", "h3", "h4"])
                 # a section title, not a sentence; not a newsletter / form prompt
                 if len((t := h.get_text(" ", strip=True)).split()) <= 6 and is_service_label(t)
-                and not FAQ_NOT_A_QUESTION_RE.search(t) and not _skip_question(h)]
-    if service_pages or headings:
-        return _check("services", "pass",
-                      (f"Services described on {len(service_pages)} page(s).",
-                       f"השירותים מתוארים ב-{len(service_pages)} עמודים.") if service_pages
-                      else (f"Services or products section found ('{headings[0][:60]}').",
-                            f"נמצא חלק של שירותים או מוצרים ('{headings[0][:60]}')."))
+                and not FAQ_NOT_A_QUESTION_RE.search(t) and not _skip_heading(h)]
+    menu = services_menu(ctx)
+    if service_pages:
+        return _check("services", "pass", (f"Services described on {len(service_pages)} page(s).",
+                                           f"השירותים מתוארים ב-{len(service_pages)} עמודים."))
+    if menu:
+        return _check("services", "pass", (f"Your '{menu[0]}' menu links to {menu[1]} pages.",
+                                           f"בתפריט '{menu[0]}' יש קישורים ל-{menu[1]} עמודים."))
+    if headings:
+        return _check("services", "pass", (f"Services or products section found ('{headings[0][:60]}').",
+                                           f"נמצא חלק של שירותים או מוצרים ('{headings[0][:60]}')."))
     if ctx.profile.products_count_as_services:
         ev = product_evidence(ctx)
         if ev:

@@ -1346,6 +1346,54 @@ def test_long_sentence_heading_is_not_a_services_section():
     assert check(r, "services").found == "Services or products section found ('השירותים שלנו')."
 
 
+FILLER = "<p>" + "We fix leaks, clear drains and replace water heaters across the county. " * 30 + "</p>"
+
+
+def _services(body: str, profile: str = "home_service") -> G.Check:
+    snap = G.SiteSnapshot("https://plumb.test/", home=page(
+        f"<html><head><title>Plumber | Flow</title></head><body><h1>Flow Plumbing</h1>{body}{FILLER}</body></html>",
+        url="https://plumb.test/"))
+    snap.pages = [snap.home]
+    ctx = G.build_context(snap)
+    G.choose_profile(ctx, profile)
+    return G.check_services(ctx)
+
+
+def _dropdown(label: str, n: int, home_link: bool = False) -> str:
+    subs = "".join(f"<li><a href='/services/s{i}/'>Service {i}</a></li>" for i in range(n))
+    home = "<li><a href='/'>Home</a></li>" if home_link else ""
+    return (f"<nav class='elementor-nav-menu'><ul><li><a href='/about/'>About</a></li>"
+            f"<li class='menu-item-has-children'><a href='#'>{label}</a><ul class='sub-menu'>{home}{subs}</ul></li>"
+            "</ul></nav>")
+
+
+@pytest.mark.parametrize("label", ["Services", "Our services", "Products", "Menu", "שירותים", "שרותים",
+                                   "השירותים שלנו", "מוצרים"])
+def test_services_menu_with_three_sub_pages_counts(label):
+    """Live: flowriteplumbing.com has a Services menu with about 15 service pages, and its #1 insight was
+    'Describe each service in plain words'."""
+    c = _services(_dropdown(label, 15))
+    assert c.status == "pass" and c.found == f"Your '{label}' menu links to 15 pages."
+    assert c.he["found"] == f"בתפריט '{label}' יש קישורים ל-15 עמודים."
+
+
+@pytest.mark.parametrize("menu", [_dropdown("Services", 2), _dropdown("Main menu", 6), _dropdown("תפריט ניווט", 6),
+                                  _dropdown("Menu", 6, home_link=True), _dropdown("About us", 6)])
+def test_menus_that_are_not_a_services_list(menu):
+    assert _services(menu).status == "fail"
+
+
+def test_heading_in_a_page_builder_nav_section_counts():
+    """Live: Flowrite's 'Our most requested Plumbing services' sits in an Elementor <nav> section."""
+    cards = "".join(f"<div><h3>Drain cleaning {i}</h3><p>{'Fast and tidy work with a written quote. ' * 4}</p></div>"
+                    for i in range(3))
+    section = f"<h2>Our most requested Plumbing services</h2>{cards}"
+    for nav in ("<nav class='elementor-section elementor-top-section'>", "<nav>"):
+        c = _services(f"{nav}{section}</nav>")
+        assert c.status == "pass" and "Our most requested Plumbing services" in c.found, nav
+    assert _services("<nav><h2>Our services</h2><a href='/a'>A</a><a href='/b'>B</a></nav>").status == "fail"
+
+
 def test_faq_three_answers_on_one_page_pass():
     r, _ = run("doors_shop", overrides={"https://www.doors.test/דלתות-פנים/": {"bytes": """<html><body>
       <h2>Is delivery free?</h2><p>Yes, delivery is free anywhere in the country for every order above one door, always.</p>
