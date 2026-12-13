@@ -1535,6 +1535,22 @@ def test_english_name_is_spelled_as_the_site_writes_it():
     assert G.business_summary(_teller("<p>follow us: teller bakery on instagram</p>"))["name_en"] == ""
 
 
+@pytest.mark.parametrize("city, he, en", [
+    ("קיבוץ עין השלושה", "קיבוץ עין השלושה", "Kibbutz Ein HaShlosha"), ("עכו", "עכו", "Acre"),
+    ("רעננה", "רעננה", "Ra'anana"), ("ת״א", "ת״א", "Tel Aviv"), ("ירושלים", "ירושלים", "Jerusalem"),
+    ("Haifa", "חיפה", "Haifa"), ("Akko", "עכו", "Akko"), ("Sacramento", "", "Sacramento"),
+    ("מושב בית זית", "מושב בית זית", ""), ("כפר לא ידוע", "כפר לא ידוע", ""), ("", "", ""),
+])
+def test_city_names_in_both_languages(city, he, en):
+    """Live: Classerica's English response said 'קיבוץ עין השלושה'."""
+    assert G.city_names(city) == (he, en)
+
+
+def test_business_summary_has_the_city_in_both_languages():
+    b = run("hebrew_clinic")[0].business
+    assert b["city"] and b["city_he"] == b["city"] and b["city_en"] == G.CITY_EN[b["city"]]
+
+
 def test_hebrew_place_list_folds_the_definite_article():
     assert G._he_in("הטקסט") == "בטקסט" and G._he_in("כותרות העמודים, הכותרות והטקסט") == "בכותרות העמודים, הכותרות והטקסט"
 

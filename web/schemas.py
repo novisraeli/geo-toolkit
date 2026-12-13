@@ -117,7 +117,8 @@ class Business(Model):
     name_he: Optional[str] = None
     name_en: Optional[str] = None
     category: Optional[str] = None
-    city: Optional[str] = None
+    city: Optional[str] = Field(None, description="In the response language when we know the place (common Israeli "
+                                "cities and towns); otherwise as the site writes it (site text, may be Hebrew in English)")
     country: Optional[str] = None
     phone: Optional[str] = None
     email: Optional[str] = Field(None, description="The business's public email, as found on the site")

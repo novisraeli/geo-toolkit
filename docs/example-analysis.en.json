@@ -50,7 +50,7 @@
     "name_he": "מאפיית השקד",
     "name_en": null,
     "category": "bakery",
-    "city": "רעננה",
+    "city": "Ra'anana",
     "country": "IL",
     "phone": "09-765-4321",
     "email": null,
@@ -167,7 +167,7 @@
       "source": "seo",
       "title": "Write a clear title for every page",
       "why": "The title is the blue headline people click in Google, and the first thing search and AI tools read about a page.",
-      "how": "Give every page its own title of about 30-60 characters: what the page offers, then the business name. For example: “Bakery | [business name]”. It's in each page's SEO settings.",
+      "how": "Give every page its own title of about 30-60 characters: what the page offers, then the business name. For example: “Bakery in Ra'anana | [business name]”. It's in each page's SEO settings.",
       "impact": "medium",
       "effort": "easy",
       "priority": 5,
@@ -207,7 +207,7 @@
       "source": "seo",
       "title": "Fix the page headings (one H1, then H2s)",
       "why": "The H1 tells Google what the page is about; headings in order make the page easy to scan.",
-      "how": "Give each page exactly one H1 that says what the page is about (for example “Bakery”). Use H2 for sections and H3 inside them, without skipping levels.",
+      "how": "Give each page exactly one H1 that says what the page is about (for example “Bakery in Ra'anana”). Use H2 for sections and H3 inside them, without skipping levels.",
       "impact": "low",
       "effort": "easy",
       "priority": 7,
@@ -379,14 +379,14 @@
       "source": "ai_presence",
       "title": "Get listed on the sites AI assistants rely on",
       "why": "AI assistants quote directories, review sites and lists. Businesses listed there get recommended more.",
-      "how": "Create or update your profile on these sites, with the same name, phone and address as on your website, and ask happy customers for reviews: easy.co.il, zap.co.il, d.co.il, facebook.com.",
+      "how": "Create or update your profile on these sites, with the same name, phone and address as on your website, and ask happy customers for reviews: b144.co.il, easy.co.il, facebook.com, d.co.il.",
       "impact": "medium",
       "effort": "medium",
       "priority": 16,
       "rank_score": 1.08,
       "snippet": null,
       "where_to_put": null,
-      "evidence": "Sources cited: easy.co.il (6), zap.co.il (5), d.co.il (5), facebook.com (4).",
+      "evidence": "Sources cited: b144.co.il (6), easy.co.il (6), facebook.com (6), d.co.il (4).",
       "status": "warn",
       "related": [],
       "demo": true
@@ -403,7 +403,7 @@
       "rank_score": 0.63,
       "snippet": null,
       "where_to_put": null,
-      "evidence": "Recommended in 2 of 6 answers. Named instead: Express Cake, Cake Plus, Cake 2000, A.B. Cake, Cake Center.",
+      "evidence": "Recommended in 2 of 6 answers. Named instead: Cake Center, Cake Plus, Express Cake, A.B. Cake, Cake 2000.",
       "status": "warn",
       "related": [],
       "demo": true
@@ -841,7 +841,7 @@
           "title": "Page titles (title tag)",
           "found": "Homepage title: “מאפיית השקד | לחם ומאפים טריים ברעננה” (37 characters). Short title (under 30 characters) on: /contact, /about, /faq.",
           "why": "The title is the blue headline people click in Google, and the first thing search and AI tools read about a page.",
-          "fix": "Give every page its own title of about 30-60 characters: what the page offers, then the business name. For example: “Bakery | [business name]”. It's in each page's SEO settings.",
+          "fix": "Give every page its own title of about 30-60 characters: what the page offers, then the business name. For example: “Bakery in Ra'anana | [business name]”. It's in each page's SEO settings.",
           "weight": 3.0,
           "less_relevant": false,
           "note": null,
@@ -869,7 +869,7 @@
           "title": "Main heading (H1) and heading order",
           "found": "Heading levels are skipped (for example H2 straight to H4) on: /faq.",
           "why": "The H1 tells Google what the page is about; headings in order make the page easy to scan.",
-          "fix": "Give each page exactly one H1 that says what the page is about (for example “Bakery”). Use H2 for sections and H3 inside them, without skipping levels.",
+          "fix": "Give each page exactly one H1 that says what the page is about (for example “Bakery in Ra'anana”). Use H2 for sections and H3 inside them, without skipping levels.",
           "weight": 2.0,
           "less_relevant": false,
           "note": null,
@@ -1145,8 +1145,8 @@
       "verdict": "sometimes",
       "verdict_text": "AI assistants recommended you in some answers, but not in most.",
       "summary": [
-        "AI assistants recommended 5 other businesses but not you: Express Cake, Cake Plus, Cake 2000, A.B. Cake, Cake Center.",
-        "AI assistants relied on these sites: easy.co.il, zap.co.il, d.co.il. Getting listed or reviewed there can help you show up.",
+        "AI assistants recommended 5 other businesses but not you: Cake Center, Cake Plus, Express Cake, A.B. Cake, Cake 2000.",
+        "AI assistants relied on these sites: b144.co.il, easy.co.il, facebook.com. Getting listed or reviewed there can help you show up.",
         "Your website was cited as a source in only 2 of 8 answers. Clear text about your services, area and contact details helps AI assistants quote you more."
       ],
       "engines": [
@@ -1170,22 +1170,18 @@
           "recommended": 1,
           "discovery_asked": 3,
           "cited_own_site": 1,
-          "best_rank": 2,
+          "best_rank": 4,
           "brand_known": true,
           "errors": 0
         }
       ],
       "competitors": [
         {
+          "name": "A.B. Cake",
+          "count": 6
+        },
+        {
           "name": "Cake Plus",
-          "count": 8
-        },
-        {
-          "name": "Cake 2000",
-          "count": 5
-        },
-        {
-          "name": "Express Cake",
           "count": 5
         },
         {
@@ -1193,34 +1189,38 @@
           "count": 5
         },
         {
-          "name": "A.B. Cake",
-          "count": 1
+          "name": "Express Cake",
+          "count": 5
+        },
+        {
+          "name": "Cake 2000",
+          "count": 3
         }
       ],
       "sources": [
+        {
+          "domain": "b144.co.il",
+          "count": 6,
+          "own": false
+        },
         {
           "domain": "easy.co.il",
           "count": 6,
           "own": false
         },
         {
-          "domain": "zap.co.il",
-          "count": 5,
+          "domain": "facebook.com",
+          "count": 6,
           "own": false
         },
         {
           "domain": "d.co.il",
-          "count": 5,
-          "own": false
-        },
-        {
-          "domain": "facebook.com",
           "count": 4,
           "own": false
         },
         {
-          "domain": "b144.co.il",
-          "count": 4,
+          "domain": "zap.co.il",
+          "count": 2,
           "own": false
         },
         {
@@ -1232,19 +1232,19 @@
       "questions": [
         {
           "type": "discovery",
-          "text": "What are the best bakery options in רעננה?"
+          "text": "What are the best bakery options in Ra'anana?"
         },
         {
           "type": "discovery",
-          "text": "Can you recommend a good bakery in רעננה?"
+          "text": "Can you recommend a good bakery in Ra'anana?"
         },
         {
           "type": "discovery",
-          "text": "Where can I find a reliable bakery in רעננה?"
+          "text": "Where can I find a reliable bakery in Ra'anana?"
         },
         {
           "type": "brand",
-          "text": "What do you know about מאפיית השקד in רעננה?"
+          "text": "What do you know about מאפיית השקד in Ra'anana?"
         }
       ],
       "answers": [
@@ -1252,128 +1252,128 @@
           "engine": "gemini",
           "label": "Gemini",
           "type": "discovery",
-          "question": "What are the best bakery options in רעננה?",
+          "question": "What are the best bakery options in Ra'anana?",
           "mentioned": true,
           "own_cited": false,
           "rank": 2,
           "others": [
             "Cake Plus",
             "Cake 2000",
-            "Express Cake"
+            "A.B. Cake"
           ],
-          "excerpt": "Here are a few options: 1. Cake Plus - a solid option with a wide selection. 2. מאפיית השקד - a solid option with a wide selection. 3. Cake 2000 - a solid option with a wide selection. 4. Express Cake - a solid option with a wide selection.",
+          "excerpt": "Here are a few options: 1. Cake Plus - a solid option with a wide selection. 2. מאפיית השקד - a solid option with a wide selection. 3. Cake 2000 - a solid option with a wide selection. 4. A.B. Cake - a solid option with a wide selection.",
           "error": false
         },
         {
           "engine": "perplexity",
           "label": "Perplexity",
           "type": "discovery",
-          "question": "What are the best bakery options in רעננה?",
+          "question": "What are the best bakery options in Ra'anana?",
           "mentioned": false,
           "own_cited": false,
           "rank": null,
-          "others": [
-            "Express Cake",
-            "Cake Plus",
-            "Cake 2000"
-          ],
-          "excerpt": "Here are a few options: 1. Express Cake - a solid option with a wide selection. 2. Cake Plus - a solid option with a wide selection. 3. Cake 2000 - a solid option with a wide selection.",
-          "error": false
-        },
-        {
-          "engine": "gemini",
-          "label": "Gemini",
-          "type": "discovery",
-          "question": "Can you recommend a good bakery in רעננה?",
-          "mentioned": false,
-          "own_cited": false,
-          "rank": null,
-          "others": [
-            "Express Cake",
-            "Cake 2000",
-            "Cake Plus"
-          ],
-          "excerpt": "Here are a few options: 1. Express Cake - a solid option with a wide selection. 2. Cake 2000 - a solid option with a wide selection. 3. Cake Plus - a solid option with a wide selection.",
-          "error": false
-        },
-        {
-          "engine": "perplexity",
-          "label": "Perplexity",
-          "type": "discovery",
-          "question": "Can you recommend a good bakery in רעננה?",
-          "mentioned": true,
-          "own_cited": false,
-          "rank": 2,
           "others": [
             "Cake Center",
             "Cake Plus",
             "Express Cake"
           ],
-          "excerpt": "Here are a few options: 1. Cake Center - a solid option with a wide selection. 2. מאפיית השקד - a solid option with a wide selection. 3. Cake Plus - a solid option with a wide selection. 4. Express Cake - a solid option with a wide selection.",
+          "excerpt": "Here are a few options: 1. Cake Center - a solid option with a wide selection. 2. Cake Plus - a solid option with a wide selection. 3. Express Cake - a solid option with a wide selection.",
           "error": false
         },
         {
           "engine": "gemini",
           "label": "Gemini",
           "type": "discovery",
-          "question": "Where can I find a reliable bakery in רעננה?",
+          "question": "Can you recommend a good bakery in Ra'anana?",
           "mentioned": false,
           "own_cited": false,
+          "rank": null,
+          "others": [
+            "Express Cake",
+            "Cake Center",
+            "A.B. Cake"
+          ],
+          "excerpt": "Here are a few options: 1. Express Cake - a solid option with a wide selection. 2. Cake Center - a solid option with a wide selection. 3. A.B. Cake - a solid option with a wide selection.",
+          "error": false
+        },
+        {
+          "engine": "perplexity",
+          "label": "Perplexity",
+          "type": "discovery",
+          "question": "Can you recommend a good bakery in Ra'anana?",
+          "mentioned": true,
+          "own_cited": false,
+          "rank": 4,
+          "others": [
+            "Cake Center",
+            "A.B. Cake",
+            "Cake Plus"
+          ],
+          "excerpt": "Here are a few options: 1. Cake Center - a solid option with a wide selection. 2. A.B. Cake - a solid option with a wide selection. 3. Cake Plus - a solid option with a wide selection. 4. מאפיית השקד - a solid option with a wide selection.",
+          "error": false
+        },
+        {
+          "engine": "gemini",
+          "label": "Gemini",
+          "type": "discovery",
+          "question": "Where can I find a reliable bakery in Ra'anana?",
+          "mentioned": false,
+          "own_cited": false,
+          "rank": null,
+          "others": [
+            "Cake Plus",
+            "Cake Center",
+            "A.B. Cake"
+          ],
+          "excerpt": "Here are a few options: 1. Cake Plus - a solid option with a wide selection. 2. Cake Center - a solid option with a wide selection. 3. A.B. Cake - a solid option with a wide selection.",
+          "error": false
+        },
+        {
+          "engine": "perplexity",
+          "label": "Perplexity",
+          "type": "discovery",
+          "question": "Where can I find a reliable bakery in Ra'anana?",
+          "mentioned": false,
+          "own_cited": false,
+          "rank": null,
+          "others": [
+            "Cake 2000",
+            "Cake Center",
+            "Express Cake"
+          ],
+          "excerpt": "Here are a few options: 1. Cake 2000 - a solid option with a wide selection. 2. Cake Center - a solid option with a wide selection. 3. Express Cake - a solid option with a wide selection.",
+          "error": false
+        },
+        {
+          "engine": "gemini",
+          "label": "Gemini",
+          "type": "brand",
+          "question": "What do you know about מאפיית השקד in Ra'anana?",
+          "mentioned": true,
+          "own_cited": true,
+          "rank": null,
+          "others": [
+            "Cake Plus",
+            "A.B. Cake",
+            "Express Cake"
+          ],
+          "excerpt": "מאפיית השקד – bakery. Similar businesses: 1. Cake Plus - a solid option with a wide selection. 2. A.B. Cake - a solid option with a wide selection. 3. Express Cake - a solid option with a wide selection.",
+          "error": false
+        },
+        {
+          "engine": "perplexity",
+          "label": "Perplexity",
+          "type": "brand",
+          "question": "What do you know about מאפיית השקד in Ra'anana?",
+          "mentioned": true,
+          "own_cited": true,
           "rank": null,
           "others": [
             "A.B. Cake",
-            "Cake Center",
-            "Cake Plus"
-          ],
-          "excerpt": "Here are a few options: 1. A.B. Cake - a solid option with a wide selection. 2. Cake Center - a solid option with a wide selection. 3. Cake Plus - a solid option with a wide selection.",
-          "error": false
-        },
-        {
-          "engine": "perplexity",
-          "label": "Perplexity",
-          "type": "discovery",
-          "question": "Where can I find a reliable bakery in רעננה?",
-          "mentioned": false,
-          "own_cited": false,
-          "rank": null,
-          "others": [
-            "Express Cake",
-            "Cake Center",
-            "Cake Plus"
-          ],
-          "excerpt": "Here are a few options: 1. Express Cake - a solid option with a wide selection. 2. Cake Center - a solid option with a wide selection. 3. Cake Plus - a solid option with a wide selection.",
-          "error": false
-        },
-        {
-          "engine": "gemini",
-          "label": "Gemini",
-          "type": "brand",
-          "question": "What do you know about מאפיית השקד in רעננה?",
-          "mentioned": true,
-          "own_cited": true,
-          "rank": null,
-          "others": [
-            "Cake Plus",
             "Cake 2000",
-            "Cake Center"
+            "Express Cake"
           ],
-          "excerpt": "מאפיית השקד – bakery. Similar businesses: 1. Cake Plus - a solid option with a wide selection. 2. Cake 2000 - a solid option with a wide selection. 3. Cake Center - a solid option with a wide selection.",
-          "error": false
-        },
-        {
-          "engine": "perplexity",
-          "label": "Perplexity",
-          "type": "brand",
-          "question": "What do you know about מאפיית השקד in רעננה?",
-          "mentioned": true,
-          "own_cited": true,
-          "rank": null,
-          "others": [
-            "Cake Center",
-            "Cake 2000",
-            "Cake Plus"
-          ],
-          "excerpt": "מאפיית השקד – bakery. Similar businesses: 1. Cake Center - a solid option with a wide selection. 2. Cake 2000 - a solid option with a wide selection. 3. Cake Plus - a solid option with a wide selection.",
+          "excerpt": "מאפיית השקד – bakery. Similar businesses: 1. A.B. Cake - a solid option with a wide selection. 2. Cake 2000 - a solid option with a wide selection. 3. Express Cake - a solid option with a wide selection.",
           "error": false
         }
       ],
@@ -1414,7 +1414,7 @@
         {
           "title": "Write a clear title for every page",
           "why": "The title is the blue headline people click in Google, and the first thing search and AI tools read about a page.",
-          "how": "Give every page its own title of about 30-60 characters: what the page offers, then the business name. For example: “Bakery | [business name]”. It's in each page's SEO settings.",
+          "how": "Give every page its own title of about 30-60 characters: what the page offers, then the business name. For example: “Bakery in Ra'anana | [business name]”. It's in each page's SEO settings.",
           "effort": "easy"
         }
       ],
@@ -1437,12 +1437,12 @@
     ],
     "profile_requested": null,
     "timings_ms": {
-      "crawl_ms": 32,
-      "geo_ms": 31,
+      "crawl_ms": 31,
+      "geo_ms": 16,
       "pagespeed_ms": 0,
-      "seo_ms": 0,
-      "audit_ms": 78,
-      "ai_presence_ms": 16,
+      "seo_ms": 15,
+      "audit_ms": 62,
+      "ai_presence_ms": 0,
       "ai_plan_ms": 16
     },
     "modules": {

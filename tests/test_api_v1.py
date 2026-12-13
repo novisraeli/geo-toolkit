@@ -369,6 +369,25 @@ def test_language_switching_and_fully_hebrew_texts(tmp_path, real):
     assert he["business"]["category"] == "מאפייה" and en["business"]["category"] == "bakery"
 
 
+def test_city_follows_the_response_language(tmp_path, real):
+    client, _ = make_client(tmp_path, FakeEngine(real))
+    aid = wait(client, post(client).json()["id"])["id"]
+    he, en = (client.get(f"/api/v1/analyses/{aid}", params={"lang": x}).json()["business"] for x in ("he", "en"))
+    assert (he["city"], en["city"]) == ("רעננה", "Ra'anana")
+    result = copy.deepcopy(real["result"])                           # a town we can't transliterate stays as written
+    result["business"].update(city="מושב בית זית", city_he="מושב בית זית", city_en="")
+    client, _ = make_client(tmp_path, FakeEngine({"result": result, "ai": real["ai"]}))
+    a = wait(client, post(client).json()["id"], lang="en")
+    assert a["business"]["city"] == "מושב בית זית"
+
+
+def test_english_ai_questions_use_the_english_city_name(tmp_path, real):
+    engine = Engine(Settings(data_dir=tmp_path, demo_site=True), plan_mod=None)
+    out = engine.run_ai_check(real["result"], email=EMAIL, lang="en")
+    texts = " ".join(q["text"] for q in out["questions"])
+    assert "Ra'anana" in texts and "רעננה" not in texts
+
+
 def test_english_profile_reason_names_the_profile_not_its_id():
     """Live: flowriteplumbing.com said "Detected: home_service, from ..." in English (Hebrew used the label)."""
     from web.v1_text import profile_reason

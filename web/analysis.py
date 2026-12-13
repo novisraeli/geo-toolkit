@@ -33,8 +33,9 @@ def business_view(result: dict, lang: str) -> dict:
     name_he, name_en = str(b.get("name_he") or ""), str(b.get("name_en") or "")
     name = (name_he if lang == "he" else name_en) or str(b.get("name") or "") or name_he or name_en
     category = (b.get("category_he") if lang == "he" else b.get("category_en")) or b.get("category") or ""
+    city = b.get(f"city_{lang}") or b.get("city") or ""       # no known name in this language: as the site writes it
     return {"name": name or None, "name_he": name_he or None, "name_en": name_en or None,
-            "category": str(category) or None, "city": str(b.get("city") or "") or None,
+            "category": str(category) or None, "city": str(city) or None,
             "country": str(b.get("country") or "") or None, "phone": str(b.get("phone") or "") or None,
             "email": str(b.get("email") or "") or None, "domain": str(result.get("domain") or b.get("domain") or "") or None,
             "profile": profile["id"], "profile_label": profile["label"], "profile_reason": profile["reason"],

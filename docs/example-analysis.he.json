@@ -1437,13 +1437,13 @@
     ],
     "profile_requested": null,
     "timings_ms": {
-      "crawl_ms": 32,
+      "crawl_ms": 16,
       "geo_ms": 32,
       "pagespeed_ms": 0,
       "seo_ms": 15,
-      "audit_ms": 94,
-      "ai_presence_ms": 16,
-      "ai_plan_ms": 15
+      "audit_ms": 78,
+      "ai_presence_ms": 0,
+      "ai_plan_ms": 16
     },
     "modules": {
       "geo": true,

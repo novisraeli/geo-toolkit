@@ -21,8 +21,8 @@ from .recording import RecordingSession
 log = logging.getLogger("geo_web.engine")
 _DEFAULT = object()
 HEBREW = re.compile(r"[א-ת]")
-BUSINESS_FIELDS = ("name", "name_he", "name_en", "domain", "category_he", "category_en", "city", "country", "phone",
-                   "email", "profile")
+BUSINESS_FIELDS = ("name", "name_he", "name_en", "domain", "category_he", "category_en", "city", "city_he", "city_en",
+                   "country", "phone", "email", "profile")
 
 
 class EngineError(RuntimeError):
@@ -231,6 +231,7 @@ class Engine:
                     "category": b.get("category") or "", "category_he": b.get("category_he") or "",
                     "category_en": b.get("category_en") or "", "products_he": b.get("products_he") or [],
                     "products_en": b.get("products_en") or [], "city": b.get("city") or "",
+                    "city_he": b.get("city_he") or "", "city_en": b.get("city_en") or "",
                     "country": b.get("country") or ("IL" if result.get("site_lang") == "he" else ""),
                     "profile": b.get("profile") or "", "email": email}
         live = self.settings.ai_live

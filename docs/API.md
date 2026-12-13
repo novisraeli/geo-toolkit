@@ -129,7 +129,10 @@ before the body is read are in Hebrew). Optional fields: `reason`, `retry_after`
 name the site itself writes in Latin letters; never made up from the web address, so "tellerbakery.co.il"
 gives no English name unless the site writes "Teller Bakery" somewhere),
 `category` (specific, e.g. "יצרן קלסרים וציוד משרדי" / "binder and office supplies manufacturer"),
-`city`, `country` (`IL`), `phone`, `email` (the business's public email from the site), `domain`,
+`city` (in the response language when we know the place: common Israeli cities and towns are transliterated,
+e.g. "קיבוץ עין השלושה" / "Kibbutz Ein HaShlosha"; otherwise it is site text, as the site writes it, so an
+English response can show a Hebrew town name), `country` (`IL`), `phone`, `email` (the business's public
+email from the site), `domain`,
 `profile` (the business type id), `profile_label` (its name), `profile_reason` (why we think so),
 `platform` (`{id, name, seo_plugin}`: `wix`, `wordpress`, `shopify`, `squarespace`, `weebly`,
 `godaddy`, `webflow` or `custom`). Any of them can be null when the site doesn't say.
@@ -253,7 +256,8 @@ variable is set.
 
 - Every text field follows `lang` (the response's top-level `lang`). Render Hebrew responses with
   `dir="rtl"` and `lang="he"`; English with `dir="ltr"`.
-- Some values stay as they are in any language: quoted text from the site (titles, the business name),
+- Some values stay as they are in any language: quoted text from the site (titles, the business name, a city
+  we have no transliteration for),
   technical terms (robots.txt, schema.org, H1), website-builder menu names in `where_to_put` (as in
   each builder's English interface), domain names, and competitor names from AI answers. Wrap mixed
   runs in `<bdi>` or use `unicode-bidi: plaintext` so punctuation lands on the right side.

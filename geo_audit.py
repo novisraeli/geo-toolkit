@@ -382,6 +382,56 @@ IL_CITIES = [
     "אפרת", "קרני שומרון", "כפר ורדים", "ראש פינה", "זכרון", "חריש", "יפו",
 ]
 _CITY_ALT = "|".join(re.escape(c) for c in sorted(IL_CITIES, key=len, reverse=True))
+# English names of Israeli cities and towns, for English texts (keys as IL_CITIES and sites write them).
+CITY_EN = {
+    "תל אביב": "Tel Aviv", "תל-אביב": "Tel Aviv", "ת\"א": "Tel Aviv", "ת״א": "Tel Aviv", "תל אביב-יפו": "Tel Aviv-Yafo",
+    "תל אביב יפו": "Tel Aviv-Yafo", "יפו": "Jaffa", "ירושלים": "Jerusalem", "חיפה": "Haifa", "עכו": "Acre",
+    "רעננה": "Ra'anana", "כפר סבא": "Kfar Saba", "הרצליה": "Herzliya", "נתניה": "Netanya",
+    "ראשון לציון": "Rishon LeZion", "פתח תקווה": "Petah Tikva", "פתח תקוה": "Petah Tikva", "אשדוד": "Ashdod",
+    "באר שבע": "Beersheba", "חולון": "Holon", "בת ים": "Bat Yam", "רמת גן": "Ramat Gan", "בני ברק": "Bnei Brak",
+    "רחובות": "Rehovot", "אשקלון": "Ashkelon", "הוד השרון": "Hod HaSharon", "רמת השרון": "Ramat HaSharon",
+    "גבעתיים": "Givatayim", "קריית אונו": "Kiryat Ono", "קרית אונו": "Kiryat Ono", "מודיעין": "Modi'in",
+    "בית שמש": "Beit Shemesh", "נהריה": "Nahariya", "טבריה": "Tiberias", "צפת": "Safed", "עפולה": "Afula",
+    "כרמיאל": "Karmiel", "אילת": "Eilat", "קריית שמונה": "Kiryat Shmona", "קרית שמונה": "Kiryat Shmona",
+    "קריית גת": "Kiryat Gat", "קרית גת": "Kiryat Gat", "קריית ביאליק": "Kiryat Bialik", "קרית ביאליק": "Kiryat Bialik",
+    "קריית מוצקין": "Kiryat Motzkin", "קרית מוצקין": "Kiryat Motzkin", "קריית ים": "Kiryat Yam", "קרית ים": "Kiryat Yam",
+    "קריית אתא": "Kiryat Ata", "קרית אתא": "Kiryat Ata", "נצרת": "Nazareth", "יקנעם": "Yokneam", "יוקנעם": "Yokneam",
+    "חדרה": "Hadera", "זכרון יעקב": "Zikhron Ya'akov", "קיסריה": "Caesarea", "אור יהודה": "Or Yehuda",
+    "יהוד": "Yehud", "לוד": "Lod", "רמלה": "Ramla", "נס ציונה": "Ness Ziona", "יבנה": "Yavne", "גדרה": "Gedera",
+    "קריית מלאכי": "Kiryat Malakhi", "שדרות": "Sderot", "נתיבות": "Netivot", "אופקים": "Ofakim", "דימונה": "Dimona",
+    "ערד": "Arad", "מעלה אדומים": "Ma'ale Adumim", "אריאל": "Ariel", "ראש העין": "Rosh HaAyin", "כפר יונה": "Kfar Yona",
+    "אבן יהודה": "Even Yehuda", "טירת כרמל": "Tirat Carmel", "נשר": "Nesher", "אור עקיבא": "Or Akiva",
+    "פרדס חנה": "Pardes Hanna", "כרכור": "Karkur", "מבשרת ציון": "Mevaseret Zion", "גבעת שמואל": "Givat Shmuel",
+    "קדימה": "Kadima", "שוהם": "Shoham", "אלעד": "Elad", "בית שאן": "Beit She'an", "קצרין": "Katzrin",
+    "מגדל העמק": "Migdal HaEmek", "מעלות": "Ma'alot", "שלומי": "Shlomi", "עתלית": "Atlit", "בנימינה": "Binyamina",
+    "גן יבנה": "Gan Yavne", "באר יעקב": "Be'er Ya'akov", "מזכרת בתיה": "Mazkeret Batya", "תל מונד": "Tel Mond",
+    "קריית טבעון": "Kiryat Tivon", "קרית טבעון": "Kiryat Tivon", "אפרת": "Efrat", "כפר ורדים": "Kfar Vradim",
+    "ראש פינה": "Rosh Pina", "חריש": "Harish", "עין השלושה": "Ein HaShlosha",
+}
+CITY_HE = {}
+for _he, _en in CITY_EN.items():
+    CITY_HE.setdefault(_en.lower(), _he)
+CITY_HE.update({"akko": "עכו", "acre": "עכו", "tel aviv-jaffa": "תל אביב-יפו", "raanana": "רעננה",
+                "beer sheva": "באר שבע", "be'er sheva": "באר שבע", "petach tikva": "פתח תקווה", "modiin": "מודיעין",
+                "herzlia": "הרצליה", "zichron yaakov": "זכרון יעקב", "ein hashlosha": "עין השלושה"})
+SETTLEMENT_WORDS = (("קיבוץ", "Kibbutz"), ("מושב", "Moshav"))
+
+
+def city_names(city: str) -> tuple[str, str]:
+    """(Hebrew, English) for a city or town as the site writes it: 'קיבוץ עין השלושה' -> ('קיבוץ עין השלושה',
+    'Kibbutz Ein HaShlosha'), 'Haifa' -> ('חיפה', 'Haifa'). The other language is '' when we don't know it."""
+    c = " ".join(str(city or "").split())
+    if not c:
+        return "", ""
+    for he_word, en_word in SETTLEMENT_WORDS:
+        rest = c[len(he_word):].strip() if c.startswith(he_word + " ") else \
+            c[len(en_word):].strip() if c.lower().startswith(en_word.lower() + " ") else None
+        if rest is not None:
+            he_rest, en_rest = city_names(rest)
+            return (f"{he_word} {he_rest}" if he_rest else "", f"{en_word} {en_rest}" if en_rest else "")
+    if re.search(f"[{HEB}]", c):
+        return c, CITY_EN.get(c, "")
+    return CITY_HE.get(c.lower(), ""), c
 _STREET_SUFFIX = (r"(?:(?i:street|avenue|road|boulevard|lane|court|place|highway|parkway|terrace|circle|plaza)"
                   r"|St|Ave|Rd|Blvd|Ln|Ct|Pl|Hwy|Pkwy)")
 STREET_RE = re.compile(
@@ -3619,7 +3669,8 @@ def business_summary(ctx: Context) -> dict:
     """The business facts the website shows and the AI check asks about."""
     site_url = ctx.home.url if ctx.home else ctx.snap.requested_url
     out = {"name": "", "name_he": "", "name_en": "", "aliases": [], "domain": host_of(site_url) or site_url,
-           "category_he": "", "category_en": "", "city": "", "country": "", "phone": "", "email": "",
+           "category_he": "", "category_en": "", "city": "", "city_he": "", "city_en": "", "country": "", "phone": "",
+           "email": "",
            "profile": ctx.profile.id, "products_he": [], "products_en": []}
     if ctx.home is None or (ctx.problem and ctx.problem["kind"] != "placeholder"):
         return out
@@ -3631,7 +3682,8 @@ def business_summary(ctx: Context) -> dict:
     aliases = [n for n in [facts.alt_name, *(n for n, _ in business_names(ctx).values())] if n and n != facts.name]
     out.update(name=facts.name, name_he=names.get("he", ("", ""))[0], name_en=names.get("en", ("", ""))[0],
                aliases=list(dict.fromkeys(aliases))[:5], category_he=he_cat, category_en=en_cat,
-               city=facts.city, country=facts.country, phone=facts.phone, email=facts.email,
+               city=facts.city, city_he=city_names(facts.city)[0], city_en=city_names(facts.city)[1],
+               country=facts.country, phone=facts.phone, email=facts.email,
                products_he=[t[0] for t in terms], products_en=[t[1] for t in terms])
     return out
 
