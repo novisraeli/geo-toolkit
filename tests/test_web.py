@@ -4,6 +4,7 @@ the real engine runs against the bundled demo site (web/demo_site/) through Demo
 
 from __future__ import annotations
 
+import copy
 import socket
 import threading
 import time
@@ -767,6 +768,22 @@ def test_report_escapes_hostile_site_text(tmp_path):
         assert "&lt;script&gt;alert(1)&lt;/script&gt;" in html
         assert 'href="javascript:' not in html
         assert_csp_clean(html)
+
+
+def test_placeholder_report_shows_why_there_is_no_score(tmp_path):
+    """Live: pacificcrest's 'Launching Soon' page showed GEO 41 / SEO 61; now both are null and say why."""
+    r = sample_result()
+    r["geo"].update(score=None, problem={"kind": "placeholder", "message": "Your homepage is a placeholder page.",
+                                         "message_he": "דף הבית שלכם הוא דף זמני."})
+    r["seo"] = copy.deepcopy(SEO_RESULT)
+    for part in r["seo"]["by_lang"].values():
+        part["score"] = None
+    r["modules"].update(seo=True)
+    client, _, job_id = report_client(tmp_path, r)
+    he, en = client.get(f"/r/{job_id}").text, client.get(f"/en/r/{job_id}").text
+    assert "Your site isn&#39;t live yet" in en and "Your homepage is a placeholder page." in en
+    assert en.count("No score until your real site is live.") == 2 and "stroke-dasharray" not in en
+    assert "האתר שלכם עוד לא באוויר" in he and he.count("אין ציון עד שהאתר האמיתי יעלה.") == 2
 
 
 SEO_RESULT = {"available": True, "by_lang": {

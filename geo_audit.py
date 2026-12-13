@@ -3925,9 +3925,9 @@ def audit_from_snapshot(snap: SiteSnapshot, *, profile: str | None = None,
             c.snippet = fx.snippet
     result.checks = checks
     # A site AI crawlers can't read (bot wall, block page, no answer) gets no score: the few checks we could
-    # run (robots.txt, HTTPS) would give it a misleading 45-50. ctx.problem explains what happened.
-    readable = ctx.home is not None and (ctx.problem is None or ctx.problem["kind"] == "placeholder")
-    result.score = score(checks) if readable else None
+    # run (robots.txt, HTTPS) would give it a misleading 45-50. Nor does a "coming soon" placeholder: 41 for a
+    # 'Launching Soon' page reads as decent. ctx.problem explains what happened.
+    result.score = score(checks) if ctx.home is not None and ctx.problem is None else None
     result.business = business_summary(ctx)
     return result
 
@@ -3955,7 +3955,9 @@ def report_text(result: AuditResult, tty: bool = False) -> str:
     marks = {"pass": style("32", "✔"), "warn": style("33", "!"), "fail": style("31", "✘"), "unknown": "?"}
     wrap = lambda label, s: textwrap.fill(s, 88, initial_indent=f"    {label}", subsequent_indent=" " * (4 + len(label)))
     scored, found = _counts(result)
-    score_txt = f"Score: {result.score}/100" if result.score is not None else "No score (we couldn't read the site)"
+    placeholder = bool(result.problem) and result.problem["kind"] == "placeholder"
+    score_txt = (f"Score: {result.score}/100" if result.score is not None
+                 else "No score (the site isn't live yet)" if placeholder else "No score (we couldn't read the site)")
     lines = [f"\nGEO audit: {result.domain}  ({len(result.pages)} pages scanned, {result.scanned_at})"]
     if result.problem:
         lines.append(style("1", "Problem: ") + result.problem["message"])

@@ -210,7 +210,8 @@ def build_report(job: dict, lang: str) -> dict:
     labels = PROFILE_LABELS.get(str(profile.get("id") or ""))
     seo_part = _seo_part(r, lang)
     url = str(r.get("url") or job.get("url") or "")
-    return {
+    problem = _problem(geo, lang)
+    out = {
         "domain": str(r.get("domain") or ""), "url": url if url.startswith(("http://", "https://")) else "",
         "date": str(r.get("scanned_at") or ""), "business": str((r.get("business") or {}).get("name") or ""),
         "profile": (labels[0] if lang == "he" else labels[1]) if labels else "",
@@ -220,8 +221,13 @@ def build_report(job: dict, lang: str) -> dict:
         else {"score": None, "band": "soon" if not seo.get("available") else "na",
               "text": t(lang, "seo_soon" if not seo.get("available") else "score_na")},
         "fixes": top_fixes(r, lang), "sections": sections(r, lang), "speed": speed_view(r, lang),
-        "problem": _problem(geo, lang),
+        "problem": problem,
         "blocked": bool(r.get("blocked")),
         "notes": [str(n) for n in (geo.get("notes_he") if lang == "he" else geo.get("notes")) or []][:5],
         "modules": r.get("modules") or {},
     }
+    if problem and problem["kind"] == "placeholder":     # no scores for a 'coming soon' page: say why
+        for key in ("geo", "seo"):
+            if out[key]["score"] is None and out[key]["band"] == "na":
+                out[key]["text"] = t(lang, "score_na_placeholder")
+    return out

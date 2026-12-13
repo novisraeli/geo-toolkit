@@ -118,7 +118,7 @@ before the body is read are in Hebrew). Optional fields: `reason`, `retry_after`
 | `progress` | `[{id, state, label, reason}]` | Steps for a progress bar: `fetch`, `geo`, `seo`, `speed`, `ai_presence`, `ai_plan`; `state` is `pending`, `active`, `done`, `skipped` or `error`; `label` is ready to show. Once the audit is done, `seo`, `speed`, `ai_presence` and `ai_plan` mirror their sections: `reason` is the section's reason code when the step is `skipped` or `error` (e.g. `speed`: `error` / `needs_key` without a PageSpeed key), else null |
 | `error` | `{code, message}` \| null | Only when `status` is `error`: `code` is `timeout` or `failed` |
 | `business` | object \| null | Facts found on the site (null until the audit is done), see below |
-| `scores` | object | `geo` (0-100 AI readiness), `seo` (0-100), `ai_presence` (`{mention_rate, verdict, demo}`); each null until its section is done. `geo` and `seo` also stay null when AI crawlers can't read the site at all (`sections.geo.problem.kind` is `challenge`, `blocked` or `unreachable`: a bot wall, a block page or no answer). Then show `sections.geo.problem.message` where the scores would be, as the first thing on the page; the few checks we could run (robots.txt, HTTPS) would otherwise give a misleading 45-50, and every SEO check is `unknown`. A placeholder page (`kind: placeholder`) is readable and keeps its scores |
+| `scores` | object | `geo` (0-100 AI readiness), `seo` (0-100), `ai_presence` (`{mention_rate, verdict, demo}`); each null until its section is done. `geo` and `seo` also stay null when AI crawlers can't read the site at all (`sections.geo.problem.kind` is `challenge`, `blocked` or `unreachable`: a bot wall, a block page or no answer), and when the homepage is a "coming soon" placeholder (`kind: placeholder`). Then show `sections.geo.problem.message` where the scores would be, as the first thing on the page; the few checks we could run (robots.txt, HTTPS) would otherwise give a misleading 45-50 (an unreadable site's SEO checks are all `unknown`), and a 41 for a "Launching Soon" page reads as decent. A placeholder's checks still run and stay in the sections |
 | `insights` | array | **The ranked to-do list** (see [Insights](#insights)) |
 | `sections` | object | `geo`, `seo`, `ai_presence`, `ai_plan`: the details (see [Sections](#sections)) |
 | `meta` | object | `api_version`, `result_version`, `include`, `profile_requested`, `timings_ms` (`crawl_ms`, `geo_ms`, `seo_ms`, `pagespeed_ms`, `audit_ms`, `ai_presence_ms`, `ai_plan_ms`), `modules` (which parts the server has), `demo_flags` (see [Demo data](#what-is-demo-data)) |
@@ -182,7 +182,8 @@ takeaway 0.945.
 matter once the site is live (`geo:crawlers` / `geo:noindex` for robots.txt, `geo:crawler_view` for a
 firewall, `geo:https`) and any AI-presence takeaways. Advice about the page's content (schema.org, hours,
 phone, titles, the SEO checks ...) is left out rather than marked optional: it would describe the placeholder,
-not the business, and a JSON-LD snippet would name the domain. The full checks stay in `sections`.
+not the business, and a JSON-LD snippet would name the domain. The full checks stay in `sections`, and
+`scores.geo` / `scores.seo` are null (show `sections.geo.problem.message` in their place).
 
 **Dedupe.** Some problems show up in both audits. When a GEO fix and an SEO check report the same
 thing, the GEO insight stays (it has the snippet and the steps), takes the higher of the two impacts,

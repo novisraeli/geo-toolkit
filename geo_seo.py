@@ -1308,7 +1308,9 @@ def seo_from_snapshot(snapshot, *, pagespeed=None, lang: str = "he", business: d
     examples = example_texts(business, lang)
     for c in checks:
         c["fix"] = fill_examples(c["fix"], examples)
-    return {"score": score(checks), "checks": checks, "pagespeed": ps, "lang": lang}
+    problem = G.site_problem(snapshot)       # a 'coming soon' page gets no score, like an unreadable site
+    placeholder = problem is not None and problem["kind"] == "placeholder"
+    return {"score": None if placeholder else score(checks), "checks": checks, "pagespeed": ps, "lang": lang}
 
 
 def seo_audit(url: str, *, session=None, max_pages: int = 5, run_pagespeed: bool = True,

@@ -789,3 +789,13 @@ def test_cli_on_a_cp1252_console(monkeypatch):
     assert S.main([SITE, "--no-pagespeed"], session=FakeSession()) == 0
     console.flush()
     assert "ציון SEO".encode("utf-8") in console.buffer.getvalue()
+
+
+@pytest.mark.parametrize("lang", ["en", "he"])
+def test_placeholder_site_has_no_seo_score(lang):
+    """Live: pacificcrestplumbing.com ('Launching Soon') got SEO 61, which reads as decent for a placeholder."""
+    home = mk(title="Launching Soon", body="<h1>Launching Soon</h1><p>Our new website is coming soon.</p>")
+    assert G.site_problem(snapshot(home))["kind"] == "placeholder"
+    out = run(home, lang=lang, pagespeed=psi("psi_field"))
+    assert out["score"] is None and out["checks"]
+    assert run(*good_pages(), lang=lang)["score"] is not None

@@ -18,7 +18,7 @@
 <div class="alert" role="note"><p>{{ t('blocked_msg') }}</p></div>
 {% elif r.problem %}
 <div class="alert" role="note">
-  <h2>{{ t('problem_title') }}</h2>
+  <h2>{{ t('placeholder_title') if r.problem.kind == 'placeholder' else t('problem_title') }}</h2>
   <p dir="auto">{{ r.problem.message }}</p>
 </div>
 {% endif %}

@@ -1197,6 +1197,8 @@ def test_e2e_placeholder():
     r, _ = run("placeholder")
     st = statuses(r)
     assert r.problem["kind"] == "placeholder" and "Launching Soon" in r.problem["message"]
+    assert r.score is None              # live: pacificcrest's 'Launching Soon' page scored 41
+    assert "No score (the site isn't live yet)" in G.report_text(r)
     assert "Your site isn’t live yet." in G.render_html(r)
     assert st["content"] == "fail" and "placeholder" in check(r, "content").found
     assert st["crawlers"] == "pass" and "no robots.txt" in check(r, "crawlers").found
