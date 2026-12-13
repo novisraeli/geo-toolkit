@@ -1272,6 +1272,15 @@ def test_e2e_cloudflare_403_still_writes_a_report(tmp_path):
     assert "403" in out.read_text(encoding="utf-8")
 
 
+def test_sitemap_refused_by_a_firewall_is_unknown_not_missing():
+    """Live: www.mtdunnplumbing.com answers every request with Cloudflare's 403, and 'No sitemap found' became
+    the first insight, above 'let AI crawlers through your firewall'."""
+    r, _ = run("cloudflare_403", url="https://www.blocked-plumbing.test/")
+    sm = check(r, "sitemap")
+    assert sm.status == "unknown" and "403" in sm.found and "No sitemap found" not in sm.found
+    assert "403" in sm.he["found"] and "sitemap" not in [f.id for f in r.fixes]
+
+
 def test_e2e_ssl_error_falls_back_to_http_for_bare_domain():
     r, s = run("ssl_fallback", url="ssl-broken.test")
     assert s.calls[0][0] == "https://ssl-broken.test/" and s.calls[1][0] == "http://ssl-broken.test/"
@@ -1476,6 +1485,21 @@ def test_business_facts_for_a_hebrew_manufacturer():
     assert b["profile"] == "b2b" and b["country"] == "IL" and b["city"] and b["phone"]
     assert b["domain"] == result.domain and b["products_he"][:2] == ["קלסרים", "ציוד משרדי"]
     assert G.result_to_json(result)["business"] == b
+
+
+def test_business_name_survives_backslash_escaped_quotes():
+    """Live: lawdin.co.il's schema.org name and og:site_name are 'עו\\"ד אביטל חורף' (a WordPress escaping
+    bug); the name used to be cut to 'עו'."""
+    snap = G.SiteSnapshot("https://law.test/", home=page(
+        '<html><head><title>עורך דין גירושין בירושלים | עו&quot;ד אביטל חורף</title>'
+        '<meta property="og:site_name" content="עו\\&quot;ד אביטל חורף">'
+        '<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Organization", '
+        '"name": "\\u05e2\\u05d5\\\\\\"\\u05d3 \\u05d0\\u05d1\\u05d9\\u05d8\\u05dc \\u05d7\\u05d5\\u05e8\\u05e3"}'
+        '</script></head><body><h1>עו"ד אביטל חורף</h1><p>' + "מילים " * 200 + "</p></body></html>",
+        url="https://law.test/"))
+    snap.pages = [snap.home]
+    ctx = G.build_context(snap)
+    assert G.business_names(ctx)["he"][0] == 'עו"ד אביטל חורף'
 
 
 def test_business_facts_when_the_site_cannot_be_read():

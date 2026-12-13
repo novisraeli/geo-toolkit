@@ -2558,7 +2558,8 @@ def business_names(ctx: Context) -> dict[str, tuple[str, str]]:
                       if is_logo(img) and not FILENAME_ALT_RE.search(str(img.get("alt") or "").strip())]
         out: dict[str, tuple[str, str]] = {}
         for text, src in cands:
-            text = (text or "").strip()
+            # Some sites (WordPress SEO plugins) store 'עו\"ד' with a stray backslash; a name cut there is 'עו'.
+            text = re.sub(r"\\+([\"'׳״])", r"\1", (text or "")).strip()
             if not text or GENERIC_NAME_RE.match(text) or URLISH_RE.fullmatch(text):
                 continue
             for lang, rx in (("he", _HEB_RUN), ("en", _LATIN_RUN)):
@@ -3138,7 +3139,9 @@ def check_sitemap(ctx: Context) -> Check:
     if not sm.tried:
         return _check("sitemap", "unknown", ("We couldn't check for a sitemap.", "לא הצלחנו לבדוק אם יש מפת אתר."))
     site = ctx.home.url if ctx.home else ctx.snap.requested_url
-    if problems and all("doesn't load" in t["problem"] and host_of(t["url"]) == host_of(site) for t in sm.tried):
+    # Didn't load, or the server refused us (a firewall's 401/403/429): we can't say there is no sitemap.
+    if problems and all(("doesn't load" in t["problem"] or t["status"] in (401, 403, 429))
+                        and host_of(t["url"]) == host_of(site) for t in sm.tried):
         return _check("sitemap", "unknown", ("We couldn't load your sitemap: " + "; ".join(problems[:2]) + ".",
                                              "לא הצלחנו לטעון את מפת האתר: " + "; ".join(problems_he[:2]) + "."))
     if any(t["status"] == 200 or t["url"] in sm.declared for t in sm.tried):
