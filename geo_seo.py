@@ -61,7 +61,7 @@ PERF = (90, 50)                # pass at 90+, fail under 50
 WEIGHTS = {
     "title": 3, "meta_description": 2, "headings": 2, "canonical": 2, "language": 1, "images": 2,
     "social": 1, "links": 2, "robots_meta": 3, "favicon": 1, "structured_data": 2, "url_hygiene": 1,
-    "thin_content": 2, "speed_score": 3, "speed_lcp": 2, "speed_cls": 1, "speed_inp": 1,
+    "mixed_content": 1, "thin_content": 2, "speed_score": 3, "speed_lcp": 2, "speed_cls": 1, "speed_inp": 1,
     "speed_opportunities": 0,
 }
 POINTS = {"pass": 1.0, "warn": 0.5, "fail": 0.0}
@@ -119,6 +119,7 @@ EN = {
     "t.social": "Link preview on WhatsApp and social media (Open Graph)", "t.links": "Broken internal links",
     "t.robots_meta": "Pages hidden from Google (noindex / nofollow)", "t.favicon": "Site icon (favicon)",
     "t.structured_data": "Structured data (schema.org)", "t.url_hygiene": "Clean page addresses (URLs)",
+    "t.mixed_content": "Everything loaded over https",
     "t.thin_content": "Enough text on each page", "t.speed_score": "Mobile speed score (PageSpeed)",
     "t.speed_lcp": "Time to show the main content (LCP)", "t.speed_cls": "Layout jumping while loading (CLS)",
     "t.speed_inp": "Response to taps (INP)", "t.speed_opportunities": "What slows the page down most",
@@ -139,8 +140,10 @@ EN = {
     "w.favicon": "Google shows the icon next to your site in mobile results; without it your result looks less trustworthy.",
     "w.structured_data": "Structured data gives Google and AI tools the facts (name, address, products) in a form "
                          "they can read reliably.",
-    "w.url_hygiene": "Short, clear addresses are easier to share and trust; insecure http:// links can trigger "
-                     "browser warnings.",
+    "w.url_hygiene": "Short, clear addresses are easier to share and trust, and they tell people and search tools "
+                     "what a page is about.",
+    "w.mixed_content": "On a secure (https) page, images, scripts or links over insecure http:// can be blocked by "
+                       "the browser or bring up a 'Not secure' warning, which makes the site look less trustworthy.",
     "w.thin_content": "Pages with very little text rarely rank: Google needs words to understand what you offer.",
     "w.speed_score": "Slow sites lose visitors, and speed (Core Web Vitals) is part of how Google ranks pages.",
     "w.speed_lcp": "Most visitors leave if the page stays blank for more than a few seconds.",
@@ -170,8 +173,12 @@ EN = {
     "f.favicon": "Upload a square site icon (at least 48×48 pixels, for example your logo) in your site settings.",
     "f.structured_data": "Add schema.org JSON-LD for your business (Organization or LocalBusiness with name, logo, "
                          "phone and address) and fix any block with errors. Check it with Google's Rich Results Test.",
-    "f.url_hygiene": "Use short, readable page addresses (for example /binders instead of /?page_id=123), link to the "
-                     "https:// version of your pages, and load images and scripts over https.",
+    "f.url_hygiene": "Use short, readable page addresses (for example /binders instead of /?page_id=123). The "
+                     "address is in each page's SEO settings; when you change one, set up a 301 redirect from the old "
+                     "address.",
+    "f.mixed_content": "Change these addresses from http:// to https://: insert the image or script again with its "
+                       "https:// address (or upload it again), and update links to your own pages. On WordPress, a "
+                       "search-and-replace of http://your-domain with https://your-domain fixes old links in one go.",
     "f.thin_content": "Add useful text to the thin pages: what you offer, for whom, where, prices or price ranges, "
                       "and common questions. Aim for at least 300 words on key pages.",
     "f.speed_score": "Start with the items under “What slows the page down most”. Usually: compress big images, "
@@ -243,6 +250,7 @@ EN = {
     "u.query": "ID-style addresses (like ?page_id=12): {n}, for example {example}.",
     "u.http_links": "Links to the insecure http:// version of your own pages: {n}, for example {example}.",
     "u.mixed": "Images or scripts loaded over insecure http:// on secure pages: {n}, for example {example}.",
+    "m.ok": "Everything on your pages loads over https.",
     "tc.ok": "Every page has a reasonable amount of text ({summary}).",
     "tc.thin": "Little text (under {min} words) on: {pages}. Word counts: {summary}.",
 
@@ -314,6 +322,7 @@ HE = {
     "t.social": "תצוגה מקדימה בוואטסאפ וברשתות (Open Graph)", "t.links": "קישורים פנימיים שבורים",
     "t.robots_meta": "עמודים שמוסתרים מגוגל (noindex / nofollow)", "t.favicon": "סמל האתר (favicon)",
     "t.structured_data": "נתונים מובנים (schema.org)", "t.url_hygiene": "כתובות עמודים נקיות (URL)",
+    "t.mixed_content": "הכול נטען ב-https",
     "t.thin_content": "מספיק טקסט בכל עמוד", "t.speed_score": "ציון מהירות בנייד (PageSpeed)",
     "t.speed_lcp": "זמן עד שהתוכן הראשי מופיע (LCP)", "t.speed_cls": "קפיצות בעמוד בזמן הטעינה (CLS)",
     "t.speed_inp": "תגובה ללחיצות (INP)", "t.speed_opportunities": "מה הכי מאט את העמוד",
@@ -329,8 +338,9 @@ HE = {
     "w.robots_meta": "עמוד עם noindex לא מופיע בגוגל בכלל. לפעמים ההגדרה נשארת בטעות מתקופת בניית האתר.",
     "w.favicon": "גוגל מציג את הסמל ליד האתר בתוצאות בנייד; בלעדיו התוצאה נראית פחות אמינה.",
     "w.structured_data": "נתונים מובנים מוסרים לגוגל ולכלי AI את העובדות (שם, כתובת, מוצרים) בצורה שהם קוראים בוודאות.",
-    "w.url_hygiene": "כתובות קצרות וברורות קל יותר לשתף ולסמוך עליהן; קישורי http:// לא מאובטחים עלולים להקפיץ "
-                     "אזהרות בדפדפן.",
+    "w.url_hygiene": "כתובות קצרות וברורות קל יותר לשתף ולסמוך עליהן, והן אומרות לאנשים ולכלי חיפוש על מה העמוד.",
+    "w.mixed_content": "בעמוד מאובטח (https), תמונות, סקריפטים או קישורים ב-http:// לא מאובטח עלולים להיחסם בדפדפן "
+                       "או להקפיץ אזהרת „לא מאובטח”, וזה גורם לאתר להיראות פחות אמין.",
     "w.thin_content": "עמודים עם מעט מאוד טקסט כמעט לא מדורגים: גוגל צריך מילים כדי להבין מה אתם מציעים.",
     "w.speed_score": "אתר איטי מאבד גולשים, ומהירות (Core Web Vitals) היא חלק מהדירוג של גוגל.",
     "w.speed_lcp": "רוב הגולשים עוזבים אם העמוד נשאר ריק יותר מכמה שניות.",
@@ -359,8 +369,11 @@ HE = {
     "f.favicon": "העלו סמל אתר ריבועי (לפחות 48×48 פיקסלים, למשל הלוגו) בהגדרות האתר.",
     "f.structured_data": "הוסיפו JSON-LD של schema.org לעסק (Organization או LocalBusiness עם שם, לוגו, טלפון "
                          "וכתובת) ותקנו בלוקים עם שגיאות. בדקו את התוצאה בכלי Rich Results Test של גוגל.",
-    "f.url_hygiene": "השתמשו בכתובות עמודים קצרות וברורות (לדוגמה /binders במקום /?page_id=123), קשרו לגרסת "
-                     "https:// של העמודים, וטענו תמונות וסקריפטים ב-https.",
+    "f.url_hygiene": "השתמשו בכתובות עמודים קצרות וברורות (לדוגמה /binders במקום /?page_id=123). הכתובת נמצאת "
+                     "בהגדרות ה-SEO של כל עמוד; כשמשנים כתובת, הגדירו הפניה 301 מהכתובת הישנה.",
+    "f.mixed_content": "שנו את הכתובות האלה מ-http:// ל-https://: הכניסו שוב את התמונה או הסקריפט עם כתובת https:// "
+                       "(או העלו אותם מחדש), ועדכנו קישורים לעמודים שלכם. בוורדפרס, חיפוש והחלפה של "
+                       "http://הדומיין-שלכם ב-https://הדומיין-שלכם מתקן קישורים ישנים בבת אחת.",
     "f.thin_content": "הוסיפו טקסט מועיל לעמודים הדלים: מה אתם מציעים, למי, איפה, מחירים או טווחי מחירים ושאלות "
                       "נפוצות. כדאי לשאוף ל-300 מילים לפחות בעמודים החשובים.",
     "f.speed_score": "התחילו מהפריטים שתחת „מה הכי מאט את העמוד”. בדרך כלל: לדחוס תמונות גדולות, להסיר אפליקציות "
@@ -432,6 +445,7 @@ HE = {
     "u.query": "כתובות בסגנון מספר מזהה (כמו ?page_id=12): {n}, לדוגמה {example}.",
     "u.http_links": "קישורים לגרסת http:// הלא מאובטחת של העמודים שלכם: {n}, לדוגמה {example}.",
     "u.mixed": "תמונות או סקריפטים שנטענים ב-http:// לא מאובטח בעמודים מאובטחים: {n}, לדוגמה {example}.",
+    "m.ok": "כל מה שבעמודים נטען ב-https.",
     "tc.ok": "בכל עמוד יש כמות סבירה של טקסט ({summary}).",
     "tc.thin": "מעט טקסט (פחות מ-{min} מילים): {pages}. מספר המילים: {summary}.",
 
@@ -879,10 +893,9 @@ def _id_style(url: str) -> bool:
     return any(k.lower() in ID_PARAMS for k, _ in parse_qsl(urlsplit(url).query, keep_blank_values=True))
 
 
-def check_url_hygiene(snap, pages: list, lang: str) -> dict:
-    home = pages[0]
-    https_site = home.url.lower().startswith("https://")
-    urls, http_links, mixed = [p.url for p in pages], [], []
+def _own_links(pages: list, home_url: str) -> list[str]:
+    """Same-site link targets on the pages (no anchors, mail, phone or script links)."""
+    out = []
     for p in pages:
         for a in p.soup.find_all("a", href=True):
             href = str(a["href"]).strip()
@@ -892,10 +905,32 @@ def check_url_hygiene(snap, pages: list, lang: str) -> dict:
                 u = urljoin(p.url, href).split("#")[0]
             except ValueError:
                 continue
-            if G.same_site(u, home.url):
-                urls.append(u)
-                if https_site and u.lower().startswith("http://"):
-                    http_links.append(u)
+            if G.same_site(u, home_url):
+                out.append(u)
+    return out
+
+
+def _report(cid: str, found: dict, ok_key: str, lang: str) -> dict:
+    parts = [tr(lang, key, n=len(items), max=LONG_URL, example=_short(unquote(items[0]), 70))
+             for key, items in found.items() if items]
+    return _check(cid, "warn" if parts else "pass", " ".join(parts) or tr(lang, ok_key), lang)
+
+
+def check_url_hygiene(snap, pages: list, lang: str) -> dict:
+    """Long or ID-style (?page_id=12) page addresses. Insecure http:// is check_mixed_content."""
+    urls = list(dict.fromkeys([p.url for p in pages] + _own_links(pages, pages[0].url)))
+    found = {"u.long": [u for u in urls if len(unquote(u)) > LONG_URL], "u.query": [u for u in urls if _id_style(u)]}
+    return _report("url_hygiene", found, "u.ok", lang)
+
+
+def check_mixed_content(snap, pages: list, lang: str) -> dict:
+    """On an https site: links to the http:// version of its own pages, and images, scripts, frames or
+    stylesheets loaded over http:// (mixed content)."""
+    home = pages[0]
+    https_site = home.url.lower().startswith("https://")
+    http_links = [u for u in _own_links(pages, home.url) if https_site and u.lower().startswith("http://")]
+    mixed = []
+    for p in pages:
         if p.url.lower().startswith("https://"):
             for el in p.soup.find_all(["img", "script", "iframe", "link"]):
                 if el.name == "link" and "stylesheet" not in _rels(el):
@@ -903,12 +938,8 @@ def check_url_hygiene(snap, pages: list, lang: str) -> dict:
                 v = str(el.get("href" if el.name == "link" else "src") or "").strip()
                 if v.lower().startswith("http://"):
                     mixed.append(v)
-    urls = list(dict.fromkeys(urls))
-    found = {"u.long": [u for u in urls if len(unquote(u)) > LONG_URL], "u.query": [u for u in urls if _id_style(u)],
-             "u.http_links": list(dict.fromkeys(http_links)), "u.mixed": list(dict.fromkeys(mixed))}
-    parts = [tr(lang, key, n=len(items), max=LONG_URL, example=_short(unquote(items[0]), 70))
-             for key, items in found.items() if items]
-    return _check("url_hygiene", "warn" if parts else "pass", " ".join(parts) or tr(lang, "u.ok"), lang)
+    found = {"u.http_links": list(dict.fromkeys(http_links)), "u.mixed": list(dict.fromkeys(mixed))}
+    return _report("mixed_content", found, "m.ok", lang)
 
 
 def check_thin_content(snap, pages: list, lang: str) -> dict:
@@ -927,7 +958,7 @@ PAGE_CHECKS = [
     ("canonical", check_canonical), ("language", check_language), ("images", check_images),
     ("social", check_social), ("links", check_links), ("robots_meta", check_robots_meta),
     ("favicon", check_favicon), ("structured_data", check_structured_data), ("url_hygiene", check_url_hygiene),
-    ("thin_content", check_thin_content),
+    ("mixed_content", check_mixed_content), ("thin_content", check_thin_content),
 ]
 
 # ------------------------------------------------------------------- PageSpeed

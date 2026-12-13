@@ -122,6 +122,7 @@ SEO_ACTIONS = {
     "favicon": ("easy", "להוסיף סמל אתר (favicon)", "Add a site icon (favicon)"),
     "structured_data": ("medium", "להוסיף נתונים מובנים (schema.org)", "Add structured data (schema.org)"),
     "url_hygiene": ("hard", "לקצר ולנקות את כתובות העמודים", "Make page addresses short and clean"),
+    "mixed_content": ("easy", "לטעון הכול ב-https", "Load everything over https"),
     "thin_content": ("medium", "להוסיף טקסט לעמודים דלים", "Add text to thin pages"),
     "speed": ("hard", "להאיץ את האתר בנייד", "Make the site faster on phones"),
 }

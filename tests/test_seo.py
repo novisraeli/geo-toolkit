@@ -382,13 +382,29 @@ def test_url_hygiene_pass():
 @pytest.mark.parametrize("tag, words", [
     ('<a href="/' + "very-long-page-name-" * 6 + '">x</a>', "Very long addresses (over 100 characters): 1"),
     ('<a href="/?page_id=12">x</a>', "ID-style addresses (like ?page_id=12): 1, for example https://paper-shop.co.il/?page_id=12"),
+])
+def test_url_hygiene_warn(tag, words):
+    r = run(mk(body=f"<h1>Cakes</h1><p>{TEXT}</p>{tag}"))
+    c = check(r, "url_hygiene")
+    assert c["status"] == "warn" and words in c["detail"] and c["fix"]
+    assert check(r, "mixed_content")["status"] == "pass"
+
+
+@pytest.mark.parametrize("tag, words", [
     ('<a href="http://paper-shop.co.il/about">x</a>', "insecure http:// version of your own pages: 1"),
     ('<img src="http://cdn.example/a.jpg" alt="cake">', "loaded over insecure http:// on secure pages: 1"),
     ('<link rel="stylesheet" href="http://cdn.example/a.css">', "loaded over insecure http://"),
 ])
-def test_url_hygiene_warn(tag, words):
-    c = check(run(mk(body=f"<h1>Cakes</h1><p>{TEXT}</p>{tag}")), "url_hygiene")
-    assert c["status"] == "warn" and words in c["detail"] and c["fix"]
+def test_mixed_content_is_its_own_check(tag, words):
+    """Live: flowriteplumbing.com's one image over http:// came out under 'Make page addresses short and clean'."""
+    r = run(mk(body=f"<h1>Cakes</h1><p>{TEXT}</p>{tag}"))
+    c = check(r, "mixed_content")
+    assert c["status"] == "warn" and words in c["detail"] and "https://" in c["fix"]
+    assert c["title"] == "Everything loaded over https" and "Not secure" in c["why"]
+    hygiene = check(r, "url_hygiene")
+    assert hygiene["status"] == "pass" and "http" not in hygiene["why"] + hygiene["detail"]
+    he = check(run(mk(body=f"<h1>Cakes</h1><p>{TEXT}</p>{tag}"), lang="he"), "mixed_content")
+    assert he["status"] == "warn" and he["title"] == "הכול נטען ב-https"
 
 
 def test_url_hygiene_decodes_hebrew_before_measuring():
@@ -630,15 +646,16 @@ def test_good_and_bad_fixture_sites():
     good = run(*good_pages())
     assert good["score"] == 100 and {c["status"] for c in good["checks"]} == {"pass"}
     assert run(*good_pages(), pagespeed=psi("psi_quota"))["score"] == 100        # unknown speed isn't scored
-    assert run(*good_pages(), pagespeed=psi("psi_field"))["score"] == 85         # 26.5 of 31 weighted points
+    assert run(*good_pages(), pagespeed=psi("psi_field"))["score"] == 86         # 27.5 of 32 weighted points
     bad = run(fixture_page("bad/home.html"), broken=[issue("/about", 404, "אודות")])
     assert {c["id"]: c["status"] for c in bad["checks"]} == {
         "title": "fail", "meta_description": "fail", "headings": "fail", "canonical": "fail", "language": "warn",
         "images": "fail", "social": "fail", "links": "warn", "robots_meta": "fail", "favicon": "warn",
-        "structured_data": "fail", "url_hygiene": "warn", "thin_content": "fail"}
-    assert bad["score"] == 10                                       # 2.5 of 24 weighted points
-    hygiene = check(bad, "url_hygiene")["detail"]
-    assert all(w in hygiene for w in ("Very long", "ID-style", "insecure http:// version", "Images or scripts"))
+        "structured_data": "fail", "url_hygiene": "warn", "mixed_content": "warn", "thin_content": "fail"}
+    assert bad["score"] == 12                                       # 3 of 25 weighted points
+    hygiene, mixed = check(bad, "url_hygiene")["detail"], check(bad, "mixed_content")["detail"]
+    assert all(w in hygiene for w in ("Very long", "ID-style")) and "http://" not in hygiene
+    assert all(w in mixed for w in ("insecure http:// version", "Images or scripts"))
 
 
 # ----------------------------------------------------------------- bilingual
@@ -686,7 +703,7 @@ def test_seo_audit_crawls_with_geo_audit_and_runs_pagespeed():
     assert {c["status"] for c in r["checks"] if not c["id"].startswith("speed")} == {"pass"}
     assert "All 2 internal links we followed work." == check(r, "links")["detail"]
     assert s.psi_calls()[0]["params"][0] == ("url", SITE + "/") and r["pagespeed"]["performance"] == 48
-    assert r["score"] == 85 and r["lang"] == "en"
+    assert r["score"] == 86 and r["lang"] == "en"
     assert json.loads(json.dumps(r, ensure_ascii=False)) == r
 
 
@@ -711,7 +728,7 @@ def test_cli_english_with_json(tmp_path, capsys):
     assert printed.startswith("SEO score: 100/100") and f"Saved: {out}" in printed
     assert "[?] Mobile speed score (PageSpeed)" in printed and "What to do: Try again later" in printed
     data = json.loads(out.read_text(encoding="utf-8"))
-    assert data["lang"] == "en" and data["pagespeed"]["error"] == "quota" and len(data["checks"]) == 14
+    assert data["lang"] == "en" and data["pagespeed"]["error"] == "quota" and len(data["checks"]) == 15
 
 
 def test_cli_hebrew_by_default_and_no_pagespeed(capsys):

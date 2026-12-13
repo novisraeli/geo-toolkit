@@ -305,6 +305,15 @@ def test_insights_merge_rank_and_dedupe(tmp_path, real):
     assert schema["evidence"] and ids[0].startswith("geo:")
 
 
+def test_mixed_content_is_an_easy_insight_of_its_own():
+    checks = [{"id": "mixed_content", "status": "warn", "weight": 1, "why": "w", "fix": "f",
+               "detail": "Images or scripts loaded over insecure http:// on secure pages: 1"},
+              {"id": "url_hygiene", "status": "pass", "weight": 1, "detail": "Page addresses look clean."}]
+    (item,) = I.seo_items(checks, "en", None)
+    assert (item["id"], item["title"], item["effort"]) == ("seo:mixed_content", "Load everything over https", "easy")
+    assert I.seo_items(checks, "he", None)[0]["title"] == "לטעון הכול ב-https"
+
+
 def test_dedupe_keeps_the_geo_item_with_the_higher_impact():
     geo = [{"id": "geo:meta", "source": "geo", "impact": "low", "effort": "easy", "status": "warn", "related": [],
             "_overlaps": I.OVERLAPS["meta"], "_order": 0}]
