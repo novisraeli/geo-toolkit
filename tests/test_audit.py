@@ -1519,6 +1519,36 @@ def test_product_terms_count_menu_title_and_headings():
     assert G.business_category(ctx) == ("חנות נעליים וצעצועים", "shoe and toy shop")
 
 
+def _restaurant(title: str, menu: list[str], headings: list[str]) -> G.Context:
+    links = "".join(f"<a href='/p{n}'>{label}</a>" for n, label in enumerate(menu))
+    heads = "".join(f"<h2>{h}</h2>" for h in headings)
+    snap = G.SiteSnapshot("https://fish.test/", home=page(
+        f"<html><head><title>{title}</title></head><body><nav>{links}</nav><h1>{title.split('|')[0]}</h1>{heads}"
+        "<p>" + "מילים " * 300 + "</p></body></html>", url="https://fish.test/"))
+    snap.pages = [snap.home]
+    ctx = G.build_context(snap)
+    G.choose_profile(ctx, "restaurant")
+    return ctx
+
+
+def test_fish_restaurant_is_not_a_wine_restaurant():
+    """Live: uriburi.co.il, a famous fish and seafood restaurant in Acre, came out as 'מסעדת יינות'."""
+    ctx = _restaurant("אורי בורי | מסעדת דגים ופירות ים", ["תפריט", "יינות", "רשימת יינות", "יין הבית"],
+                      ["היינות שלנו", "יינות מהגליל"])
+    assert G.product_terms(ctx) == [("דגים", "fish"), ("פירות ים", "seafood")]
+    assert G.business_category(ctx) == ("מסעדת דגים ופירות ים", "fish and seafood restaurant")
+    ctx = _restaurant("Uri's | Fresh fish", ["Menu", "Wines", "Wine list"], ["Our wines"])
+    assert G.business_category(ctx) == ("מסעדת דגים", "fish restaurant")
+
+
+def test_a_wine_bar_with_no_food_words_keeps_wine():
+    ctx = _restaurant("בר יין | יינות מהעולם", ["יינות", "אירועים"], [])
+    assert G.business_category(ctx) == ("מסעדת יינות", "wine restaurant")
+    shop = _restaurant("Vino | Wines and cakes", ["Wines", "Cakes"], [])
+    G.choose_profile(shop, "local_shop")                       # a shop sells wine: it isn't dropped
+    assert ("יינות", "wine") in G.product_terms(shop)
+
+
 # ---------------------------------------------------------------- Hebrew text
 
 TEMPLATE_WORDS = {"your", "the", "our", "found", "page", "pages", "site", "isn't", "doesn't", "couldn't",

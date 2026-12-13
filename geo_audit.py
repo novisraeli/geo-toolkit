@@ -3466,6 +3466,8 @@ PRODUCT_TERMS = [
     (r"מוצרי\s+חשמל", r"appliances|electronics", "מוצרי חשמל", "electronics"),
     (r"קוסמטיקה|מוצרי\s+טיפוח", r"cosmetics|skin\s*care", "קוסמטיקה", "cosmetics"),
     (r"חיות\s+מחמד", r"pet\s+(?:food|supplies)", "מוצרים לחיות מחמד", "pet supplies"),
+    (r"דגים|דג\s+טרי", r"fish", "דגים", "fish"),
+    (r"פירות\s+ים|מאכלי\s+ים", r"seafood|sea\s+food", "פירות ים", "seafood"),
     (r"יינות|יין", r"wines?", "יינות", "wine"),
     (r"משקפיים|משקפי|עדשות\s+מגע", r"glasses|eyewear|contact\s+lenses", "משקפיים", "eyewear"),
     (r"צמיג(?:ים)?", r"tires|tyres", "צמיגים", "tyre"),
@@ -3516,9 +3518,14 @@ CATEGORY_TEMPLATES = {"local_shop": ("חנות {t}", "{t} shop"), "restaurant": 
                       "professional_service": ("שירותי {t}", "{t} services"), "general": ("עסק ל{t}", "{t} business")}
 
 
+# Drinks: a restaurant's wine list doesn't make it a 'wine restaurant' when it names any food too.
+DRINK_TERMS = {"wine"}
+
+
 def product_terms(ctx: Context, limit: int = 2) -> list[tuple[str, str]]:
     """The product or service words the site leads with, most frequent first: [(Hebrew, English)].
-    Counted in the homepage title (x3), menu links (x2), headings and the homepage description (x1)."""
+    Counted in the homepage title (x3), menu links (x2), headings and the homepage description (x1).
+    For a restaurant, drink words (wine) only count when no food word is found."""
     texts: list[tuple[str, int]] = []
     if ctx.home is not None:
         name_seg = title_name_segment(ctx.home)
@@ -3535,6 +3542,9 @@ def product_terms(ctx: Context, limit: int = 2) -> list[tuple[str, str]]:
         for he_rx, en_rx, he, en in _TERM_RES:
             if he_rx.search(text) or en_rx.search(text):
                 counts[(he, en)] += weight
+    if ctx.profile.id == "restaurant" and any(en not in DRINK_TERMS for _, en in counts):
+        for term in [t for t in counts if t[1] in DRINK_TERMS]:
+            del counts[term]
     return [term for term, _ in counts.most_common(limit)]
 
 
