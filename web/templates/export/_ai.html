@@ -1,0 +1,93 @@
+{% import "_m.html" as m with context %}
+{% set ai = r.ai %}
+<section class="card section ai-section{% if ai.demo %} is-demo{% endif %}" id="sec-ai" aria-labelledby="sec-ai-title">
+  <h2 id="sec-ai-title">{{ t('sec_ai') }}</h2>
+  <p class="muted">{{ t('sec_ai_intro') }}</p>
+  {% if ai.status != 'done' %}
+  {{ m.state_note(ai) }}
+  {% else %}
+  {% if ai.demo %}
+  <p class="demo-tag">{{ t('ai_demo_label') }}</p>
+  <p class="muted small">{{ t('ai_demo_note') }}</p>
+  {% endif %}
+  <p class="big-stat">{% if ai.pct is not none %}{{ t('ai_rate', pct=ai.pct) }}{% else %}{{ t('ai_no_rate') }}{% endif %}</p>
+  {% if ai.verdict %}<p>{{ ai.verdict }}</p>{% endif %}
+  {% if ai.summary %}<ul>{% for s in ai.summary %}<li>{{ s }}</li>{% endfor %}</ul>{% endif %}
+  {% if ai.engines %}
+  <h3 class="sub">{{ t('ai_engines') }}</h3>
+  <div class="table-wrap">
+    <table class="grid">
+      <thead><tr><th>{{ t('e_label') }}</th><th>{{ t('e_asked') }}</th><th>{{ t('e_mentioned') }}</th>
+        <th>{{ t('e_recommended') }}</th><th>{{ t('e_cited') }}</th><th>{{ t('e_rank') }}</th><th>{{ t('e_brand') }}</th>
+        <th>{{ t('e_errors') }}</th></tr></thead>
+      <tbody>
+        {% for e in ai.engines %}
+        <tr><td><bdi>{{ e.label }}</bdi></td><td>{{ e.asked }}</td><td>{{ e.mentioned }}</td><td>{{ e.recommended }}</td>
+          <td>{{ e.cited }}</td><td>{{ e.rank if e.rank is not none else '–' }}</td><td>{{ e.brand }}</td><td>{{ e.errors }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+  {% if ai.competitors %}
+  <h3 class="sub">{{ t('ai_competitors') }}{% if ai.demo %} <span class="demo-tag demo-tag--small">{{ t('sample_tag') }}</span>{% endif %}</h3>
+  <p class="chips">{% for c in ai.competitors %}<span class="chip"><bdi>{{ c.name }}</bdi>{% if c.count %} ({{ c.count }}){% endif %}</span>{% endfor %}</p>
+  {% endif %}
+  {% if ai.sources %}
+  <h3 class="sub">{{ t('ai_sources') }}</h3>
+  <p class="chips">{% for s in ai.sources %}<span class="chip{% if s.own %} chip--own{% endif %}"><bdi dir="ltr">{{ s.domain }}</bdi>{% if s.count %} ({{ s.count }}){% endif %}{% if s.own %} · {{ t('ai_own_site') }}{% endif %}</span>{% endfor %}</p>
+  {% endif %}
+  {% if ai.questions %}
+  <h3 class="sub">{{ t('ai_questions') }}</h3>
+  {% if ai.asked_in.note %}<p class="lang-note small">{{ ai.asked_in.note }}</p>{% endif %}
+  <ol>{% for q in ai.questions %}<li><bdi lang="{{ ai.asked_in.lang }}" dir="{{ ai.asked_in.dir }}">{{ q.text }}</bdi> <span class="tag">{{ q.type }}</span></li>{% endfor %}</ol>
+  {% endif %}
+  {% if ai.answers %}
+  <details class="answers">
+    <summary>{{ t('ai_answers', n=ai.answers|length) }}</summary>
+    <ul class="plain answer-list">
+      {% for a in ai.answers %}
+      <li class="answer">
+        <p class="small"><strong><bdi>{{ a.label }}</bdi></strong> · {{ a.type }} ·
+          {% if a.error %}{{ t('ans_error') }}{% elif a.mentioned %}<span class="yn yn--pass">{{ t('ans_named') }}</span>{% if a.rank %} ({{ t('ans_rank', rank=a.rank) }}){% endif %}{% else %}<span class="yn yn--fail">{{ t('ans_not_named') }}</span>{% endif %}
+          {% if a.own %} · {{ t('ans_own') }}{% endif %}</p>
+        <p class="q" lang="{{ ai.asked_in.lang }}" dir="{{ ai.asked_in.dir }}">{{ a.question }}</p>
+        {% if a.excerpt %}<blockquote lang="{{ ai.asked_in.lang }}" dir="{{ ai.asked_in.dir }}">{{ a.excerpt }}</blockquote>{% endif %}
+        {% if a.others %}<p class="small muted">{{ t('ans_others') }}: {% for o in a.others %}<bdi>{{ o }}</bdi>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+  </details>
+  {% endif %}
+  {% endif %}
+</section>
+
+{% set plan = r.plan %}
+<section class="card section plan-section{% if plan.demo %} is-demo{% endif %}" id="sec-plan" aria-labelledby="sec-plan-title">
+  <h2 id="sec-plan-title">{{ t('sec_plan') }}</h2>
+  <p class="muted">{{ t('sec_plan_intro') }}</p>
+  {% if plan.status != 'done' %}
+  {{ m.state_note(plan) }}
+  {% else %}
+  {% if plan.demo %}<p class="demo-tag">{{ t('plan_demo_label') }}</p>{% endif %}
+  {% if plan.written_in.note %}<p class="lang-note small">{{ plan.written_in.note }}</p>{% endif %}
+  {% if plan.summary %}<p lang="{{ plan.written_in.lang }}" dir="{{ plan.written_in.dir }}">{{ plan.summary }}</p>{% endif %}
+  {% if plan.steps %}
+  <h3 class="sub">{{ t('plan_steps') }}</h3>
+  <ol class="fix-list">
+    {% for s in plan.steps %}
+    <li class="fix">
+      <h3 lang="{{ plan.written_in.lang }}" dir="{{ plan.written_in.dir }}">{{ s.title }}</h3>
+      {% if s.effort_label %}<p class="tags"><span class="tag">{{ s.effort_label }}</span></p>{% endif %}
+      {% if s.why %}<p><strong>{{ t('why_label') }}:</strong> <bdi lang="{{ plan.written_in.lang }}" dir="{{ plan.written_in.dir }}">{{ s.why }}</bdi></p>{% endif %}
+      {% if s.how %}<p><strong>{{ t('how_label') }}:</strong> <bdi lang="{{ plan.written_in.lang }}" dir="{{ plan.written_in.dir }}">{{ s.how }}</bdi></p>{% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+  {% endif %}
+  {% if plan.quick_wins %}
+  <h3 class="sub">{{ t('quick_wins') }}</h3>
+  <ul>{% for w in plan.quick_wins %}<li lang="{{ plan.written_in.lang }}" dir="{{ plan.written_in.dir }}">{{ w }}</li>{% endfor %}</ul>
+  {% endif %}
+  {% endif %}
+</section>

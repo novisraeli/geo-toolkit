@@ -1,0 +1,128 @@
+{% import "_m.html" as m with context %}
+<!doctype html>
+<html lang="{{ r.lang }}" dir="{{ r.dir }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="robots" content="noindex">
+<title>{{ r.title }} - {{ t('site_name') }}</title>
+<style>
+{{ css }}
+</style>
+</head>
+<body class="export">
+<header class="top">
+  <div class="wrap top-row">
+    <span class="brand"><span class="brand-mark" aria-hidden="true"></span>{{ t('site_name') }}</span>
+    {% if r.index_href %}<a class="lang-switch" href="{{ r.index_href }}">{{ t('all_reports') }}</a>{% endif %}
+  </div>
+</header>
+{% if r.sample_site %}<div class="demo-banner" role="note"><div class="wrap">{{ t('sample_site') }}</div></div>{% endif %}
+<main id="main" class="wrap">
+<section class="report-head">
+  <p class="eyebrow">{{ t('kicker') }}{% if r.date %} · {{ tl('analysed_on', date=r.date) }}{% endif %}</p>
+  <h1>{{ r.title }}</h1>
+  {% if r.business_name %}<p class="biz"><bdi>{{ r.business_name }}</bdi></p>{% endif %}
+  {% if r.lang_note %}<p class="lang-note small">{{ r.lang_note }}</p>{% endif %}
+</section>
+
+{% if r.not_finished %}<div class="alert" role="note"><p>{{ r.not_finished }}</p></div>{% endif %}
+{% if r.error %}
+<div class="alert alert--bad" role="note"><h2>{{ t('failed_title') }}</h2><p>{{ r.error }}</p></div>
+{% elif r.problem %}
+<section class="alert problem-block{% if r.problem_kind %} problem--{{ r.problem_kind }}{% endif %}" role="note" aria-labelledby="problem-title">
+  <h2 id="problem-title">{{ r.problem_title }}</h2>
+  <p>{{ r.problem }}</p>
+  {% if r.scores_hidden %}<p class="na-both"><strong>{{ t('na_title') }}:</strong> {{ t('scores_na_both') }}</p>{% endif %}
+</section>
+{% endif %}
+
+<section class="card facts" aria-labelledby="facts-title">
+  <h2 id="facts-title">{{ t('facts_title') }}</h2>
+  <dl class="facts-list">
+    {% for row in r.facts.rows %}
+    <div><dt>{{ row.label }}</dt><dd><bdi dir="{{ row.dir }}">{{ row.value }}</bdi></dd></div>
+    {% endfor %}
+    {% if r.facts.url %}
+    <div><dt>{{ t('f_site') }}</dt><dd><a class="site-link" href="{{ r.facts.url }}" rel="nofollow noopener noreferrer" target="_blank" dir="ltr">{{ r.facts.url }}</a></dd></div>
+    {% endif %}
+    {% if r.facts.final_url %}
+    <div><dt>{{ t('f_final') }}</dt><dd><a class="site-link" href="{{ r.facts.final_url }}" rel="nofollow noopener noreferrer" target="_blank" dir="ltr">{{ r.facts.final_url }}</a></dd></div>
+    {% endif %}
+    {% if r.facts.profile %}
+    <div><dt>{{ t('f_profile') }}</dt><dd><bdi dir="{{ r.dir }}">{{ r.facts.profile }}</bdi>{% if r.facts.profile_source %} <span class="tag">{{ r.facts.profile_source }}</span>{% endif %}</dd></div>
+    {% endif %}
+    {% if r.facts.profile_reason %}
+    <div><dt>{{ t('f_profile_reason') }}</dt><dd class="muted">{{ r.facts.profile_reason }}</dd></div>
+    {% endif %}
+  </dl>
+</section>
+
+{% if not r.scores_hidden %}
+<section class="scores" aria-label="{{ t('scores_title') }}">
+  {{ m.score_card(t('score_geo'), r.geo_score) }}
+  {{ m.score_card(t('score_seo'), r.seo_score) }}
+</section>
+{% endif %}
+{% if r.ai_pct is not none %}
+<p class="ai-line"><strong>{{ t('src_ai_presence') }}:</strong> {{ t('ai_rate', pct=r.ai_pct) }}
+  {% if r.ai_demo %}<span class="demo-tag demo-tag--small">{{ t('sample_tag') }}</span>{% endif %}</p>
+{% endif %}
+
+<section class="card fixes" aria-labelledby="fixes-title">
+  <h2 id="fixes-title">{{ t('insights_title') }}</h2>
+  {% if r.top %}
+  <h3 class="sub">{{ t('insights_top') }}</h3>
+  <ol class="fix-list">{% for i in r.top %}{{ m.insight(i) }}{% endfor %}</ol>
+  {% else %}
+  <p>{{ t('insights_none') }}</p>
+  {% endif %}
+  {% if r.rest %}
+  <h3 class="sub">{{ t('insights_rest') }}</h3>
+  <ol class="fix-list" start="{{ r.top|length + 1 }}">{% for i in r.rest %}{{ m.insight(i) }}{% endfor %}</ol>
+  {% endif %}
+</section>
+
+<h2 class="details-title">{{ t('details_title') }}</h2>
+{% include "_audit.html" %}
+{% include "_ai.html" %}
+</main>
+<footer class="export-foot">
+  <div class="wrap">
+    <p>
+      {% if r.footer.analysed %}{{ tl('f_analysed', date=r.footer.analysed) }}{% endif %}
+      {% if r.footer.updated and r.footer.updated != r.footer.analysed %} · {{ tl('f_updated', date=r.footer.updated) }}{% endif %}
+      {% if r.footer.api_version %} · {{ tl('f_api', v=r.footer.api_version) }}{% endif %}
+    </p>
+    <p class="muted">{{ tl('f_exported', date=r.footer.exported) }}. {{ t('footer_poc') }}</p>
+  </div>
+</footer>
+<script>
+/* Optional copy buttons: shown only when this runs; the code stays readable and selectable without it. */
+(function () {
+  "use strict";
+  function copied(btn) {
+    var label = btn.textContent;
+    btn.textContent = btn.getAttribute("data-done");
+    setTimeout(function () { btn.textContent = label; }, 1500);
+  }
+  function fallback(btn, node) {
+    var range = document.createRange(), sel = window.getSelection();
+    range.selectNodeContents(node); sel.removeAllRanges(); sel.addRange(range);
+    try { if (document.execCommand("copy")) { copied(btn); } } catch (e) { /* the text stays selected */ }
+  }
+  Array.prototype.forEach.call(document.querySelectorAll("[data-copy]"), function (btn) {
+    btn.hidden = false;
+    btn.addEventListener("click", function () {
+      var node = btn.closest(".code").querySelector("pre code");
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(node.textContent).then(function () { copied(btn); },
+                                                             function () { fallback(btn, node); });
+      } else { fallback(btn, node); }
+    });
+  });
+})();
+</script>
+</body>
+</html>

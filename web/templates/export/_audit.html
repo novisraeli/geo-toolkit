@@ -1,0 +1,75 @@
+{% import "_m.html" as m with context %}
+<section class="card section checked" id="sec-checked" aria-labelledby="sec-checked-title">
+  <h2 id="sec-checked-title">{{ t('checked_title') }}</h2>
+  <p class="muted small">{{ t('checked_intro') }}</p>
+
+  <h3 class="sub" id="sec-geo">{{ t('sec_geo') }}</h3>
+  {{ m.state_note(r.geo) }}
+  {% if r.geo.checks %}
+  {{ m.counts(r.geo.counts) }}
+  <ul class="rows">{% for c in r.geo.checks %}{{ m.check_row(c) }}{% endfor %}</ul>
+  {% endif %}
+
+  <h3 class="sub" id="sec-seo">{{ t('sec_seo') }}</h3>
+  {{ m.state_note(r.seo) }}
+  {% if r.seo.status == 'done' and r.seo.na %}
+  <p class="na-note"><strong>{{ t('na_title') }}:</strong> {{ r.seo.na_text }}</p>
+  {% endif %}
+  {% if r.seo.checks %}
+  {{ m.counts(r.seo.counts) }}
+  <ul class="rows">{% for c in r.seo.checks %}{{ m.check_row(c) }}{% endfor %}</ul>
+  {% endif %}
+
+  {% if r.geo.crawlers %}
+  <h3 class="sub">{{ t('crawlers_title') }}</h3>
+  <div class="table-wrap">
+    <table class="grid">
+      <thead><tr><th>{{ t('c_bot') }}</th><th>{{ t('c_purpose') }}</th><th>{{ t('c_kind') }}</th><th>{{ t('c_allowed') }}</th></tr></thead>
+      <tbody>
+        {% for c in r.geo.crawlers %}
+        <tr>
+          <td><bdi dir="ltr">{{ c.bot }}</bdi></td>
+          <td>{{ c.purpose }}{% if c.note %}<br><span class="small muted">{{ c.note }}</span>{% endif %}</td>
+          <td>{{ c.kind }}</td>
+          <td><span class="yn yn--{{ c.state }}">{{ c.allowed }}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+  {% if r.geo.notes %}
+  <h3 class="sub">{{ t('notes_title') }}</h3>
+  <ul>{% for n in r.geo.notes %}<li>{{ n }}</li>{% endfor %}</ul>
+  {% endif %}
+</section>
+
+<section class="card section" id="sec-speed" aria-labelledby="sec-speed-title">
+  <h2 id="sec-speed-title">{{ t('sec_speed') }}</h2>
+  <p class="muted">{{ t('sec_speed_intro') }}</p>
+  {% if r.speed.demo %}<p class="demo-tag">{{ t('sample_tag') }}</p>{% endif %}
+  {% if r.speed.status != 'done' %}
+  {{ m.state_note(r.speed) }}
+  {% else %}
+  {% if r.speed.performance is not none %}
+  <p class="speed-perf speed--{{ r.speed.band }}"><span class="speed-num">{{ r.speed.performance }}</span>
+    <span>{{ t('speed_perf') }}</span></p>
+  {% endif %}
+  {% if r.speed.metrics %}
+  <h3 class="sub">{{ t('speed_lab') }}</h3>
+  <dl class="metrics">
+    {% for mt in r.speed.metrics %}<div class="metric metric--{{ mt.band }}"><dt>{{ mt.label }}</dt><dd dir="ltr">{{ mt.value }}</dd></div>{% endfor %}
+  </dl>
+  {% endif %}
+  {% if r.speed.field %}
+  <h3 class="sub">{{ t('speed_field', overall=r.speed.field_overall) }}</h3>
+  <dl class="metrics">
+    {% for mt in r.speed.field %}<div class="metric metric--{{ mt.band }}"><dt>{{ mt.label }}</dt><dd dir="ltr">{{ mt.value }}</dd></div>{% endfor %}
+  </dl>
+  {% endif %}
+  {% if r.speed.opportunities %}
+  <h3 class="sub">{{ t('speed_opps') }}</h3>
+  <ul>{% for o in r.speed.opportunities %}<li>{{ o.label }}: {{ tl('opp_line', ms=o.savings) }}</li>{% endfor %}</ul>
+  {% endif %}
+  {% endif %}
+</section>

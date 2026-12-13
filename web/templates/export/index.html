@@ -1,0 +1,57 @@
+{% macro score_cell(s) %}
+{% if s.score is not none %}<span class="pill pill--{{ s.band }}" title="{{ s.band_word }}">{{ s.score }}</span>{% else %}<span class="pill pill--na" title="{{ s.text }}">{{ t('na_cell') }}</span>{% endif %}
+{% endmacro %}
+<!doctype html>
+<html lang="{{ lang }}" dir="{{ dir }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="robots" content="noindex">
+<title>{{ t('index_title') }} - {{ t('site_name') }}</title>
+<style>
+{{ css }}
+</style>
+</head>
+<body class="export">
+<header class="top">
+  <div class="wrap top-row">
+    <span class="brand"><span class="brand-mark" aria-hidden="true"></span>{{ t('site_name') }}</span>
+  </div>
+</header>
+<main id="main" class="wrap wrap--wide">
+  <section class="report-head">
+    <p class="eyebrow">{{ t('kicker') }}</p>
+    <h1>{{ t('index_title') }}</h1>
+    <p class="muted">{{ t('index_intro', n=entries|length) }}</p>
+  </section>
+  <div class="card table-wrap">
+    <table class="grid index-table">
+      <thead>
+        <tr><th>{{ t('col_site') }}</th><th>{{ t('col_profile') }}</th><th>{{ t('col_geo') }}</th>
+          <th>{{ t('col_seo') }}</th><th>{{ t('col_first') }}</th></tr>
+      </thead>
+      <tbody>
+        {% for e in entries %}
+        <tr>
+          <td class="biz-cell">
+            {% if e.business %}<strong><bdi>{{ e.business }}</bdi></strong><br>{% endif %}
+            <a href="{{ e.href }}" dir="ltr">{{ e.domain }}</a>
+            <br><span class="small muted">{{ e.report_in }}</span>
+            {% for n in e.notes %}<p class="small note" dir="{{ n.dir }}">{{ n.text }}</p>{% endfor %}
+          </td>
+          <td><bdi dir="{{ e.dir }}">{{ e.profile }}</bdi></td>
+          <td>{{ score_cell(e.geo) }}</td>
+          <td>{{ score_cell(e.seo) }}</td>
+          <td dir="{{ e.dir }}">{% if e.first %}{{ e.first }}{% if e.first_demo %} <span class="demo-tag demo-tag--small">{{ t('sample_short') }}</span>{% endif %}{% else %}{{ t('nothing_urgent') }}{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</main>
+<footer class="export-foot">
+  <div class="wrap"><p class="muted">{{ tl('f_exported', date=exported) }}. {{ t('footer_poc') }}</p></div>
+</footer>
+</body>
+</html>

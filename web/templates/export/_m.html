@@ -1,0 +1,87 @@
+{# Macros for the exported report (web/export_report.py). Import "with context": they use t(). #}
+{% macro code(snip) %}
+<details class="code-box">
+  <summary>{{ snip.label }}</summary>
+  <div class="code">
+    <div class="code-bar" dir="ltr">
+      <span></span>
+      <button type="button" class="btn-copy" data-copy data-done="{{ t('copied') }}" hidden>{{ t('copy') }}</button>
+    </div>
+    <pre dir="{{ 'rtl' if snip.dir == 'rtl' else 'ltr' }}" tabindex="0"><code>{{ snip.code }}</code></pre>
+  </div>
+</details>
+{% endmacro %}
+
+{% macro score_card(title, s) %}
+<div class="score score--{{ s.band }}">
+  <svg class="ring" viewBox="0 0 120 120" role="img"
+       aria-label="{{ title }}: {{ s.score if s.score is not none else t('na_title') }}">
+    <circle class="ring-track" cx="60" cy="60" r="52" fill="none" stroke-width="12"></circle>
+    {% if s.score is not none %}
+    <circle class="ring-value" cx="60" cy="60" r="52" fill="none" stroke-width="12" stroke-linecap="round"
+            stroke-dasharray="{{ '%.1f' % (s.score * 3.2673) }} 326.73" transform="rotate(-90 60 60)"></circle>
+    {% endif %}
+    <text x="60" y="58" text-anchor="middle" class="ring-num">{{ s.score if s.score is not none else '–' }}</text>
+    <text x="60" y="80" text-anchor="middle" class="ring-sub">{{ t('out_of') if s.score is not none else '' }}</text>
+  </svg>
+  <div class="score-text">
+    <h2>{{ title }}</h2>
+    {% if s.band_word %}
+    <p class="verdict"><strong>{{ s.band_word }}</strong> — {{ s.text }}</p>
+    {% else %}
+    <p class="verdict"><strong>{{ s.text }}</strong></p>
+    {% if s.detail %}<p class="small">{{ s.detail }}</p>{% endif %}
+    {% endif %}
+  </div>
+</div>
+{% endmacro %}
+
+{% macro state_note(sec) %}
+{% if sec.status != 'done' %}
+<p class="soon"><span class="tag">{{ sec.status_label }}</span> {{ sec.message }}</p>
+{% endif %}
+{% endmacro %}
+
+{% macro counts(c) %}
+<p class="tags counts">
+  {% if c.fail %}<span class="tag tag--high">{{ t('cnt_fail', n=c.fail) }}</span>{% endif %}
+  {% if c.warn %}<span class="tag tag--medium">{{ t('cnt_warn', n=c.warn) }}</span>{% endif %}
+  {% if c.pass %}<span class="tag tag--low">{{ t('cnt_pass', n=c.pass) }}</span>{% endif %}
+  {% if c.unknown %}<span class="tag">{{ t('cnt_unknown', n=c.unknown) }}</span>{% endif %}
+  {% if c.info %}<span class="tag">{{ t('cnt_info', n=c.info) }}</span>{% endif %}
+</p>
+{% endmacro %}
+
+{% macro check_row(c) %}
+<li class="row row--{{ c.status }}{% if c.less %} row--less{% endif %}">
+  <span class="badge badge--{{ c.status }}" title="{{ c.status_label }}">{{ c.icon }}</span>
+  <div class="row-text">
+    <span class="row-title">{{ c.title }}</span>
+    {% if c.line %}<span class="row-line">{{ c.line }}</span>{% endif %}
+  </div>
+</li>
+{% endmacro %}
+
+{% macro insight(i) %}
+<li class="fix{% if i.demo %} fix--demo{% endif %}">
+  <h3>{{ i.title }}</h3>
+  <p class="tags">
+    {% if i.impact %}<span class="tag tag--{{ i.impact }}">{{ i.impact_label }}</span>{% endif %}
+    {% if i.effort %}<span class="tag">{{ i.effort_label }}</span>{% endif %}
+    <span class="tag tag--src">{{ i.source_label }}</span>
+    {% if i.optional %}<span class="tag">{{ t('optional_tag') }}</span>{% endif %}
+    {% if i.demo %}<span class="demo-tag demo-tag--small">{{ t('sample_tag') }}</span>{% endif %}
+  </p>
+  {% if i.why %}<p class="why">{{ i.why }}</p>{% endif %}
+  {% if i.evidence %}<p class="found small"><strong>{{ t('found_label') }}:</strong> <span>{{ i.evidence }}</span></p>{% endif %}
+  {% if i.how or i.where %}
+  <div class="todo">
+    <p class="todo-title"><strong>{{ t('how_label') }}</strong></p>
+    {% if i.how %}<p>{{ i.how }}</p>{% endif %}
+    {% if i.where %}<ol class="steps-list">{% for w in i.where %}<li>{{ w }}</li>{% endfor %}</ol>{% endif %}
+  </div>
+  {% endif %}
+  {% if i.snippet %}{{ code(i.snippet) }}{% endif %}
+  {% if i.related %}<p class="small muted">{{ t('related_label') }}: {{ i.related|join(', ') }}</p>{% endif %}
+</li>
+{% endmacro %}
