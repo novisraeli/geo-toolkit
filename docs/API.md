@@ -245,7 +245,10 @@ own}]`), `questions` (`[{type: discovery|brand, text}]`), `answers` (each questi
 
 **`sections.ai_plan`** (an AI-written plan from the whole analysis, by `geo_ai_plan.py`): `demo`,
 `lang`, `summary`, `steps` (`[{title, why, how, effort}]`, 3-5), `quick_wins` (2-3 strings), `model`,
-`cost_usd`.
+`cost_usd`. The plan is built only from `insights`, plus general basics when there are fewer than 3. When
+`sections.geo.problem` is set (the site couldn't be read, or is a placeholder) there are no general basics
+about the site's text, so `steps` can be 1-2; general advice about the phone is left out when no phone was
+found (`business.phone` is null).
 
 ## What is demo data
 

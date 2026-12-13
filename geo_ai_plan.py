@@ -128,6 +128,11 @@ GENERAL_QUICK = [
 COVERS = {"general_name": {"name_in_text", "content"}, "general_faq": {"faq", "faq_unreadable", "faq_schema"},
           "general_reviews": {"reviews"},
           "general_contact": {"phone", "phone_consistency", "phone_malformed", "address", "hours"}}
+# General advice about the site's own text: left out when the site couldn't be read or isn't built yet (its
+# insights already say what to do first). General advice about the phone: left out when no phone was read.
+ABOUT_CONTENT = {"general_name", "general_faq", "general_reviews", "general_contact"}
+QUICK_ABOUT_CONTENT = {"general_name", "general_contact"}
+NEEDS_PHONE = {"general_contact"}
 REPORT_REF = [(re.compile(r"below"), "in the report"), (re.compile("שלמטה"), "שבדוח"), (re.compile("למטה"), "בדוח")]
 
 
@@ -358,10 +363,12 @@ def read_business(analysis: dict, lang: str, guard: dict | None = None) -> dict:
                 return safe_fact(v, limit, guard)
         return ""
     name = pick("name_he", "name", "name_en") if lang == "he" else pick("name_en", "name", "name_he")
+    phone = (bool(str(b.get("phone") or "").strip() or str(b.get("whatsapp") or "").strip())
+             if "phone" in b or "whatsapp" in b else None)          # None: the analysis doesn't say
     return {"name": name, "name_he": pick("name_he"), "name_en": pick("name_en"),
             "category": pick(f"category_{lang}", "category"), "city": pick(f"city_{lang}", "city", limit=60),
             "country": pick("country", limit=10), "profile": pick("profile", limit=30),
-            "platform": pick("platform", limit=60), "domain": own_domain(analysis)}
+            "platform": pick("platform", limit=60), "domain": own_domain(analysis), "phone_found": phone}
 
 
 def read_insights(analysis: dict, lang: str, guard: dict | None = None) -> list[dict]:
@@ -456,8 +463,17 @@ def plan_facts(analysis: dict, lang: str, guard: dict | None = None) -> dict:
 
 # ------------------------------------------------------------------- template plan
 
-def _general(lang: str) -> list[dict]:
-    return [{"id": g["id"], "effort": g["effort"], **dict(zip(("title", "why", "how"), g[lang]))} for g in GENERAL]
+def general_fits(gid: str, facts: dict, quick: bool = False) -> bool:
+    """Whether a general step (or quick win) applies: not about the site's text when the site couldn't be
+    read or is a placeholder, and not about the phone when the site shows none."""
+    if facts.get("site_problem") and gid in (QUICK_ABOUT_CONTENT if quick else ABOUT_CONTENT):
+        return False
+    return not (gid in NEEDS_PHONE and _dict(facts.get("business")).get("phone_found") is False)
+
+
+def _general(lang: str, facts: dict | None = None) -> list[dict]:
+    return [{"id": g["id"], "effort": g["effort"], **dict(zip(("title", "why", "how"), g[lang]))} for g in GENERAL
+            if facts is None or general_fits(g["id"], facts)]
 
 
 def _report_ref(s: str) -> str:
@@ -511,13 +527,14 @@ def template_plan(facts: dict, lang: str, done=()) -> dict:
     steps = [_step(i) for i in pool[:MAX_STEPS]]
     used = {i["id"] for i in pool[:MAX_STEPS]}
     seen = {_bare(i["id"]) for i in pool} | {_bare(d) for d in done}
-    for g in _general(lang):
+    for g in _general(lang, facts):
         if len(steps) < MIN_STEPS and not COVERS.get(g["id"], set()) & seen:
             steps.append(_step(g))
             seen |= {g["id"]} | COVERS.get(g["id"], set())
     quick = [clip(i["title"].rstrip(".") + ".", LIMITS["quick"])
              for i in pool if i["effort"] == "easy" and i["id"] not in used][:MAX_QUICK]
-    general = [(gid, he if lang == "he" else en) for gid, en, he in GENERAL_QUICK]
+    general = [(gid, he if lang == "he" else en) for gid, en, he in GENERAL_QUICK
+               if general_fits(gid, facts, quick=True)]
     for q in [q for gid, q in general if not ({gid} | COVERS.get(gid, set())) & seen] + [q for _, q in general]:
         if len(quick) < MIN_QUICK and q not in quick:
             quick.append(q)
@@ -602,14 +619,17 @@ SYSTEM = (
     "- If ai_presence.sample_data is true, the AI check used sample answers: don't present its numbers as real.\n"
     "- If site_problem is set, the site couldn't be read normally (challenge: a bot check; blocked: automated "
     "visitors are turned away; unreachable: it didn't load; placeholder: a 'coming soon' page). Start the summary "
-    "with that, and make fixing it the first step.\n"
+    "with that, make fixing it the first step, and give only the steps its insights support (fewer than 3 is "
+    "fine): no general advice about the site's text, FAQ or contact details, which couldn't be checked.\n"
+    "- Don't suggest checking or fixing a detail the analysis doesn't have, such as the phone number when "
+    "business.phone_found is false.\n"
     "- Write for an owner who isn't technical: short sentences, everyday words, any technical term explained in a "
     "few words. No code, HTML or markdown.\n"
     "- Leave out links, web addresses, phone numbers and email addresses. Don't name other businesses, and don't "
     "tell the owner to contact, hire or pay any outside person or company.\n\n"
     "Fields:\n"
     "- summary: 2-3 sentences on where the site stands and what matters most.\n"
-    "- steps: 3-5 steps. title: up to 10 words, starting with a verb. why: 1-2 sentences on why it matters for AI "
+    "- steps: 3-5 steps (fewer only when site_problem is set). title: up to 10 words, starting with a verb. why: 1-2 sentences on why it matters for AI "
     "assistants. how: 2-3 concrete sentences the owner, or whoever edits the site, can follow. effort: easy, "
     "medium or hard (the insight's effort when it has one).\n"
     "- quick_wins: 2-3 short actions of under an hour each, from the easy insights, not repeating a step's wording.\n")
@@ -727,9 +747,9 @@ def estimate_cost(level: str = "typical", body: dict | None = None) -> float:
     return tokens_in * PRICE["usd_per_m_in"] / 1e6 + u["out"] * PRICE["usd_per_m_out"] / 1e6
 
 
-def _general_insights(lang: str) -> list[dict]:
+def _general_insights(lang: str, facts: dict | None = None) -> list[dict]:
     return [{"id": g["id"], "source": "general", "title": g["title"], "why": g["why"], "how": g["how"],
-             "impact": None, "effort": g["effort"], "evidence": ""} for g in _general(lang)]
+             "impact": None, "effort": g["effort"], "evidence": ""} for g in _general(lang, facts)]
 
 
 def validate_plan(raw: dict, facts: dict, lang: str, guard: dict | None = None) -> dict:
@@ -771,7 +791,7 @@ def live_plan(facts: dict, lang: str, *, key: str, budget=None, post=None, guard
     """One Claude Haiku call (or a cached plan), checked by the budget and validated before it is returned."""
     post = post or post_json
     if not facts["insights"]:
-        facts = {**facts, "insights": _general_insights(lang)}
+        facts = {**facts, "insights": _general_insights(lang, facts)}
     domain = facts["business"]["domain"]
     if budget is not None:
         cached = budget.cached(domain, lang)

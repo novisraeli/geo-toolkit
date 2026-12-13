@@ -670,3 +670,54 @@ def test_bare_http_and_https_in_the_mixed_content_fix_survive_the_link_filter(la
     assert plan.safe_fact("Fix http://evil.example.com/x.jpg and http:///evil.example.com", 200, guard).count(
         plan.PLACEHOLDER[lang]["link"]) == 2
     assert plan.safe_fact("Fix http://flowrite.test/x.jpg", 200, guard) == "Fix http://flowrite.test/x.jpg"
+
+
+GENERAL_CONTENT = ("Say clearly who you are", "FAQ", "phone", "לכתוב בבירור מי אתם", "שאלות", "טלפון")
+
+
+def problem_analysis(kind: str, lang: str, phone=None) -> dict:
+    """Live: pacificcrest (placeholder), firestorm and mtdunn (unreadable) plans were padded with 'Say clearly who
+    you are', 'Add an FAQ page' and 'Check that your phone number is the same on every page' (no phone read)."""
+    item = ({"id": "geo:publish_site", "title": "Publish your real website", "why": "There's nothing to read yet.",
+             "how": "Replace the coming-soon page with your site.", "effort": "hard"} if kind == "placeholder" else
+            {"id": "geo:crawler_view", "title": "Let AI search crawlers through", "why": "They can't read it.",
+             "how": "Allow them in your firewall.", "effort": "medium"})
+    if lang == "he":
+        item.update(title="לפרסם את האתר האמיתי", why="אין עדיין מה לקרוא.", how="החליפו את הדף הזמני באתר.")
+    return {"business": {"name": None, "domain": "pacificcrest.test", "phone": phone},
+            "scores": {"geo": None, "seo": None},
+            "sections": {"geo": {"status": "done", "problem": {"kind": kind, "message": "Launching soon."}}},
+            "insights": [{**item, "source": "geo", "impact": "high", "priority": 1, "status": "fail", "demo": False}]}
+
+
+@pytest.mark.parametrize("lang", ["he", "en"])
+@pytest.mark.parametrize("kind", ["placeholder", "challenge", "unreachable"])
+def test_plan_for_a_site_with_a_problem_has_only_its_own_steps(kind, lang):
+    out = plan.generate_plan(problem_analysis(kind, lang), lang=lang, mode="demo")
+    assert out["status"] == "done" and len(out["steps"]) == 1
+    text = all_text(out)
+    assert not any(w in text for w in GENERAL_CONTENT), text
+    assert len(out["quick_wins"]) == plan.MIN_QUICK              # off-site basics: Google reviews, ask an AI
+
+
+def test_live_plan_for_a_site_with_a_problem_gets_no_general_content_advice():
+    facts = plan.plan_facts({**problem_analysis("placeholder", "en"), "insights": []}, "en")
+    assert facts["business"]["phone_found"] is False and facts["site_problem"] == "placeholder"
+    assert [g["id"] for g in plan._general_insights("en", facts)] == []
+    raw = {"summary": "Your site isn't live yet.", "quick_wins": [],
+           "steps": [{"based_on": "geo:publish_site", "title": "Publish your site", "why": "Nothing to read.",
+                      "how": "Replace the coming-soon page.", "effort": "hard"}]}
+    facts = plan.plan_facts(problem_analysis("placeholder", "en"), "en")
+    out = plan.validate_plan(raw, facts, "en", plan.make_guard(problem_analysis("placeholder", "en"), "en"))
+    assert len(out["steps"]) == 1 and not any(w in all_text({**out, "steps": []}) for w in GENERAL_CONTENT)
+    assert '"phone_found": false' in plan.data_block(facts) and "phone_found is false" in plan.SYSTEM
+
+
+@pytest.mark.parametrize("phone, shown", [(None, False), ("", False), ("08-9985555", True)])
+def test_phone_quick_win_only_when_the_site_shows_a_phone(phone, shown):
+    a = {"business": {"name": "Flowrite", "domain": "flowrite.test", "phone": phone}, "scores": {"geo": 90},
+         "insights": []}
+    out = plan.generate_plan(a, lang="en", mode="demo")
+    check_shape(out)
+    assert ("Check that your phone number is the same on every page." in out["quick_wins"]) is shown
+    assert ("general_contact" in [g["id"] for g in plan._general("en", plan.plan_facts(a, "en"))]) is shown
