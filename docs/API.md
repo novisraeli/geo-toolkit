@@ -174,6 +174,14 @@ geo before ai_presence before seo, then each source's own order. Example: a high
 scores 3.0, the same SEO fix 2.1, a medium-impact easy SEO fix 1.4, a high-impact hard AI-presence
 takeaway 0.945.
 
+**Placeholder sites.** When the homepage is a "coming soon" placeholder (`sections.geo.problem.kind` is
+`placeholder`), the list starts with `geo:publish_site` ("Publish your real website", effort `hard`: its
+`how` lists what the real site should say), whatever its score. After it come only the fixes that will still
+matter once the site is live (`geo:crawlers` / `geo:noindex` for robots.txt, `geo:crawler_view` for a
+firewall, `geo:https`) and any AI-presence takeaways. Advice about the page's content (schema.org, hours,
+phone, titles, the SEO checks ...) is left out rather than marked optional: it would describe the placeholder,
+not the business, and a JSON-LD snippet would name the domain. The full checks stay in `sections`.
+
 **Dedupe.** Some problems show up in both audits. When a GEO fix and an SEO check report the same
 thing, the GEO insight stays (it has the snippet and the steps), takes the higher of the two impacts,
 and lists the SEO check in `related`: title / description (`geo:meta` covers `seo:title`,

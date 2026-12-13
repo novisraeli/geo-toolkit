@@ -1190,6 +1190,22 @@ def test_e2e_placeholder():
     assert st["sitemap"] == "warn"
 
 
+def test_placeholder_gets_publish_your_site_first_and_no_content_advice():
+    """Live: pacificcrestplumbing.com ('Launching Soon' on GoDaddy) got schema, hours and phone fixes, and a
+    JSON-LD snippet naming the business by its domain."""
+    r, _ = run("placeholder")
+    assert [f.id for f in r.fixes] == ["publish_site"]
+    pub = r.fixes[0]
+    assert pub.title == "Publish your real website" and pub.status == "fail" and pub.check_id == "content"
+    assert "opening hours" in pub.how and "שעות פתיחה" in pub.he["how"]
+    assert not any(f.snippet_type == "json-ld" for f in r.fixes) and not check(r, "schema").snippet
+    assert r.business["name"] == ""                  # its title is just the web address
+    # what will still matter after launch is kept, after publish_site: here a robots.txt that blocks AI search
+    blocked, _ = run("placeholder", routes={"https://placeholder.test/robots.txt": {
+        "body": "User-agent: OAI-SearchBot\nDisallow: /\n", "headers": {"Content-Type": "text/plain"}}})
+    assert [f.id for f in blocked.fixes] == ["publish_site", "crawlers"]
+
+
 def test_e2e_subpage_redirecting_to_another_domain_is_not_counted():
     r, _ = run("offsite_redirect")
     st = statuses(r)

@@ -380,6 +380,25 @@ def test_unreadable_site_has_no_geo_score(tmp_path, real):
     assert a["sections"]["geo"]["problem"] == {"kind": "challenge", "message": "Your homepage shows a bot-check page."}
 
 
+def test_placeholder_site_leads_with_publish_your_site(tmp_path, real):
+    """Live: pacificcrestplumbing.com ('Launching Soon') got schema, hours and phone as its top 5."""
+    import geo_fixes as F
+    from web.engine import plain
+    result = copy.deepcopy(real["result"])
+    result["geo"]["problem"] = {"kind": "placeholder", "message": "Your homepage is a placeholder page.",
+                                "message_he": "דף הבית שלכם הוא דף זמני."}
+    result["geo"]["fixes"] = [plain(F.make_fix("crawlers", "crawlers", 12, "fail")),     # ranks higher on its own
+                              plain(F.make_fix("publish_site", "content", 9, "fail"))]
+    client, _ = make_client(tmp_path, FakeEngine({"result": result, "ai": real["ai"]}))
+    aid = wait(client, post(client).json()["id"])["id"]
+    for lang in ("en", "he"):
+        items = client.get(f"/api/v1/analyses/{aid}", params={"lang": lang}).json()["insights"]
+        assert [i["id"] for i in items] == ["geo:publish_site", "geo:crawlers"], lang   # no SEO advice on a placeholder
+        assert items[0]["priority"] == 1 and items[0]["title"] == (
+            "Publish your real website" if lang == "en" else "לפרסם את האתר האמיתי שלכם")
+        assert not any((i["snippet"] or {}).get("type") == "json-ld" for i in items)
+
+
 def test_city_follows_the_response_language(tmp_path, real):
     client, _ = make_client(tmp_path, FakeEngine(real))
     aid = wait(client, post(client).json()["id"])["id"]

@@ -2288,7 +2288,8 @@ def check_schema(ctx: Context) -> Check:
               "openingHours|openingHoursSpecification": "opening hours"}
     if "hours" in ctx.profile.less:
         needed.pop("openingHours|openingHoursSpecification")
-    snippet = build_schema_snippet(ctx)
+    # No business JSON-LD from a placeholder page: it would describe the domain, not the business.
+    snippet = "" if ctx.problem and ctx.problem["kind"] == "placeholder" else build_schema_snippet(ctx)
     invalid_note = f" {sd.invalid} block(s) of structured data have errors." if sd.invalid else ""
     invalid_he = f" ב-{sd.invalid} מקטעים של נתונים מובנים יש שגיאות." if sd.invalid else ""
     why = ("Labeled data lets AI tools read your name, address, phone and hours without guessing.",
@@ -2596,6 +2597,13 @@ def is_logo(img: Tag) -> bool:
 WEB_ADDRESS = "web address"      # business_names() source: the bare label from the domain, not a real name
 
 
+def is_web_address(ctx: Context, text: str) -> bool:
+    """'www.example.co.il', 'https://x.com/' or this site's own host name: an address, not a business name."""
+    host = host_of(ctx.home.url if ctx.home else ctx.snap.requested_url)
+    t = text.strip().lower().rstrip("/")
+    return bool(URLISH_RE.fullmatch(t)) or (bool(host) and t.removeprefix("www.") == host.removeprefix("www."))
+
+
 def site_spelling(ctx: Context, label: str) -> str:
     """How the site itself writes a domain label in readable text: 'tellerbakery' -> 'Teller Bakery' when a
     title, heading, image alt or the page text has it with a capital letter. '' when it doesn't."""
@@ -2633,7 +2641,7 @@ def business_names(ctx: Context) -> dict[str, tuple[str, str]]:
         for text, src in cands:
             # Some sites (WordPress SEO plugins) store 'עו\"ד' with a stray backslash; a name cut there is 'עו'.
             text = re.sub(r"\\+([\"'׳״])", r"\1", (text or "")).strip()
-            if not text or GENERIC_NAME_RE.match(text) or URLISH_RE.fullmatch(text):
+            if not text or GENERIC_NAME_RE.match(text) or is_web_address(ctx, text):
                 continue
             for lang, rx in (("he", _HEB_RUN), ("en", _LATIN_RUN)):
                 m = rx.search(text)
@@ -3504,7 +3512,9 @@ def extract_facts(ctx: Context) -> F.BusinessFacts:
         names = real_names(ctx)
         other = "en" if lang == "he" else "he"
         primary = names.get(lang) or names.get(other)
-        name = primary[0] if primary else (guess_business_name(ctx.home) if ctx.home else "")
+        guess = guess_business_name(ctx.home).strip() if ctx.home else ""
+        # A title that is just the web address ('pacificcrestplumbing.com', a placeholder's) is not a name.
+        name = primary[0] if primary else ("" if is_web_address(ctx, guess) else guess)
         alt = names[other][0] if other in names and names[other][0] != name else ""
         items, merged = business_items(ctx)
         hits = collect_phone_hits(ctx)
@@ -3751,9 +3761,17 @@ def suggest_robots(ctx: Context) -> F.RobotsSuggestion:
     return F.merge_robots(existing, list(SEARCH_CRAWLERS), paths, robots_allows, sitemap, list(TRAINING_CRAWLERS))
 
 
+# On a placeholder ('Launching Soon') homepage only these fixes still apply: they're about the domain and
+# hosting and will matter after launch. Advice on the page's content (schema, hours, phone, titles ...)
+# would describe the placeholder, not the business, so it's left out; 'publish_site' lists it instead.
+PLACEHOLDER_FIXES = {"publish_site", "crawlers", "noindex", "crawler_view", "https"}
+
+
 def build_fixes(ctx: Context, checks: list[Check], platform: F.Platform) -> list[F.Fix]:
     """One fix per non-passing scored check (plus optional extras), with a ready-to-paste snippet where
-    we can write one, ranked by impact x ease. Impact = the score points the fix is worth."""
+    we can write one, ranked by impact x ease. Impact = the score points the fix is worth. A placeholder
+    homepage gets 'publish_site' first and only the fixes in PLACEHOLDER_FIXES after it."""
+    placeholder = bool(ctx.problem) and ctx.problem["kind"] == "placeholder"
     facts = extract_facts(ctx)
     lang = facts.lang
     total = sum(c.weight for c in checks if c.weight and c.status in POINTS) or 1
@@ -3777,6 +3795,8 @@ def build_fixes(ctx: Context, checks: list[Check], platform: F.Platform) -> list
                                 "they are: whether AI companies may train on your site is your choice.")
         elif c.id == "crawler_view":
             kw = {"where_to_put": where("firewall")}
+        elif c.id == "content" and placeholder:
+            fid = "publish_site"
         elif c.id == "content":
             kw["effort"] = "medium" if c.status == "warn" else "hard"
         elif c.id == "schema":
@@ -3818,6 +3838,9 @@ def build_fixes(ctx: Context, checks: list[Check], platform: F.Platform) -> list
     if ctx.snap.llms_found is False and ctx.home is not None and not ctx.problem:
         fixes.append(F.make_fix("llms", "llms", 0, "optional", snippet=F.llms_txt(facts), snippet_type="llms.txt",
                                 snippet_lang=lang, where_to_put=where("llms")))
+    if placeholder:
+        ranked = F.rank_fixes([f for f in fixes if f.id in PLACEHOLDER_FIXES])
+        return sorted(ranked, key=lambda f: f.id != "publish_site")       # stable: the rest keep their order
     return F.rank_fixes(fixes)
 
 

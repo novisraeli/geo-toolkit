@@ -654,6 +654,21 @@ FIX_TEXT = {
         ("להוסיף טקסט קריא לעמוד הבית",
          "רוב סורקי הבינה המלאכותית לא מריצים JavaScript. בלי טקסט קריא אין להם כמעט מה לומר עליכם.",
          "הוסיפו כמה פסקאות: מה אתם עושים, למי ואיפה.")),
+    "publish_site": ("hard",
+        ("Publish your real website",
+         "Your homepage is still a 'coming soon' placeholder. AI assistants can only describe and recommend what's "
+         "written on your site, so for now they have nothing to go on.",
+         "Replace the placeholder with a real homepage; even a simple one-page site is a good start. Write: your "
+         "business name; what you do, in plain words; the services or products you offer; the city or area you "
+         "serve; your phone number (as a tap-to-call link) and address; your opening hours; and a few questions "
+         "customers often ask, with short answers. Run this check again once it's live, and we'll check the details."),
+        ("לפרסם את האתר האמיתי שלכם",
+         "דף הבית שלכם הוא עדיין דף זמני ('בקרוב'). עוזרי AI יכולים לתאר ולהמליץ רק על מה שכתוב באתר, ולכן כרגע "
+         "אין להם על מה להתבסס.",
+         "החליפו את הדף הזמני בדף בית אמיתי; גם אתר פשוט של עמוד אחד הוא התחלה טובה. כתבו: את שם העסק; מה אתם "
+         "עושים, במילים פשוטות; השירותים או המוצרים שאתם מציעים; העיר או האזור שבו אתם עובדים; מספר טלפון "
+         "(כקישור חיוג) וכתובת; שעות פתיחה; וכמה שאלות שלקוחות שואלים הרבה, עם תשובות קצרות. הריצו את הבדיקה "
+         "שוב אחרי שהאתר עולה, ואז נבדוק את הפרטים.")),
     "schema": ("easy",
         ("Describe your business in code AI tools read (schema.org)",
          "Structured data gives AI tools your name, address, phone and hours without guessing.",

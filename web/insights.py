@@ -13,7 +13,10 @@ Sorted by rank_score, except that items built from sample data (demo: true) come
 item and optional items after the others; ties: higher impact, then geo > ai_presence > seo, then the
 source's own order. priority = position, 1 = do first.
 Dedupe: when a GEO fix and an SEO check report the same problem (OVERLAPS), the GEO item stays (it
-has the snippet and the steps), takes the higher impact, and lists the SEO check in `related`."""
+has the snippet and the steps), takes the higher impact, and lists the SEO check in `related`.
+Placeholder homepage ('Launching Soon'): geo:publish_site comes first, and the SEO items are left out
+(they'd be about the placeholder page, not the business); geo_audit already keeps only the GEO fixes
+that will still matter after launch."""
 
 from __future__ import annotations
 
@@ -30,6 +33,7 @@ OVERLAPS = {"meta": ("title", "meta_description"), "links": ("links",), "heading
             "schema": ("structured_data",), "content": ("thin_content",), "noindex": ("robots_meta",)}
 SEO_WHERE = {"title": "meta", "meta_description": "meta", "robots_meta": "noindex"}
 MAX_EVIDENCE = 300
+LEAD = {"geo:publish_site"}          # always first: nothing else helps until it's done
 
 
 def _num(v) -> float:
@@ -135,8 +139,8 @@ def dedupe(geo: list[dict], seo: list[dict]) -> list[dict]:
 def rank(items: list[dict]) -> list[dict]:
     for i in items:
         i["rank_score"] = round(IMPACT[i["impact"]] * EASE[i["effort"]] * SOURCE[i["source"]], 3)
-    items.sort(key=lambda i: (bool(i.get("demo")), i["status"] == "optional", -i["rank_score"], -IMPACT[i["impact"]],
-                              SOURCE_ORDER[i["source"]], i.get("_order", 0), i["id"]))
+    items.sort(key=lambda i: (i["id"] not in LEAD, bool(i.get("demo")), i["status"] == "optional", -i["rank_score"],
+                              -IMPACT[i["impact"]], SOURCE_ORDER[i["source"]], i.get("_order", 0), i["id"]))
     for n, i in enumerate(items, 1):
         i["priority"] = n
         i.pop("_order", None)
@@ -144,6 +148,6 @@ def rank(items: list[dict]) -> list[dict]:
     return items
 
 
-def merge(geo: list[dict], seo: list[dict], ai: list[dict]) -> list[dict]:
-    seo = dedupe(geo, seo)
+def merge(geo: list[dict], seo: list[dict], ai: list[dict], *, placeholder: bool = False) -> list[dict]:
+    seo = [] if placeholder else dedupe(geo, seo)
     return rank(geo + seo + ai)

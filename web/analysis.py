@@ -107,10 +107,12 @@ def build_analysis(job: dict, row: dict | None, ai_row: dict | None, lang: str, 
 
     geo_ok, seo_ok, ai_ok = (sections[k]["status"] == "done" for k in ("geo", "seo", "ai_presence"))
     ai_res = (ai_row or {}).get("result") if ai_ok else None
+    problem = (result.get("geo") or {}).get("problem")
     insights = merge(geo_items(result.get("geo") or {}, lang) if geo_ok else [],
                      seo_items(S.seo_part(result, lang).get("checks") or [], lang,
                                (result.get("geo") or {}).get("platform")) if seo_ok else [],
-                     ai_items(ai_res, lang, result.get("business")) if ai_ok else [])
+                     ai_items(ai_res, lang, result.get("business")) if ai_ok else [],
+                     placeholder=isinstance(problem, dict) and problem.get("kind") == "placeholder")
     ai = sections["ai_presence"]
     out = {
         "id": job["id"], "status": status, "lang": lang,

@@ -21,6 +21,7 @@ from .recording import RecordingSession
 log = logging.getLogger("geo_web.engine")
 _DEFAULT = object()
 HEBREW = re.compile(r"[א-ת]")
+DOMAIN_LIKE = re.compile(r"(?:https?://)?(?:www\.)?[\w-]+(?:\.[\w-]+)+/?", re.I)
 BUSINESS_FIELDS = ("name", "name_he", "name_en", "domain", "category_he", "category_en", "city", "city_he", "city_en",
                    "country", "phone", "email", "profile")
 
@@ -207,7 +208,8 @@ class Engine:
         if (not out["name"] and not unreadable and getattr(snap, "home", None) is not None
                 and hasattr(ga, "guess_business_name")):
             try:
-                out["name"] = (ga.guess_business_name(snap.home) or "")[:120]
+                guess = (ga.guess_business_name(snap.home) or "").strip()
+                out["name"] = "" if DOMAIN_LIKE.fullmatch(guess) else guess[:120]     # 'example.com' isn't a name
             except Exception:  # noqa: BLE001
                 pass
         for k in ("aliases", "products_he", "products_en"):
