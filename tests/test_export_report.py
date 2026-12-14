@@ -548,3 +548,99 @@ def test_business_card_says_what_is_missing_and_names_the_platform_once():
     running = example("en")
     running["status"] = "running"
     assert "Not found on your site" not in body(render(running))
+
+
+@pytest.mark.parametrize("lang", ["he", "en"])
+def test_explainer_glossary_and_next_steps_come_after_what_to_do(lang):
+    a = example(lang)
+    T = ex.TEXT[lang]
+    page = body(render(a))
+    assert f"<summary>{T['explain_title']}</summary>" in page and T["explain_2"] in page
+    glossary = page.split('id="sec-glossary"', 1)[1].split("</section>", 1)[0]
+    for term in ("GEO", "SEO", "schema.org", "robots.txt", "Core Web Vitals"):
+        assert f'<bdi dir="ltr">{term}</bdi>' in glossary
+    assert T["g_crawler"] in glossary and esc(T["g_robots"]) in glossary
+    nxt = page.split('id="sec-next"', 1)[1].split("</section>", 1)[0]
+    first = next(i for i in a["insights"] if not i["demo"])
+    assert esc(first["title"]) in nxt
+    assert '<bdi dir="ltr">demo-bakery.co.il</bdi>' in nxt and f'<bdi dir="ltr">{ex.fmt_date(a["created_at"])}</bdi>' in nxt
+    assert f'<bdi dir="ltr">{a["meta"]["result_version"]}</bdi>' in page.split('class="export-foot"', 1)[1]
+    # the busy owner still sees the scores and what to do first before any of the detail
+    order = ['class="scores"', 'class="card explain"', 'id="fixes-title"', 'id="sec-crawlers"', 'id="sec-checked"',
+             'id="sec-speed"', 'id="sec-ai"', 'id="sec-plan"', 'id="sec-glossary"', 'id="sec-next"']
+    assert [page.index(x) for x in order] == sorted(page.index(x) for x in order)
+    assert '<details class="why-score">' in page and "<details open" not in page     # detail starts folded
+
+
+def test_new_parts_escape_site_text_and_show_no_codes():
+    a = example("en")
+    geo = a["sections"]["geo"]["checks"]
+    view = next(c for c in geo if c["id"] == "crawler_view")
+    view.update(status="fail", found=EVIL, fix=EVIL_ATTR)
+    geo[0].update(why=EVIL, fix=EVIL_ATTR, note=EVIL, title=EVIL)
+    seo_sd = next(c for c in a["sections"]["seo"]["checks"] if c["id"] == "structured_data")
+    seo_sd.update(found=EVIL, title=EVIL_ATTR)
+    a["sections"]["geo"]["crawlers"][1].update(purpose=EVIL, note=EVIL_ATTR)
+    a["business"]["platform"] = {"id": "wordpress", "name": EVIL, "seo_plugin": EVIL_ATTR}
+    a["meta"]["result_version"] = EVIL
+    html = render(a)
+    assert_standalone(html)
+    assert EVIL not in html and EVIL_ATTR not in html and html.count("<script") == 1
+    # ids and codes never show: plugin / platform ids, the AI question type
+    b = example("en")
+    b["business"]["platform"] = {"id": "wordpress", "name": "WordPress + Rank Math", "seo_plugin": "rankmath"}
+    text = visible(render(b))
+    assert not internal_ids(b, text), internal_ids(b, text)
+    assert not re.search(r"\b(?:rankmath|yoast|wordpress|discovery|crawler_view|structured_data)\b", text)
+
+
+def fake_export_md(monkeypatch) -> list:
+    """web.export_md as another agent writes it: render_markdown(analysis, *, lang=None) -> str."""
+    import sys
+    import types
+    calls: list = []
+
+    def render_markdown(analysis: dict, *, lang: str | None = None) -> str:
+        calls.append((analysis["lang"], lang))
+        return f"# {analysis['business']['domain']} ({analysis['lang']})\n"
+    fake = types.ModuleType("web.export_md")
+    fake.render_markdown = render_markdown
+    monkeypatch.setitem(sys.modules, "web.export_md", fake)
+    return calls
+
+
+def test_format_option_writes_markdown_through_export_md(tmp_path, monkeypatch, capsys):
+    calls = fake_export_md(monkeypatch)
+    src = tmp_path / "in"
+    src.mkdir()
+    for lang, path in EXAMPLES.items():
+        (src / f"bakery.{lang}.json").write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
+    out = tmp_path / "md"
+    assert ex.main([str(src), "--out", str(out), "--format", "md"]) == 0
+    assert sorted(p.name for p in out.iterdir()) == ["bakery.en.md", "bakery.he.md", "index.md"]
+    assert (out / "bakery.he.md").read_text(encoding="utf-8") == "# demo-bakery.co.il (he)\n"
+    assert calls == [("en", None), ("he", None)]
+    index = (out / "index.md").read_text(encoding="utf-8")
+    assert index.startswith("# דוחות GEO\n") and "[bakery.he.md](bakery.he.md)" in index
+    assert "[bakery.en.md](bakery.en.md)" in index and "מאפיית השקד (demo-bakery.co.il)" in index
+    assert "bakery.he.md" in capsys.readouterr().out
+    # both formats, --lang passed through; the default stays HTML only
+    out2 = tmp_path / "both"
+    assert ex.main([str(src), "--out", str(out2), "--format", "both", "--lang", "en"]) == 0
+    assert sorted(p.name for p in out2.iterdir()) == ["bakery.en.html", "bakery.en.md", "bakery.he.html",
+                                                       "bakery.he.md", "index.html", "index.md"]
+    assert calls[-1] == ("he", "en") and "1 report." not in (out2 / "index.md").read_text(encoding="utf-8")
+    out3 = tmp_path / "html"
+    assert ex.main([str(src / "bakery.en.json"), "--out", str(out3)]) == 0
+    assert sorted(p.name for p in out3.iterdir()) == ["bakery.en.html", "index.html"] and len(calls) == 4
+    assert "1 report. Click the site to open it." in (out3 / "index.html").read_text(encoding="utf-8")
+
+
+def test_format_md_without_export_md_says_so_and_writes_nothing(tmp_path, monkeypatch, capsys):
+    import sys
+    monkeypatch.setitem(sys.modules, "web.export_md", None)          # as if the module weren't there
+    out = tmp_path / "o"
+    assert ex.main([str(EXAMPLES["en"]), "--out", str(out), "--format", "md"]) == 2
+    err = capsys.readouterr().err
+    assert "web/export_md.py" in err and "--format html" in err and "Traceback" not in err
+    assert not out.exists()
