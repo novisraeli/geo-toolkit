@@ -3,6 +3,8 @@
     docs/openapi.json                 the OpenAPI schema of /api/v1 (tests fail when it's out of date)
     docs/example-analysis.he.json     a finished analysis of the bundled sample bakery (web/demo_site/),
     docs/example-analysis.en.json     with the AI presence check and the AI plan in demo mode
+    docs/example-analysis.he.md       the same analyses as Markdown for AI agents (web/export_md.py,
+    docs/example-analysis.en.md       what GET /api/v1/analyses/{id}?format=md returns)
 
 Run from the repo root:   .venv\\Scripts\\python.exe docs/build_docs.py   (add --openapi-only to skip the example)
 """
@@ -70,9 +72,12 @@ def main(argv: list[str]) -> None:
     write_json(DOCS / "openapi.json", openapi_schema())
     print("wrote docs/openapi.json")
     if "--openapi-only" not in argv:
+        from web.export_md import render_markdown
         for lang, data in example_analyses().items():
             write_json(DOCS / f"example-analysis.{lang}.json", data)
             print(f"wrote docs/example-analysis.{lang}.json ({len(data['insights'])} insights)")
+            (DOCS / f"example-analysis.{lang}.md").write_text(render_markdown(data), encoding="utf-8", newline="\n")
+            print(f"wrote docs/example-analysis.{lang}.md")
 
 
 if __name__ == "__main__":
