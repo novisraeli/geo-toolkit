@@ -8,15 +8,16 @@ import json
 import math
 import re
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from . import followups
 from .analysis import API_VERSION, INCLUDE_ALL, build_analysis
 from .api import JOB_ID_RE
+from .export_md import render_markdown
 from .i18n import t
 from .jobs import Busy
 from .schemas import Analysis, AnalysisCreate, AnalysisCreated, ErrorResponse, Health, Lang
@@ -26,6 +27,14 @@ from .v1_text import text
 
 DOCS_DIR = Path(__file__).resolve().parents[1] / "docs"
 ERRORS = {code: {"model": ErrorResponse} for code in (400, 401, 403, 404, 413, 415, 422, 429, 503)}
+MD_TYPES = ("text/markdown", "text/x-markdown")
+MD_RESPONSES = {
+    200: {"description": "The analysis as JSON; or, with `?format=md` or `Accept: text/markdown`, as Markdown for AI "
+                         "agents (YAML front matter, the ranked insights with snippets and 'Done when' checks, the "
+                         "checks, AI presence and AI plan; see docs/API.md)",
+          "content": {"text/markdown": {"schema": {"type": "string"}}}},
+    409: {"model": ErrorResponse, "description": "Markdown was asked for, but the analysis isn't finished yet "
+                                                 "(`analysis_not_ready`, with Retry-After)"}}
 
 
 class ApiError(Exception):
@@ -136,11 +145,50 @@ def _plan_start(c, include: tuple) -> dict:
     return {"status": "pending"} if c.engine.plan_available() else {"status": "skipped", "reason": "not_available"}
 
 
-@router.get("/analyses/{analysis_id}", response_model=Analysis, responses=ERRORS, summary="Get an analysis")
-def get_analysis(analysis_id: str, request: Request,
+@router.get("/analyses/{analysis_id}", response_model=Analysis, responses={**ERRORS, **MD_RESPONSES},
+            summary="Get an analysis")
+def get_analysis(analysis_id: str, request: Request, response: Response,
                  lang: Optional[Lang] = Query(None, description="Render the texts in this language "
-                                              "(default: the language it was created with)")):
-    """The whole analysis so far. Sections fill in as they finish; poll until `status` is done or error."""
+                                              "(default: the language it was created with)"),
+                 fmt: Optional[Literal["json", "md"]] = Query(
+                     None, alias="format", description="`md`: Markdown for AI agents (text/markdown), once the "
+                     "analysis is finished (409 before). Default: JSON, or Markdown when the Accept header prefers "
+                     "text/markdown")):
+    """The whole analysis so far. Sections fill in as they finish; poll until `status` is done or error.
+    `?format=md` (or `Accept: text/markdown`) returns the finished analysis as Markdown for AI agents."""
+    a = _analysis(analysis_id, request, lang)
+    response.headers["Vary"] = "Accept"
+    if not wants_markdown(fmt, request.headers.get("accept", "")):
+        return a
+    if a["status"] in ("queued", "running"):
+        raise ApiError(409, "analysis_not_ready", message(a["lang"], "analysis_not_ready"), retry_after=2)
+    data = Analysis.model_validate(a).model_dump(mode="json")          # exactly what the JSON response carries
+    return Response(render_markdown(data), media_type="text/markdown", headers={"Vary": "Accept"})
+
+
+def wants_markdown(fmt: str | None, accept: str) -> bool:
+    """?format= decides; else the Accept header: Markdown when it rates text/markdown higher than
+    application/json (or the same, listed first). Wildcards (*/*) mean JSON."""
+    if fmt:
+        return fmt == "md"
+    best: dict[str, tuple[float, int]] = {}
+    for n, part in enumerate(accept.split(",")[:20]):
+        kind, *params = [x.strip() for x in part.split(";")]
+        q = 1.0
+        for p in params:
+            if p.lower().startswith("q="):
+                try:
+                    q = float(p[2:])
+                except ValueError:
+                    q = 0.0
+        key = "md" if kind.lower() in MD_TYPES else "json" if kind.lower() == "application/json" else None
+        if key and key not in best:
+            best[key] = (q, n)
+    md, js = best.get("md", (0.0, 0)), best.get("json", (0.0, 0))
+    return md[0] > 0 and (md[0] > js[0] or (md[0] == js[0] and md[1] < js[1]))
+
+
+def _analysis(analysis_id: str, request: Request, lang: str | None) -> dict:
     c = request.app.state.ctx
     job = c.jobs.status(analysis_id) if JOB_ID_RE.match(analysis_id) else None
     if job is None:

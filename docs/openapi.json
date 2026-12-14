@@ -134,7 +134,7 @@
           "v1"
         ],
         "summary": "Get an analysis",
-        "description": "The whole analysis so far. Sections fill in as they finish; poll until `status` is done or error.",
+        "description": "The whole analysis so far. Sections fill in as they finish; poll until `status` is done or error.\n`?format=md` (or `Accept: text/markdown`) returns the finished analysis as Markdown for AI agents.",
         "operationId": "get_analysis_api_v1_analyses__analysis_id__get",
         "parameters": [
           {
@@ -167,15 +167,42 @@
               "title": "Lang"
             },
             "description": "Render the texts in this language (default: the language it was created with)"
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "json",
+                    "md"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`md`: Markdown for AI agents (text/markdown), once the analysis is finished (409 before). Default: JSON, or Markdown when the Accept header prefers text/markdown",
+              "title": "Format"
+            },
+            "description": "`md`: Markdown for AI agents (text/markdown), once the analysis is finished (409 before). Default: JSON, or Markdown when the Accept header prefers text/markdown"
           }
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "The analysis as JSON; or, with `?format=md` or `Accept: text/markdown`, as Markdown for AI agents (YAML front matter, the ranked insights with snippets and 'Done when' checks, the checks, AI presence and AI plan; see docs/API.md)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Analysis"
+                }
+              },
+              "text/markdown": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -269,6 +296,16 @@
               }
             },
             "description": "Service Unavailable"
+          },
+          "409": {
+            "description": "Markdown was asked for, but the analysis isn't finished yet (`analysis_not_ready`, with Retry-After)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }

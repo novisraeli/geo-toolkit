@@ -34,6 +34,8 @@ T = {
         "err_internal": "משהו השתבש בשרת.",
         "err_example_missing": "קובץ הדוגמה לא נמצא בשרת.",
         "err_unknown_path": "אין כתובת כזו ב-API.",
+        "err_analysis_not_ready": "הבדיקה עוד לא הסתיימה. נסו שוב בעוד כמה שניות (גרסת ה-Markdown זמינה רק "
+                                  "לבדיקה שהסתיימה).",
         # AI presence takeaways (insights)
         "ai_comp_title": "עוזרי AI ממליצים על עסקים אחרים במקומכם",
         "ai_comp_why": "כשלקוחות שואלים עוזר AI על {category}, הם מקבלים שמות של עסקים אחרים ולא את שלכם.",
@@ -82,6 +84,8 @@ T = {
         "err_internal": "Something went wrong on the server.",
         "err_example_missing": "The example file is missing on the server.",
         "err_unknown_path": "There's no such address in the API.",
+        "err_analysis_not_ready": "The analysis isn't finished yet. Try again in a few seconds (the Markdown "
+                                  "version is only available for a finished analysis).",
         "ai_comp_title": "AI assistants recommend other businesses instead of you",
         "ai_comp_why": "When customers ask an AI assistant about {category}, they get other businesses' names, not yours.",
         "ai_comp_how": "Fix the GEO items in this list first (say plainly on your site what you do, where and for "

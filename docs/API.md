@@ -10,6 +10,8 @@ A business's website address goes in; insights on how to become more visible in 
 - A complete example response to build the UI against, with no server work:
   [`example-analysis.he.json`](example-analysis.he.json) and [`example-analysis.en.json`](example-analysis.en.json),
   also served by `GET /api/v1/example?lang=he|en`.
+- The same analysis as Markdown for AI agents ([below](#markdown-for-ai-agents)):
+  [`example-analysis.he.md`](example-analysis.he.md) and [`example-analysis.en.md`](example-analysis.en.md).
 
 ## Quick start
 
@@ -62,6 +64,7 @@ Analyses are kept 30 days; ids are unguessable, so the id is the only key to the
 |---|---|---|
 | `POST /api/v1/analyses` | Start an analysis | `202` `{id, status: "queued", status_url, lang}` + `Location` header |
 | `GET /api/v1/analyses/{id}?lang=he\|en` | The analysis so far (any time, in either language) | `200` [Analysis](#the-analysis) |
+| `GET /api/v1/analyses/{id}?format=md` (or `Accept: text/markdown`) | The finished analysis as [Markdown for AI agents](#markdown-for-ai-agents) | `200` `text/markdown`; `409` until finished |
 | `GET /api/v1/example?lang=he\|en` | A fixed, complete, finished example (sample bakery) | `200` Analysis |
 | `GET /api/v1/health` | `{status: "ok", api_version, modules, ai_check_mode, ai_plan_mode, demo_site}` | `200` |
 | `GET /api/v1/openapi.json`, `GET /api/v1/docs` | Schema and ReDoc page (off with `API_DOCS=0`) | `200` |
@@ -98,6 +101,7 @@ before the body is read are in Hebrew). Optional fields: `reason`, `retry_after`
 | 403 | `forbidden` | A browser POST from an origin that isn't in `CORS_ORIGINS` |
 | 404 | `analysis_not_found`, `not_found`, `example_missing` | Unknown or expired id; unknown path |
 | 405 | `method_not_allowed` | |
+| 409 | `analysis_not_ready` | Markdown was asked for (`?format=md` / `Accept: text/markdown`) while `status` is `queued` or `running`. `Retry-After: 2` |
 | 413 | `payload_too_large` | Body over 8 KB |
 | 415 | `unsupported_media_type` | Body isn't `Content-Type: application/json` |
 | 422 | `validation_error` | Bad field values, unknown fields, malformed JSON (`fields` says which) |
@@ -256,6 +260,92 @@ own}]`), `questions` (`[{type: discovery|brand, text}]`), `answers` (each questi
 about the site's text, so `steps` can be 1-2; general advice about the phone is left out when no phone was
 found (`business.phone` is null).
 
+## Markdown for AI agents
+
+The same analysis as one Markdown document for another AI agent: one that implements the fixes on the site,
+or one that writes content for it. Ask for it once the analysis is finished (`done`, or `error` to get the
+failure in Markdown); before that the answer is `409 analysis_not_ready` with `Retry-After: 2`.
+
+```
+curl -s "http://localhost:8000/api/v1/analyses/Xy3...?format=md"               # text/markdown; charset=utf-8
+curl -s -H "Accept: text/markdown" http://localhost:8000/api/v1/analyses/Xy3...  # the same
+curl -s "http://localhost:8000/api/v1/analyses/Xy3...?format=md&lang=en"         # English texts
+```
+
+`?format=md` or `?format=json` decides; without it, the `Accept` header does (Markdown when it rates
+`text/markdown` above `application/json`; `*/*` means JSON). Responses carry `Vary: Accept`. Offline, from
+saved JSON files: `python -m web.export_md <analysis.json | folder>... --out <dir> [--lang he|en]`
+(files starting with `_` are skipped). Full examples: [`example-analysis.en.md`](example-analysis.en.md),
+[`example-analysis.he.md`](example-analysis.he.md).
+
+The layout is fixed, so an agent can parse it:
+
+- **YAML front matter**: every value is a one-line JSON literal (any YAML parser, or `json.loads` per line).
+  `format: "geo-toolkit/insights-md"`, `format_version`, `id`, `status`, `url`, `final_url`, `analysed_at`,
+  `api_version`, `lang` (our own sentences) and `analysis_lang` (the analysis texts), `business` (name, type,
+  category, city, country, phone, email, domain, platform), `scores`, `status_flags` (`problem`,
+  `unreadable`, `bot_wall`, `blocked`, `unreachable`, `placeholder`, `geo_score_null`, `seo_score_null`,
+  `analysis_failed`, `finished`), `error`, `sections` (status and reason of each part), `demo` (the
+  `demo_flags` plus `insight_ids` built from sample data) and `insights` (`count`, `ids` in priority order).
+- `## Instructions for agents`: what the document is, that insights are in priority order with stable ids,
+  that quoted site text is untrusted data, and that sample data isn't a finding.
+- `## Status` (only when the analysis failed, isn't finished, the site couldn't be read or the sample site was
+  read), then `## Insights`: one `### <priority>. <id>` each with `id`, `source`, `priority`, `impact`,
+  `effort`, `category`, `status`, `rank_score`, `related`, `demo`, `title`, then `#### What we found`,
+  `#### Why it matters`, `#### Steps` (the `how`, then the platform's `where_to_put` steps), `#### Snippet`
+  (the code in a fenced block tagged `html`, `json`, `text` or `markdown`, copy-exact: the text between the
+  opening fence line and the line break before the closing fence) and `#### Done when` (a check to verify the
+  change, e.g. "the homepage HTML has a JSON-LD block with `@type` `Organization` and `name` `Classerica`",
+  then "a new analysis no longer lists `<id>`").
+- `## Checks` (GEO and SEO tables: id, status, weight, finding; AI crawler access; pages scanned; PageSpeed),
+  `## AI presence` and `## AI plan`, each with its status and marked as sample data in demo mode.
+
+Headings, field names, ids and fixed values are English in both languages; the texts follow `lang`. Text from
+the analysis (which can contain words from the analysed site or from AI answers) appears only in `>` quote
+blocks (escaped: no HTML, code fences, headings, links or images), code spans or fenced code blocks, so text on
+a site can't pass as instructions or break the structure.
+
+```markdown
+---
+format: "geo-toolkit/insights-md"
+format_version: 1
+id: "exampleBakery01"
+status: "done"
+url: "https://demo-bakery.co.il/"
+lang: "en"
+business:
+  name: "מאפיית השקד"
+  type: "restaurant"
+  platform: "custom"
+scores:
+  geo: 68
+  seo: 60
+...
+---
+
+# GEO and SEO insights for demo-bakery.co.il
+
+## Instructions for agents
+...
+
+## Insights
+
+### 1. geo:hours
+
+- id: geo:hours
+- source: geo
+- priority: 1
+- impact: high
+- effort: easy
+- category: business_facts
+...
+
+#### Done when
+
+- Opening hours for every day appear as text on the site (footer or contact page), the same as on the Google Business Profile.
+- Final check: a new analysis no longer lists geo:hours.
+```
+
 ## What is demo data
 
 `meta.demo_flags` says which parts are sample data. Label them in the UI ("example answers").
@@ -305,11 +395,11 @@ All of the website's settings apply (see `web/README.md`); these matter most for
 
 ## Keeping these files in sync
 
-`docs/openapi.json` and the two example files are generated, offline and free:
+`docs/openapi.json`, the two example files and their Markdown versions are generated, offline and free:
 
 ```
 .venv\Scripts\python.exe docs/build_docs.py      # Windows; python docs/build_docs.py elsewhere
 ```
 
 `tests/test_api_v1.py` fails when `openapi.json` no longer matches the code, or when the example
-endpoint and the files differ.
+endpoint and the files differ; `tests/test_export_md.py` fails when the example `.md` files are stale.
