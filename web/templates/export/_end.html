@@ -1,0 +1,17 @@
+<section class="card section glossary" id="sec-glossary" aria-labelledby="sec-glossary-title">
+  <h2 id="sec-glossary-title">{{ t('glossary_title') }}</h2>
+  <dl class="facts-list">
+    {% for g in r.glossary %}
+    <div><dt><bdi dir="{{ g.dir }}">{{ g.term }}</bdi></dt><dd>{{ g.text }}</dd></div>
+    {% endfor %}
+  </dl>
+</section>
+
+<section class="card section next-steps" id="sec-next" aria-labelledby="sec-next-title">
+  <h2 id="sec-next-title">{{ t('next_title') }}</h2>
+  <ol>
+    {% if r.next.first %}<li>{{ r.next.first }}</li>{% endif %}
+    <li><strong>{{ r.next.recheck }}</strong></li>
+    <li>{{ r.next.wait }}</li>
+  </ol>
+</section>

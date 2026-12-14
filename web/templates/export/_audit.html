@@ -1,7 +1,39 @@
 {% import "_m.html" as m with context %}
+{% set cw = r.geo.crawlers %}
+{% macro crawl_view(v) %}
+<h3 class="sub">{{ t('crawl_view_title') }}</h3>
+<div class="crawl-view crawl-view--{{ v.status }}"><span class="badge badge--{{ v.status }}" title="{{ v.status_label }}">{{ v.icon }}</span>
+  <div><p><strong>{{ v.title }}</strong></p><p>{{ v.found }}</p>
+    {% if v.fix and v.status != 'pass' %}<p><strong>{{ t('fix_label') }}:</strong> {{ v.fix }}</p>{% endif %}</div></div>
+{% endmacro %}
+{% if cw.search or cw.training or cw.view %}
+<section class="card section" id="sec-crawlers" aria-labelledby="sec-crawlers-title">
+  <h2 id="sec-crawlers-title">{{ t('crawl_title') }}</h2>
+  <p class="muted">{{ t('crawl_intro') }}</p>
+  {% if cw.view_first %}{{ crawl_view(cw.view) }}{% endif %}
+  {% for group, rows in (('crawl_search', cw.search), ('crawl_training', cw.training)) if rows %}
+  <h3 class="sub">{{ t(group) }}</h3>
+  <div class="table-wrap">
+    <table class="grid crawl-table">
+      <thead><tr><th>{{ t('c_bot') }}</th><th>{{ t('c_robots') }}</th><th>{{ t('c_means') }}</th></tr></thead>
+      <tbody>
+        {% for c in rows %}
+        <tr>
+          <td><bdi dir="ltr" class="bot">{{ c.bot }}</bdi>{% if c.purpose %}<br><span class="small muted">{{ c.purpose }}</span>{% endif %}</td>
+          <td class="nowrap"><span class="yn yn--{{ c.state }}">{{ c.allowed }}</span></td>
+          <td>{{ c.means }}{% if c.note %}<br><span class="small muted">{{ c.note }}</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endfor %}
+  {% if cw.view and not cw.view_first %}{{ crawl_view(cw.view) }}{% endif %}
+</section>
+{% endif %}
 <section class="card section checked" id="sec-checked" aria-labelledby="sec-checked-title">
   <h2 id="sec-checked-title">{{ t('checked_title') }}</h2>
-  <p class="muted small">{{ t('checked_intro') }}</p>
+  <p class="muted small">{{ t('checked_intro') }} {{ t('checked_more') }}</p>
 
   <h3 class="sub" id="sec-geo">{{ t('sec_geo') }}</h3>
   {{ m.state_note(r.geo) }}
@@ -20,24 +52,6 @@
   <ul class="rows">{% for c in r.seo.checks %}{{ m.check_row(c) }}{% endfor %}</ul>
   {% endif %}
 
-  {% if r.geo.crawlers %}
-  <h3 class="sub">{{ t('crawlers_title') }}</h3>
-  <div class="table-wrap">
-    <table class="grid">
-      <thead><tr><th>{{ t('c_bot') }}</th><th>{{ t('c_purpose') }}</th><th>{{ t('c_kind') }}</th><th>{{ t('c_allowed') }}</th></tr></thead>
-      <tbody>
-        {% for c in r.geo.crawlers %}
-        <tr>
-          <td><bdi dir="ltr">{{ c.bot }}</bdi></td>
-          <td>{{ c.purpose }}{% if c.note %}<br><span class="small muted">{{ c.note }}</span>{% endif %}</td>
-          <td>{{ c.kind }}</td>
-          <td><span class="yn yn--{{ c.state }}">{{ c.allowed }}</span></td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% endif %}
   {% if r.geo.notes %}
   <h3 class="sub">{{ t('notes_title') }}</h3>
   <ul>{% for n in r.geo.notes %}<li>{{ n }}</li>{% endfor %}</ul>

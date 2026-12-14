@@ -33,7 +33,33 @@
     {% if s.detail %}<p class="small">{{ s.detail }}</p>{% endif %}
     {% endif %}
   </div>
+  {{ why_score(s) }}
 </div>
+{% endmacro %}
+
+{# "Why 80?": where the points went, from the check weights (only when they add up to the score). #}
+{% macro why_score(s) %}
+{% if s.why %}
+<details class="why-score">
+  <summary>{{ t('why_score', score=s.why.score) }}</summary>
+  <p class="small muted">{{ t('why_score_intro') }}</p>
+  {% if s.why.lost %}
+  <p class="why-h">{{ t('lost_title') }}</p>
+  <ul class="pts-list">
+    {% for l in s.why.lost %}<li><span class="pts pts--{{ l.status }}" dir="auto">{{ l.points }}</span><span>{{ l.title }} <span class="small muted">({{ l.status_label }})</span></span></li>{% endfor %}
+  </ul>
+  <p class="sum"><bdi dir="ltr">{{ s.why.sum }}</bdi></p>
+  {% endif %}
+  {% if s.why.earned %}
+  <p class="why-h">{{ t('earned_title', n=s.why.earned|length) }}</p>
+  <p class="small">{{ s.why.earned|join(' · ') }}</p>
+  {% endif %}
+  {% if s.why.not_counted %}
+  <p class="why-h">{{ t('not_counted_title', n=s.why.not_counted|length) }}</p>
+  <p class="small muted">{{ t('not_counted_note') }} {{ s.why.not_counted|join(' · ') }}</p>
+  {% endif %}
+</details>
+{% endif %}
 {% endmacro %}
 
 {% macro state_note(sec) %}
@@ -52,13 +78,28 @@
 </p>
 {% endmacro %}
 
+{% macro row_head(c) %}
+<span class="badge badge--{{ c.status }}" title="{{ c.status_label }}">{{ c.icon }}</span>
+<span class="row-text">
+  <span class="row-title">{{ c.title }}</span>
+  {% if c.line %}<span class="row-line">{{ c.line }}</span>{% endif %}
+</span>
+{% endmacro %}
+
+{# One check: its line; click it for what we found, why it matters, how to fix it and what it's worth. #}
 {% macro check_row(c) %}
 <li class="row row--{{ c.status }}{% if c.less %} row--less{% endif %}">
-  <span class="badge badge--{{ c.status }}" title="{{ c.status_label }}">{{ c.icon }}</span>
-  <div class="row-text">
-    <span class="row-title">{{ c.title }}</span>
-    {% if c.line %}<span class="row-line">{{ c.line }}</span>{% endif %}
-  </div>
+  {% if c.more or c.worth %}
+  <details class="row-more">
+    <summary>{{ row_head(c) }}</summary>
+    <div class="row-body">
+      {% for x in c.more %}<p>{% if x.label %}<strong>{{ x.label }}:</strong> {% endif %}{{ x.text }}</p>{% endfor %}
+      {% if c.worth %}<p class="small muted">{{ c.worth }}</p>{% endif %}
+    </div>
+  </details>
+  {% else %}
+  {{ row_head(c) }}
+  {% endif %}
 </li>
 {% endmacro %}
 
@@ -74,11 +115,21 @@
   </p>
   {% if i.why %}<p class="why">{{ i.why }}</p>{% endif %}
   {% if i.evidence %}<p class="found small"><strong>{{ t('found_label') }}:</strong> <span>{{ i.evidence }}</span></p>{% endif %}
+  {% if i.also %}
+  <details class="more small">
+    <summary>{{ t('also_found') }} ({{ i.also|length }})</summary>
+    <ul>{% for x in i.also %}<li><strong>{{ x.title }}:</strong> <span>{{ x.found }}</span></li>{% endfor %}</ul>
+  </details>
+  {% endif %}
+  {% if i.gains %}<p class="gain small"><strong>{{ t('expected_label') }}:</strong> {{ i.gains }}.</p>{% endif %}
   {% if i.how or i.where %}
   <div class="todo">
     <p class="todo-title"><strong>{{ t('how_label') }}</strong></p>
     {% if i.how %}<p>{{ i.how }}</p>{% endif %}
-    {% if i.where %}<ol class="steps-list">{% for w in i.where %}<li>{{ w }}</li>{% endfor %}</ol>{% endif %}
+    {% if i.where %}
+    <p class="where-title small"><strong>{{ i.where_title }}:</strong></p>
+    <ol class="steps-list">{% for w in i.where %}<li>{{ w }}</li>{% endfor %}</ol>
+    {% endif %}
   </div>
   {% endif %}
   {% if i.snippet %}{{ code(i.snippet) }}{% endif %}

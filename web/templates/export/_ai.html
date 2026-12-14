@@ -14,7 +14,8 @@
   {% if ai.verdict %}<p>{{ ai.verdict }}</p>{% endif %}
   {% if ai.summary %}<ul>{% for s in ai.summary %}<li>{{ s }}</li>{% endfor %}</ul>{% endif %}
   {% if ai.engines %}
-  <h3 class="sub">{{ t('ai_engines') }}</h3>
+  <h3 class="sub">{{ t('ai_engines') }}{% if ai.demo %} <span class="demo-tag demo-tag--small">{{ t('sample_tag') }}</span>{% endif %}</h3>
+  <p class="small muted">{{ t('ai_engines_intro') }}</p>
   <div class="table-wrap">
     <table class="grid">
       <thead><tr><th>{{ t('e_label') }}</th><th>{{ t('e_asked') }}</th><th>{{ t('e_mentioned') }}</th>
@@ -34,11 +35,11 @@
   <p class="chips">{% for c in ai.competitors %}<span class="chip"><bdi>{{ c.name }}</bdi>{% if c.count %} ({{ c.count }}){% endif %}</span>{% endfor %}</p>
   {% endif %}
   {% if ai.sources %}
-  <h3 class="sub">{{ t('ai_sources') }}</h3>
+  <h3 class="sub">{{ t('ai_sources') }}{% if ai.demo %} <span class="demo-tag demo-tag--small">{{ t('sample_tag') }}</span>{% endif %}</h3>
   <p class="chips">{% for s in ai.sources %}<span class="chip{% if s.own %} chip--own{% endif %}"><bdi dir="ltr">{{ s.domain }}</bdi>{% if s.count %} ({{ s.count }}){% endif %}{% if s.own %} · {{ t('ai_own_site') }}{% endif %}</span>{% endfor %}</p>
   {% endif %}
   {% if ai.questions %}
-  <h3 class="sub">{{ t('ai_questions') }}</h3>
+  <h3 class="sub">{{ t('ai_questions') }}{% if ai.demo %} <span class="demo-tag demo-tag--small">{{ t('sample_tag') }}</span>{% endif %}</h3>
   {% if ai.asked_in.note %}<p class="lang-note small">{{ ai.asked_in.note }}</p>{% endif %}
   <ol>{% for q in ai.questions %}<li><bdi lang="{{ ai.asked_in.lang }}" dir="{{ ai.asked_in.dir }}">{{ q.text }}</bdi> <span class="tag">{{ q.type }}</span></li>{% endfor %}</ol>
   {% endif %}

@@ -156,7 +156,9 @@ def test_each_report_is_fully_in_its_own_language(lang, other):
         labels = re.sub(r"\{[a-z_]+\}", " ", " ".join(v for k, v in ex.TEXT["he"].items() if k != "dir"))
         words = set(re.findall(r"[A-Za-z]{3,}", labels))
         assert words <= {"GEO", "SEO", "Google", "PageSpeed", "Chrome", "LCP", "CLS", "TBT", "FCP", "INP", "Speed",
-                         "Index", "robots", "txt", "API", "UTC", "WebP", "AVIF", "JavaScript", "CSS", "GIF"}, words
+                         "Index", "robots", "txt", "API", "UTC", "WebP", "AVIF", "JavaScript", "CSS", "GIF",
+                         # assistant names and what GEO stands for (the "What is GEO?" box and the glossary)
+                         "ChatGPT", "Gemini", "Claude", "Perplexity", "Generative", "Engine", "Optimization"}, words
 
 
 def test_insight_reads_as_why_then_numbered_steps_then_code():
@@ -172,18 +174,35 @@ def test_insight_reads_as_why_then_numbered_steps_then_code():
     assert ">High impact<" in page and ">Easy to do<" in page and "Impact:" not in page
 
 
-def test_everything_we_checked_is_one_line_per_check():
+def test_everything_we_checked_is_one_line_per_check_that_opens_to_the_details():
     a = example("en")
     page = body(render(a))
     checked = page.split('id="sec-checked"', 1)[1].split("</section>", 1)[0]
     n_checks = len(a["sections"]["geo"]["checks"]) + len(a["sections"]["seo"]["checks"])
     assert checked.count('<li class="row row--') == n_checks
     found = next(c for c in a["sections"]["geo"]["checks"] if c["status"] == "fail" and c["found"])
-    assert f'<span class="row-line">{htmllib.escape(found["found"], quote=True)}</span>' in checked
+    esc = lambda s: htmllib.escape(s, quote=True)                                       # noqa: E731
+    assert f'<span class="row-line">{esc(found["found"])}</span>' in checked
+    # click the line: why it matters, how to fix it, and its share of the score
+    row = checked.split(f'<span class="row-line">{esc(found["found"])}</span>', 1)[1].split("</li>", 1)[0]
+    assert f"<strong>Why it matters:</strong> {esc(found['why'])}" in row
+    assert f"<strong>How to fix it:</strong> {esc(found['fix'])}" in row
+    total = sum(c["weight"] for c in a["sections"]["geo"]["checks"] if c["status"] in ("pass", "warn", "fail"))
+    assert f"Worth about {round(100 * found['weight'] / total)} of the 100 points." in row
+    passed = next(c for c in a["sections"]["geo"]["checks"] if c["status"] == "pass" and c["fix"])
+    prow = checked.split(f'<span class="row-title">{esc(passed["title"])}</span>', 1)[1].split("</li>", 1)[0]
+    assert "How to fix it" not in prow                       # nothing to fix on a check that passed
+    assert "Not counted in the score." in checked             # info / unknown checks
     less = next((c for c in a["sections"]["geo"]["checks"] if c["less_relevant"]), None)
     if less:
         assert "row--less" in checked
-    assert "<details" not in checked and "Why it matters" not in checked
+    assert checked.count('<details class="row-more">') == n_checks
+    # a site we couldn't score: no points, and a check with nothing more to say stays a plain line
+    blocked = unreadable("challenge", "Bot check.")
+    blocked["sections"]["geo"]["checks"][0].update(why="", fix="", note=None, less_relevant=False, status="unknown")
+    checked = body(render(blocked)).split('id="sec-checked"', 1)[1].split("</section>", 1)[0]
+    assert "of the 100 points" not in checked and "Not counted in the score" not in checked
+    assert checked.count('<details class="row-more">') < checked.count('<li class="row row--')
 
 
 def test_hostile_site_text_is_escaped():
@@ -407,3 +426,125 @@ def test_plan_and_questions_written_in_the_other_language_say_so():
     assert '<bdi lang="en" dir="ltr">Can you recommend a bakery?</bdi>' in page
     plain = body(render(example("he")))
     assert "הורץ לראשונה" not in plain and '<p lang="he" dir="rtl">' in plain
+
+
+# ------------------------------------------------------------------ the fuller report
+POINTS = {"pass": 1.0, "warn": 0.5, "fail": 0.0}
+
+
+def esc(s: str) -> str:
+    return htmllib.escape(s, quote=True)
+
+
+def score_after(checks: list, fixed: set) -> int:
+    """The score once these checks pass, the way geo_audit.score() / geo_seo.score() count."""
+    scored = [c for c in checks if c["weight"] and c["status"] in POINTS]
+    total = sum(c["weight"] for c in scored)
+    earned = sum(POINTS[c["status"]] * c["weight"] for c in scored)
+    extra = sum(c["weight"] * (1 - POINTS[c["status"]]) for c in scored if c["id"] in fixed)
+    return round(100 * (earned + extra) / total)
+
+
+def test_why_each_score_shows_where_the_points_went():
+    a = example("en")
+    page = body(render(a))
+    for kind in ("geo", "seo"):
+        score, checks = a["scores"][kind], a["sections"][kind]["checks"]
+        assert score_after(checks, set()) == score                   # the example's weights add up to its score
+        box = page.split(f"<summary>Why {score}?</summary>", 1)[1].split("</details>", 1)[0]
+        pts = [int(n) for n in re.findall(r'class="pts pts--(?:warn|fail)" dir="auto">−(\d+)<', box)]
+        assert sum(pts) == 100 - score and pts == sorted(pts, reverse=True)
+        assert f'<bdi dir="ltr">100 − {100 - score} = {score}</bdi>' in box
+        worst = max((c for c in checks if c["status"] in ("warn", "fail") and c["weight"]),
+                    key=lambda c: c["weight"] * (1 - POINTS[c["status"]]))
+        lost, rest = box.split("Full marks", 1)
+        assert esc(worst["title"]) in lost
+        passed = next(c for c in checks if c["status"] == "pass" and c["weight"])
+        assert esc(passed["title"]) in rest.split("Not counted")[0]
+        info = [c for c in checks if c["status"] not in POINTS or not c["weight"]]
+        assert esc(info[0]["title"]) in rest.split("Not counted in the score", 1)[1]
+    # weights that don't add up to the score: no numbers that disagree with it; a null score: no "Why"
+    a["sections"]["geo"]["checks"][0]["weight"] = 50
+    a["scores"]["seo"] = None
+    page = body(render(a))
+    assert f"Why {a['scores']['geo']}?" not in page and 'class="why-score"' not in page
+    assert f'class="ring-num">{a["scores"]["geo"]}<' in page
+    assert ex._apportion([9.28, 3.61, 3.09, 2.58, 1.55], 20) == [9, 4, 3, 3, 1]
+
+
+def test_insights_show_the_whole_finding_and_what_fixing_it_is_worth():
+    a = example("en")
+    a["business"]["platform"] = {"id": "wix", "name": "Wix", "seo_plugin": None}
+    geo, seo = a["sections"]["geo"]["checks"], a["sections"]["seo"]["checks"]
+    ins = next(i for i in a["insights"] if i["id"] == "geo:schema")
+    assert ins["related"] == ["seo:structured_data"]
+    check = next(c for c in geo if c["id"] == "schema")
+    check["found"] = ("Two WhatsApp numbers: 050-111-2222 on the homepage, 052-333-4444 on /contact and /faq. "
+                      "Where each number appears: the button on every page.")
+    ins["evidence"] = check["found"][:40] + "…"                   # the API shortens long evidence
+    page = body(render(a))
+    item = page.split(f"<h3>{esc(ins['title'])}</h3>", 1)[1].split("</li>\n", 1)[0]
+    assert f"<span>{esc(check['found'])}</span>" in item and "…" not in item
+    related = next(c for c in seo if c["id"] == "structured_data")
+    assert "Also found (1)" in item and esc(related["found"]) in item
+    geo_after, seo_after = score_after(geo, {"schema"}), score_after(seo, {"structured_data"})
+    assert (f"<strong>Expected result:</strong> your AI readiness score goes from {a['scores']['geo']} to about "
+            f"{geo_after}; your SEO score goes from {a['scores']['seo']} to about {seo_after}.") in item
+    assert "<strong>Where to do it on Wix:</strong>" in item
+    assert item.index('class="found') < item.index('class="gain') < item.index('class="todo"')
+    # sample-data insights promise no score change; an unknown platform gets plain "Where to do it"
+    demo = next(i for i in a["insights"] if i["demo"])
+    demo_item = page.split(f"<h3>{esc(demo['title'])}</h3>", 1)[1].split("</li>\n", 1)[0]
+    assert "Expected result" not in demo_item
+    plain = body(render(example("en")))
+    assert "<strong>Where to do it:</strong>" in plain and "Where to do it on" not in plain
+    he = body(render(example("he")))
+    assert "התוצאה הצפויה:" in he and "ציון המוכנות ל-AI עולה מ-" in he
+
+
+def test_crawler_access_table_says_what_each_rule_means():
+    a = example("en")
+    crawlers = a["sections"]["geo"]["crawlers"]
+    training = [c for c in crawlers if c["kind"] == "training"]
+    training[0]["allowed"], training[1]["allowed"] = False, None
+    page = body(render(a))
+    sec = page.split('id="sec-crawlers"', 1)[1].split("</section>", 1)[0]
+    search_part, training_part = sec.split("Crawlers that collect text to train AI models", 1)
+    for c in crawlers:
+        assert f'class="bot">{c["bot"]}</bdi>' in (training_part if c["kind"] == "training" else search_part)
+
+    def row(part, bot):
+        return part.split(f'class="bot">{bot}</bdi>', 1)[1].split("</tr>", 1)[0]
+    blocked = next(c for c in crawlers if c["kind"] == "search" and c["allowed"] is False)
+    assert ">Blocked<" in row(search_part, blocked["bot"]) and "can&#39;t quote or recommend" in row(search_part, blocked["bot"])
+    allowed = next(c for c in crawlers if c["kind"] == "search" and c["allowed"] is True)
+    assert ">Allowed<" in row(search_part, allowed["bot"]) and "can find, quote and recommend" in row(search_part, allowed["bot"])
+    assert "doesn&#39;t stop AI search tools from citing you" in row(training_part, training[0]["bot"])
+    assert ">Unknown<" in row(training_part, training[1]["bot"])
+    assert "When we visited as an AI crawler" in sec and "may be turned away too" not in sec
+    # a firewall turned our AI-crawler visit away: robots.txt "Allowed" alone would mislead
+    view = next(c for c in a["sections"]["geo"]["checks"] if c["id"] == "crawler_view")
+    view.update(status="fail", found="Visiting as OAI-SearchBot got a block page.", fix="Allow AI crawlers.")
+    sec = body(render(a)).split('id="sec-crawlers"', 1)[1].split("</section>", 1)[0]
+    assert sec.index("Visiting as OAI-SearchBot got a block page.") < sec.index("<table")
+    assert "<strong>How to fix it:</strong> Allow AI crawlers." in sec
+    search_part, training_part = sec.split("Crawlers that collect text to train AI models", 1)
+    assert "may be turned away too" in row(search_part, allowed["bot"])
+    assert "may be turned away too" not in row(search_part, blocked["bot"]) + training_part
+
+
+def test_business_card_says_what_is_missing_and_names_the_platform_once():
+    a = example("en")                                      # the sample bakery shows no email
+    page = body(render(a))
+    assert '<div class="missing"><dt>Not found on your site</dt><dd>Email</dd></div>' in page
+    assert "What an AI assistant can learn about you from your site." in page
+    a["business"]["platform"] = {"id": "wordpress", "name": "WordPress + Yoast SEO", "seo_plugin": "yoast"}
+    page = body(render(a))
+    assert "WordPress + Yoast SEO" in page and "SEO plugin:" not in page
+    a["business"]["platform"] = {"id": "wordpress", "name": "WordPress", "seo_plugin": "The SEO Framework"}
+    assert "WordPress · SEO plugin: The SEO Framework" in body(render(a))
+    # behind a wall the facts are hidden, not missing; an unfinished analysis isn't judged either
+    assert "Not found on your site" not in body(render(unreadable("blocked", "Refused with HTTP 403.")))
+    running = example("en")
+    running["status"] = "running"
+    assert "Not found on your site" not in body(render(running))

@@ -23,7 +23,7 @@
   <section class="report-head">
     <p class="eyebrow">{{ t('kicker') }}</p>
     <h1>{{ t('index_title') }}</h1>
-    <p class="muted">{{ t('index_intro', n=entries|length) }}</p>
+    <p class="muted">{{ t('index_intro_one') if entries|length == 1 else t('index_intro', n=entries|length) }}</p>
   </section>
   <div class="card table-wrap">
     <table class="grid index-table">

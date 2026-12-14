@@ -40,6 +40,7 @@
 
 <section class="card facts" aria-labelledby="facts-title">
   <h2 id="facts-title">{{ t('facts_title') }}</h2>
+  <p class="muted small">{{ t('facts_intro') }}</p>
   <dl class="facts-list">
     {% for row in r.facts.rows %}
     <div><dt>{{ row.label }}</dt><dd><bdi dir="{{ row.dir }}">{{ row.value }}</bdi></dd></div>
@@ -56,6 +57,9 @@
     {% if r.facts.profile_reason %}
     <div><dt>{{ t('f_profile_reason') }}</dt><dd class="muted">{{ r.facts.profile_reason }}</dd></div>
     {% endif %}
+    {% if r.facts.missing %}
+    <div class="missing"><dt>{{ t('f_missing') }}</dt><dd>{{ r.facts.missing|join(' · ') }}</dd></div>
+    {% endif %}
   </dl>
 </section>
 
@@ -69,6 +73,10 @@
 <p class="ai-line"><strong>{{ t('src_ai_presence') }}:</strong> {{ t('ai_rate', pct=r.ai_pct) }}
   {% if r.ai_demo %}<span class="demo-tag demo-tag--small">{{ t('sample_tag') }}</span>{% endif %}</p>
 {% endif %}
+<details class="card explain">
+  <summary>{{ t('explain_title') }}</summary>
+  <p>{{ t('explain_1') }} {{ t('explain_2') }} {{ t('explain_3') }}</p>
+</details>
 
 <section class="card fixes" aria-labelledby="fixes-title">
   <h2 id="fixes-title">{{ t('insights_title') }}</h2>
@@ -87,6 +95,7 @@
 <h2 class="details-title">{{ t('details_title') }}</h2>
 {% include "_audit.html" %}
 {% include "_ai.html" %}
+{% include "_end.html" %}
 </main>
 <footer class="export-foot">
   <div class="wrap">
@@ -94,6 +103,7 @@
       {% if r.footer.analysed %}{{ tl('f_analysed', date=r.footer.analysed) }}{% endif %}
       {% if r.footer.updated and r.footer.updated != r.footer.analysed %} · {{ tl('f_updated', date=r.footer.updated) }}{% endif %}
       {% if r.footer.api_version %} · {{ tl('f_api', v=r.footer.api_version) }}{% endif %}
+      {% if r.footer.result_version %} · {{ tl('f_result', v=r.footer.result_version) }}{% endif %}
     </p>
     <p class="muted">{{ tl('f_exported', date=r.footer.exported) }}. {{ t('footer_poc') }}</p>
   </div>

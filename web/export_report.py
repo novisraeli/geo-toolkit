@@ -1,6 +1,10 @@
 """Export API v1 analyses as standalone, readable HTML reports: one file per analysis plus an index.html.
 
     python -m web.export_report reports/api_live/classerica.he.json ... --out reports/api_live/html [--lang he|en]
+                                [--format html|md|both]
+
+`--format md` (or `both`) also writes <site>.<lang>.md + index.md through web/export_md.py's render_markdown()
+(Markdown for AI agents, a separate module loaded only then).
 
 Each file opens by double-click, offline: the website's CSS (web/static/app.css) and export.css are inlined,
 nothing is fetched, and the only script is an optional copy button (code is readable without it). Hebrew
@@ -12,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import glob
+import importlib
 import json
 import re
 import sys
@@ -105,6 +110,7 @@ TEXT: dict[str, dict[str, str]] = {"en": {
 "f_exported": "Exported {date}",
     "footer_poc": "Early preview. Exported from the GEO toolkit API v1.",
     "index_title": "GEO reports", "index_intro": "{n} reports. Click a site to open its report.",
+    "index_intro_one": "1 report. Click the site to open it.",
     "col_site": "Business","col_profile": "Business type",
     "col_geo": "AI readiness (GEO)", "col_seo": "SEO",
     "band_good": "Good",
@@ -198,6 +204,7 @@ TEXT: dict[str, dict[str, str]] = {"en": {
 "f_exported": "יוצא ב-{date}",
     "footer_poc": "גרסת ניסיון. יוצא מ-API v1 של ערכת ה-GEO.",
     "index_title": "דוחות GEO", "index_intro": "{n} דוחות. לחצו על אתר כדי לפתוח את הדוח שלו.",
+    "index_intro_one": "דוח אחד. לחצו על האתר כדי לפתוח אותו.",
     "col_site": "עסק","col_profile": "סוג העסק",
     "col_geo": "מוכנות ל-AI (GEO)", "col_seo": "SEO",
     "band_good": "טוב",
@@ -222,6 +229,125 @@ TEXT: dict[str, dict[str, str]] = {"en": {
     "plan_other_lang": "התוכנית נכתבה ב{lang}, השפה שבה הניתוח הורץ לראשונה.",
     "na_cell": "לא נמדד", "sample_short": "לדוגמה",
 }}
+
+# The fuller report: business card, why each score, crawler access, deeper insights, glossary, next steps.
+TEXT["en"].update({
+    "facts_intro": "What an AI assistant can learn about you from your site.",
+    "f_missing": "Not found on your site",
+    "why_score": "Why {score}?",
+    "why_score_intro": "Each check is worth a share of the 100 points, by how much it matters for your kind of business. "
+                       "A missing item loses its whole share; one that's partly there loses half.",
+    "lost_title": "Where the points went", "pts_lost": "−{n}", "pts_tiny": "under 1",
+    "earned_title": "Full marks ({n})", "not_counted_title": "Not counted in the score ({n})",
+    "not_counted_note": "For your information, couldn't be checked, or matters less for your business type.",
+    "sum_line": "100 − {lost} = {score}",
+    "explain_title": "What is GEO?",
+    "explain_1": "GEO (Generative Engine Optimization) is like SEO, but for AI assistants.",
+    "explain_2": "When someone asks ChatGPT, Gemini, Claude or Perplexity to recommend a business, the assistant "
+                 "answers from what it can read about businesses online, starting with their own websites.",
+    "explain_3": "Your AI readiness (GEO) score shows how easy your site makes it for them to read, understand and "
+                 "recommend you. The SEO score covers the basics Google looks at.",
+    "expected_label": "Expected result",
+    "gain_geo": "your AI readiness score goes from {now} to about {after}",
+    "gain_seo": "your SEO score goes from {now} to about {after}",
+    "also_found": "Also found", "where_on": "Where to do it on {platform}", "where_generic": "Where to do it",
+    "fix_label": "How to fix it", "worth": "Worth about {n} of the 100 points.",
+    "not_scored": "Not counted in the score.",
+    "checked_more": "Click a line for what we found, why it matters and how to fix it.",
+    "crawl_title": "Can AI assistants get in?",
+    "crawl_intro": "Every AI assistant reads websites with its own crawler (a program that visits pages). Your "
+                   "robots.txt file says which crawlers may come in.",
+    "crawl_search": "Crawlers that find you for answers (part of the score)",
+    "crawl_training": "Crawlers that collect text to train AI models (shown separately, not scored)",
+    "c_robots": "robots.txt says", "c_means": "What it means", "c_allow": "Allowed", "c_block": "Blocked",
+    "mean_search_yes": "It can read your site, so this tool can find, quote and recommend you.",
+    "mean_search_no": "It can't read your site, so this tool can't quote or recommend what's on it.",
+    "mean_train_yes": "Your text may be used to train future AI models.",
+    "mean_train_no": "Your text isn't used for training. This doesn't stop AI search tools from citing you.",
+    "mean_unknown": "We couldn't tell what your robots.txt allows for it.",
+    "mean_search_wall": "robots.txt lets it in, but your firewall or bot protection turned away the AI crawlers "
+                        "we tried (see above), so it may be turned away too.",
+    "mean_search_diff": "robots.txt lets it in, but the AI crawlers we tried got a different version of your page "
+                        "than visitors do (see above).",
+    "crawl_view_title": "When we visited as an AI crawler",
+    "ai_engines_intro": "Per assistant: how many questions we asked, and how often it named you, recommended you "
+                        "or cited your website.",
+    "glossary_title": "Words in this report",
+    "g_geo": "Making your business easy for AI assistants (ChatGPT, Gemini, Claude, Perplexity, Google's AI "
+             "Overviews) to find, understand and recommend.",
+    "g_seo": "Search engine optimization: the basics that help your site show up in Google's results.",
+    "g_schema": "A shared way to label facts on your site (name, address, phone, hours) in code that machines "
+                "read reliably. Visitors don't see it.",
+    "g_robots": "A small file at the root of your site that tells crawlers which parts they may read.",
+    "g_crawler": "Crawler", "g_crawler_text": "A program that visits websites and reads them for a search engine "
+                                              "or an AI assistant.",
+    "g_cwv": "Google's measures of how a page feels to visitors: how fast the main content shows (LCP), how "
+             "quickly it reacts to taps (INP) and how steady the layout is (CLS).",
+    "next_title": "Next steps",
+    "next_first": "Start with the first item in “What to do, in order”: {title}.",
+    "next_recheck": "Re-check after you fix these: run a new analysis of {domain} once your changes are live, "
+                    "and compare the scores with this report from {date}.",
+    "next_wait": "AI assistants and Google read sites again from time to time, so it can take a while before "
+                 "their answers change.",
+    "f_result": "Data version: {v}",
+})
+TEXT["he"].update({
+    "facts_intro": "מה עוזר AI יכול ללמוד עליכם מהאתר.",
+    "f_missing": "לא מצאנו באתר",
+    "why_score": "למה {score}?",
+    "why_score_intro": "כל בדיקה שווה חלק מ-100 הנקודות, לפי כמה היא חשובה לסוג העסק שלכם. פריט שחסר מפסיד את "
+                       "כל החלק שלו, ופריט שקיים חלקית מפסיד חצי.",
+    "lost_title": "איפה הלכו הנקודות", "pts_lost": "−{n}", "pts_tiny": "פחות מ-1",
+    "earned_title": "ציון מלא ({n})", "not_counted_title": "לא נכלל בציון ({n})",
+    "not_counted_note": "לידיעה, לא הצלחנו לבדוק, או פחות חשוב לסוג העסק שלכם.",
+    "sum_line": "100 − {lost} = {score}",
+    "explain_title": "מה זה GEO?",
+    "explain_1": "‏GEO ‏(Generative Engine Optimization) הוא כמו קידום אתרים, אבל לעוזרי AI.",
+    "explain_2": "כשמישהו מבקש מ-ChatGPT, ‏Gemini, ‏Claude או Perplexity להמליץ על עסק, העוזר עונה ממה שהוא יכול "
+                 "לקרוא על עסקים ברשת, ובראש ובראשונה מהאתרים שלהם.",
+    "explain_3": "ציון המוכנות ל-AI (GEO) מראה כמה קל לו לקרוא את האתר שלכם, להבין אותו ולהמליץ עליכם. ציון "
+                 "ה-SEO בודק את היסודות שגוגל מסתכל עליהם.",
+    "expected_label": "התוצאה הצפויה",
+    "gain_geo": "ציון המוכנות ל-AI עולה מ-{now} ל-{after} בערך",
+    "gain_seo": "ציון ה-SEO עולה מ-{now} ל-{after} בערך",
+    "also_found": "עוד מצאנו", "where_on": "איפה עושים את זה ב-{platform}", "where_generic": "איפה עושים את זה",
+    "fix_label": "איך מתקנים", "worth": "שווה בערך {n} מתוך 100 הנקודות.",
+    "not_scored": "לא נכלל בציון.",
+    "checked_more": "לחצו על שורה כדי לראות מה מצאנו, למה זה חשוב ואיך מתקנים.",
+    "crawl_title": "האם עוזרי AI יכולים להיכנס?",
+    "crawl_intro": "כל עוזר AI קורא אתרים בעזרת סורק משלו (תוכנה שמבקרת בעמודים). קובץ ה-robots.txt שלכם קובע "
+                   "אילו סורקים מורשים להיכנס.",
+    "crawl_search": "סורקים שמוצאים אתכם כדי לענות על שאלות (נכללים בציון)",
+    "crawl_training": "סורקים שאוספים טקסט לאימון מודלים של AI (מוצגים בנפרד, לא נכללים בציון)",
+    "c_robots": "מה קובע robots.txt", "c_means": "מה זה אומר", "c_allow": "מורשה", "c_block": "חסום",
+    "mean_search_yes": "הוא יכול לקרוא את האתר, כך שהכלי הזה יכול למצוא אתכם, לצטט אתכם ולהמליץ עליכם.",
+    "mean_search_no": "הוא לא יכול לקרוא את האתר, כך שהכלי הזה לא יכול לצטט את מה שכתוב בו או להמליץ עליו.",
+    "mean_train_yes": "ייתכן שהטקסט שלכם ישמש לאימון מודלים עתידיים של AI.",
+    "mean_train_no": "הטקסט שלכם לא משמש לאימון. זה לא מונע מכלי חיפוש של AI לצטט אתכם.",
+    "mean_unknown": "לא הצלחנו לדעת מה קובץ ה-robots.txt מתיר לו.",
+    "mean_search_wall": "קובץ ה-robots.txt מתיר לו להיכנס, אבל חומת האש או ההגנה מפני רובוטים דחתה את סורקי ה-AI "
+                        "שניסינו (ראו למעלה), ולכן ייתכן שגם הוא נדחה.",
+    "mean_search_diff": "קובץ ה-robots.txt מתיר לו להיכנס, אבל סורקי ה-AI שניסינו קיבלו גרסה אחרת של העמוד ממה "
+                        "שמקבלים המבקרים (ראו למעלה).",
+    "crawl_view_title": "כשביקרנו באתר כסורק AI",
+    "ai_engines_intro": "לכל עוזר: כמה שאלות שאלנו, וכמה פעמים הוא הזכיר אתכם, המליץ עליכם או ציטט את האתר שלכם.",
+    "glossary_title": "מילים שמופיעות בדוח",
+    "g_geo": "להפוך את העסק שלכם לקל למציאה, להבנה ולהמלצה בעוזרי AI (ChatGPT, ‏Gemini, ‏Claude, ‏Perplexity "
+             "והסיכומים של גוגל).",
+    "g_seo": "קידום אתרים במנועי חיפוש: היסודות שעוזרים לאתר להופיע בתוצאות של גוגל.",
+    "g_schema": "דרך משותפת לסמן עובדות באתר (שם, כתובת, טלפון, שעות) בקוד שמכונות קוראות בצורה אמינה. המבקרים "
+                "לא רואים אותו.",
+    "g_robots": "קובץ קטן בתיקייה הראשית של האתר שאומר לסורקים אילו חלקים מותר להם לקרוא.",
+    "g_crawler": "סורק", "g_crawler_text": "תוכנה שמבקרת באתרים וקוראת אותם עבור מנוע חיפוש או עוזר AI.",
+    "g_cwv": "המדדים של גוגל לחוויית המבקרים: כמה מהר מופיע התוכן העיקרי (LCP), כמה מהר העמוד מגיב ללחיצות "
+             "(INP) וכמה הפריסה יציבה (CLS).",
+    "next_title": "הצעדים הבאים",
+    "next_first": "התחילו מהפריט הראשון ב„מה לעשות, לפי הסדר”: {title}.",
+    "next_recheck": "בדקו שוב אחרי התיקונים: הריצו ניתוח חדש של {domain} כשהשינויים באוויר, והשוו את הציונים "
+                    "לדוח הזה מ-{date}.",
+    "next_wait": "עוזרי AI וגוגל קוראים אתרים מחדש מדי פעם, ולכן ייתכן שיעבור זמן עד שהתשובות שלהם ישתנו.",
+    "f_result": "גרסת נתונים: {v}",
+})
 
 
 # ------------------------------------------------------------------ small helpers (defensive: any JSON goes)
@@ -309,6 +435,57 @@ def section_state(sec, t, not_done_label: str = "") -> dict:
     return {"status": status, "status_label": label, "message": _s(sec.get("message"))}
 
 
+# ------------------------------------------------------------------ the scores, the way the audits compute them
+POINTS = {"pass": 1.0, "warn": 0.5, "fail": 0.0}     # geo_audit.score() / geo_seo.score(); info and unknown don't count
+
+
+def score_model(checks: list, api_score) -> dict | None:
+    """The weights behind a GEO or SEO score: {total, earned, score}. None when the score is null or the checks don't
+    add up to it: then no points are shown, rather than numbers that disagree with the score."""
+    scored = [c for c in checks if c["weight"] > 0 and c["status"] in POINTS]
+    total, n = sum(c["weight"] for c in scored), _num(api_score)
+    if not total or n is None:
+        return None
+    earned = sum(POINTS[c["status"]] * c["weight"] for c in scored)
+    if round(100 * earned / total) != round(n):
+        return None
+    return {"total": total, "earned": earned, "score": int(round(n))}
+
+
+def _apportion(raw: list, target: int) -> list:
+    """Whole numbers that add up to target (largest remainder), so '−9, −4, −3 ...' makes exactly 100 − score."""
+    floors = [int(x) for x in raw]
+    left = max(0, min(len(raw), target - sum(floors)))
+    order = sorted(range(len(raw)), key=lambda i: raw[i] - floors[i], reverse=True)
+    for i in order[:left]:
+        floors[i] += 1
+    return floors
+
+
+def breakdown_view(checks: list, model: dict | None, t) -> dict | None:
+    """'Why 80?': the checks that cost points (most first), the ones with full marks, and the ones not counted."""
+    if not model:
+        return None
+    losing = sorted((c for c in checks if c["lost"] > 0 and c["title"]), key=lambda c: -c["lost"])
+    lost = 100 - model["score"]
+    pts = _apportion([c["lost"] for c in losing], lost)
+    return {"lost": [{"title": c["title"], "status": c["status"], "status_label": c["status_label"],
+                      "points": t("pts_lost", n=p) if p else t("pts_tiny")} for c, p in zip(losing, pts)],
+            "earned": [c["title"] for c in checks if c["status"] == "pass" and c["weight"] > 0 and c["title"]],
+            "not_counted": [c["title"] for c in checks if (c["status"] not in POINTS or not c["weight"]) and c["title"]],
+            "sum": t("sum_line", lost=lost, score=model["score"]), "score": model["score"]}
+
+
+def score_after(checks: list, model: dict | None, fixed: set) -> int | None:
+    """The score once the checks with these ids pass (what fixing an insight is worth); None if it changes nothing."""
+    if not model or not fixed:
+        return None
+    extra = sum(c["weight"] * (1 - POINTS[c["status"]]) for c in checks
+                if c["id"] in fixed and c["status"] in POINTS and c["weight"] > 0)
+    after = round(100 * (model["earned"] + extra) / model["total"]) if extra else 0
+    return after if after > model["score"] else None
+
+
 def check_view(c: dict, t) -> dict:
     status = _one(c.get("status"), STATUSES, "unknown")
     less = bool(c.get("less_relevant"))
@@ -326,15 +503,59 @@ def check_line(c: dict) -> str:
     return c["found"] or (c["why"] if c["status"] != "pass" else "")
 
 
-def checks_view(items, t) -> tuple[list, dict]:
+def check_more(c: dict, t) -> list:
+    """What a check's line opens to in "Everything we checked": found / why / fix, each only when it adds something."""
+    more = [(t("found_label"), c["found"]) if c["found"] and c["found"] != c["line"] else None,
+            (t("why_label"), c["why"]) if c["why"] and c["why"] != c["line"] else None,
+            (t("fix_label"), c["fix"]) if c["fix"] and c["status"] != "pass" else None,
+            ("", c["note"]) if c["note"] and c["note"] != c["line"] else None]
+    return [{"label": label, "text": text} for label, text in filter(None, more)]
+
+
+def checks_view(items, t, api_score=None) -> tuple[list, dict, dict | None]:
+    """Checks for the page, worst first, each with its share of the score; plus counts and the score's weights."""
     checks = [check_view(c, t) for c in _l(items) if isinstance(c, dict)]
+    model = score_model(checks, api_score)
     for c in checks:
         c["line"] = check_line(c)
+        c["more"] = check_more(c, t)
+        counted = model is not None and c["status"] in POINTS and c["weight"] > 0
+        c["lost"] = 100 * c["weight"] * (1 - POINTS[c["status"]]) / model["total"] if counted else 0.0
+        c["worth"] = (t("worth", n=max(1, round(100 * c["weight"] / model["total"]))) if counted
+                      else t("not_scored") if model is not None else "")
     checks.sort(key=lambda c: (STATUSES.index(c["status"]), -c["weight"]))
-    return checks, {k: sum(c["status"] == k for c in checks) for k in STATUSES}
+    return checks, {k: sum(c["status"] == k for c in checks) for k in STATUSES}, model
 
 
-def insight_view(i: dict, t, titles: dict | None = None) -> dict:
+def full_evidence(evidence: str, found: str) -> str:
+    """The API shortens long evidence with '…'; the matching check has all of it (e.g. where each number appears)."""
+    stem = evidence.rstrip().rstrip("…").rstrip(".").rstrip()
+    return found if found and found.startswith(stem) and len(found) > len(evidence) else evidence
+
+
+def insight_depth(i: dict, t, ctx: dict) -> dict:
+    """More on one insight: the whole finding, what the merged checks found, and what fixing it does to the scores.
+    ctx: {checks: {'geo:schema': check view}, views: {geo, seo: [check views]}, models: {geo, seo}}."""
+    iid, related = _s(i.get("id")), [_s(r) for r in _l(i.get("related"))]
+    own = ctx["checks"].get(iid)
+    evidence = full_evidence(_s(i.get("evidence")), own["found"]) if own else _s(i.get("evidence"))
+    also = [{"title": c["title"], "found": c["found"]} for c in (ctx["checks"][r] for r in dict.fromkeys(related)
+                                                                 if r in ctx["checks"])
+            if c["title"] and c["found"] and c["found"] != evidence]
+    fixed: dict[str, set] = {}
+    for full in [iid] + related:
+        src, _, cid = full.partition(":")
+        if src in ("geo", "seo") and cid:
+            fixed.setdefault(src, set()).add(cid)
+    gains = []
+    for src in ("geo", "seo") if not i.get("demo") else ():
+        after = score_after(ctx["views"][src], ctx["models"][src], fixed.get(src, set()))
+        if after is not None:
+            gains.append(t("gain_" + src, now=ctx["models"][src]["score"], after=after))
+    return {"evidence": evidence, "also": also, "gains": "; ".join(gains)}
+
+
+def insight_view(i: dict, t, titles: dict | None = None, ctx: dict | None = None) -> dict:
     impact, effort = _one(i.get("impact"), IMPACTS), _one(i.get("effort"), EFFORTS)
     source = _one(i.get("source"), SOURCES, "geo")
     snip = _d(i.get("snippet"))
@@ -346,9 +567,11 @@ def insight_view(i: dict, t, titles: dict | None = None) -> dict:
     label = t("copy_code") if is_code or stype not in ("text", "") else t("copy_text")
     if stype in ("robots.txt", "llms.txt"):                 # a real file name the owner needs, not an id
         label += " · " + t("file_hint", name=stype)
+    depth = insight_depth(i, t, ctx) if ctx else {"evidence": _s(i.get("evidence")), "also": [], "gains": ""}
     return {"id": _s(i.get("id")), "source": source, "source_label": t("src_" + source),
             "title": _s(i.get("title")), "why": _s(i.get("why")), "how": _s(i.get("how")),
-            "evidence": _s(i.get("evidence")), "impact": impact, "effort": effort,
+            "evidence": depth["evidence"], "also": depth["also"], "gains": depth["gains"],
+            "where_title": (ctx or {}).get("where_title") or t("where_generic"), "impact": impact, "effort": effort,
             "impact_label": t("impact_" + impact) if impact else "",
             "effort_label": t("effort_" + effort) if effort else "",
             "priority": _int(i.get("priority")), "optional": _s(i.get("status")) == "optional",
@@ -358,8 +581,8 @@ def insight_view(i: dict, t, titles: dict | None = None) -> dict:
             "related": [titles[_s(r)] for r in _l(i.get("related")) if _s(r) in (titles or {})]}
 
 
-def insights_view(items, t, titles: dict | None = None) -> list:
-    out = [insight_view(i, t, titles) for i in _l(items) if isinstance(i, dict)]
+def insights_view(items, t, titles: dict | None = None, ctx: dict | None = None) -> list:
+    out = [insight_view(i, t, titles, ctx) for i in _l(items) if isinstance(i, dict)]
     out.sort(key=lambda i: i["priority"] if i["priority"] is not None else 10 ** 6)     # stable: API order on ties
     return out
 
@@ -497,7 +720,38 @@ def domain_of(a: dict) -> str:
     return domain or _s(a.get("id")) or "?"
 
 
-def facts_view(a: dict, t, data_dir: str) -> dict:
+def crawlers_view(geo: dict, checks: list, t) -> dict:
+    """AI crawlers by robots.txt, search ones (scored) apart from training ones, each with what its rule means;
+    plus what we saw when we visited as an AI crawler (the crawler-view check)."""
+    rows: dict[str, list] = {"search": [], "training": []}
+    view = next((c for c in checks if c["id"] == "crawler_view" and c["found"]), None)
+    # robots.txt may let a crawler in while the firewall turns it away: then "allowed" alone would mislead.
+    caveat = {"fail": "mean_search_wall", "warn": "mean_search_diff"}.get(view["status"] if view else "")
+    for c in _l(geo.get("crawlers")):
+        if not isinstance(c, dict) or not _s(c.get("bot")):
+            continue
+        kind, allowed = "training" if _s(c.get("kind")) == "training" else "search", c.get("allowed")
+        known = allowed is True or allowed is False
+        mean = f"mean_{'train' if kind == 'training' else 'search'}_{'yes' if allowed else 'no'}" if known else \
+            "mean_unknown"
+        if caveat and kind == "search" and allowed is True:
+            mean = caveat
+        rows[kind].append({"bot": _s(c.get("bot")), "purpose": _s(c.get("purpose")), "note": _s(c.get("note")),
+                           "state": "pass" if allowed is True else "fail" if allowed is False else "unknown",
+                           "allowed": t("c_allow") if allowed is True else t("c_block") if allowed is False
+                           else t("unknown"), "means": t(mean)})
+    return {"search": rows["search"], "training": rows["training"], "view": view,
+            "view_first": bool(caveat)}
+
+
+def glossary(t) -> list:
+    """The few technical words the report uses, in plain words (terms stay as they are, LTR)."""
+    return [{"term": term, "dir": "ltr" if term.isascii() else "auto", "text": t(key)} for term, key in
+            (("GEO", "g_geo"), ("SEO", "g_seo"), ("schema.org", "g_schema"), ("robots.txt", "g_robots"),
+             (t("g_crawler"), "g_crawler_text"), ("Core Web Vitals", "g_cwv"))]
+
+
+def facts_view(a: dict, t, data_dir: str, show_missing: bool = False) -> dict:
     b, gp = _d(a.get("business")), _d(_d(_d(a.get("sections")).get("geo")).get("profile"))
     names = [n for n in dict.fromkeys(_s(b.get(k)).strip() for k in ("name_he", "name_en")) if n]
     country = _s(b.get("country")).strip()
@@ -507,10 +761,15 @@ def facts_view(a: dict, t, data_dir: str) -> dict:
             ("f_city", _s(b.get("city")), False), ("f_country", country, False),
             ("f_phone", _s(b.get("phone")), True), ("f_email", _s(b.get("email")), True)]
     platform = _d(b.get("platform")) or _d(_d(_d(a.get("sections")).get("geo")).get("platform"))
-    plat = _s(platform.get("name"))
-    if plat and _s(platform.get("seo_plugin")):
-        plat += " · " + t("f_seo_plugin", name=_s(platform["seo_plugin"]))
+    plat, plugin = _s(platform.get("name")), _s(platform.get("seo_plugin"))
+    squash = lambda s: re.sub(r"[^a-z0-9]", "", s.lower())                      # noqa: E731
+    if plat and plugin and squash(plugin) not in squash(plat):    # "WordPress + Yoast SEO" already names it
+        plat += " · " + t("f_seo_plugin", name=plugin)
     rows.append(("f_platform", plat, False))
+    # Facts an AI assistant looks for that the site doesn't give (only when the site was read: a wall hides them).
+    missing = [t(k) for k, f in (("f_name", "name"), ("f_category", "category"), ("f_city", "city"),
+                                 ("f_phone", "phone"), ("f_email", "email")) if not _s(b.get(f)).strip()] \
+        if show_missing and b else []
     source = _one(gp.get("source"), ("detected", "chosen", "default"))
     url, final = _http(a.get("url")), _http(a.get("final_url"))
     # Names may be in either language (auto); other site facts are in the analysis's language, never 'auto':
@@ -521,7 +780,7 @@ def facts_view(a: dict, t, data_dir: str) -> dict:
             "url": url, "final_url": final if final and final.rstrip("/") != url.rstrip("/") else "",
             "profile": _s(b.get("profile_label")) or _s(gp.get("label")),
             "profile_source": t("src_" + source) if source else "",
-            "profile_reason": _s(b.get("profile_reason")) or _s(gp.get("reason"))}
+            "profile_reason": _s(b.get("profile_reason")) or _s(gp.get("reason")), "missing": missing}
 
 
 def report_view(a: dict, lang: str | None = None, index_href: str = "", now: datetime | None = None) -> dict:
@@ -536,21 +795,23 @@ def report_view(a: dict, lang: str | None = None, index_href: str = "", now: dat
     problem = _d(geo.get("problem"))
     problem_msg, error_msg = _s(problem.get("message")), _s(_d(a.get("error")).get("message"))
     status = _one(a.get("status"), ("queued", "running", "done", "error"), "done")
-    geo_checks, geo_counts = checks_view(geo.get("checks"), t)
-    seo_checks, seo_counts = checks_view(seo.get("checks"), t)
-    crawlers = [{"bot": _s(c.get("bot")), "purpose": _s(c.get("purpose")), "note": _s(c.get("note")),
-                 "kind": t("kind_training") if _s(c.get("kind")) == "training" else t("kind_search"),
-                 "allowed": _yes_no(c.get("allowed"), t),
-                 "state": "pass" if c.get("allowed") is True else "fail" if c.get("allowed") is False else "unknown"}
-                for c in _l(geo.get("crawlers")) if isinstance(c, dict) and _s(c.get("bot"))]
-    # Ids in insights[].related -> the titles of those checks (ids are never shown).
-    titles = {f"{src}:{c['id']}": c["title"] for src, cs in (("geo", geo_checks), ("seo", seo_checks)) for c in cs
-              if c["id"] and c["title"]}
-    insights = insights_view(a.get("insights"), t, titles)
-    ai = ai_presence_view(secs.get("ai_presence"), t, bool(flags.get("ai_presence")), data_lang)
     seo_score = scores["seo"] if "seo" in scores else seo.get("score")
     geo_score = scores["geo"] if "geo" in scores else geo.get("score")
+    geo_checks, geo_counts, geo_model = checks_view(geo.get("checks"), t, geo_score)
+    seo_checks, seo_counts, seo_model = checks_view(seo.get("checks"), t, seo_score)
+    # Ids in insights[].related -> the titles of those checks (ids are never shown).
+    by_id = {f"{src}:{c['id']}": c for src, cs in (("geo", geo_checks), ("seo", seo_checks)) for c in cs if c["id"]}
+    titles = {k: c["title"] for k, c in by_id.items() if c["title"]}
+    platform = _d(_d(a.get("business")).get("platform")) or _d(geo.get("platform"))
+    pname = _s(platform.get("name"))
+    ctx = {"checks": by_id, "views": {"geo": geo_checks, "seo": seo_checks},
+           "models": {"geo": geo_model, "seo": seo_model},
+           "where_title": t("where_on", platform=pname) if pname and _s(platform.get("id")) not in ("", "custom")
+           else t("where_generic")}
+    insights = insights_view(a.get("insights"), t, titles, ctx)
+    ai = ai_presence_view(secs.get("ai_presence"), t, bool(flags.get("ai_presence")), data_lang)
     domain = domain_of(a)
+    first_real = next((i for i in insights if not i["demo"] and i["title"]), None)
     kind = _one(problem.get("kind"), PROBLEM_KINDS)
     # An unreadable or placeholder site has no GEO / SEO score: its problem goes first, in the scores' place.
     scores_hidden = bool(problem_msg) and status != "error" and _num(geo_score) is None and _num(seo_score) is None
@@ -565,21 +826,29 @@ def report_view(a: dict, lang: str | None = None, index_href: str = "", now: dat
         "problem_kind": kind, "problem_title": t("pk_" + kind) if kind else t("problem_title"),
         "scores_hidden": scores_hidden,
         "sample_site": bool(flags.get("site")), "business_name": _s(_d(a.get("business")).get("name")),
-        "facts": facts_view(a, t, TEXT[data_lang]["dir"]),
-        "geo_score": score_view(geo_score, "geo", t, "" if error_msg else kind,
-                                error_msg or problem_msg or _s(geo.get("message"))),
-        "seo_score": score_view(seo_score, "seo", t, kind, problem_msg or _s(seo.get("message"))),
+        "facts": facts_view(a, t, TEXT[data_lang]["dir"], show_missing=status == "done" and not problem_msg),
+        "geo_score": dict(score_view(geo_score, "geo", t, "" if error_msg else kind,
+                                     error_msg or problem_msg or _s(geo.get("message"))),
+                          why=breakdown_view(geo_checks, geo_model, t)),
+        "seo_score": dict(score_view(seo_score, "seo", t, kind, problem_msg or _s(seo.get("message"))),
+                          why=breakdown_view(seo_checks, seo_model, t)),
         "ai_pct": ai["pct"] if ai["status"] == "done" else None, "ai_demo": ai["demo"],
         "top": insights[:TOP_N], "rest": insights[TOP_N:],
-        "geo": dict(section_state(geo, t), checks=geo_checks, counts=geo_counts, crawlers=crawlers,
+        "geo": dict(section_state(geo, t), checks=geo_checks, counts=geo_counts,
+                    crawlers=crawlers_view(geo, geo_checks, t),
                     notes=[_s(n) for n in _l(geo.get("notes")) if _s(n)]),
         "seo": dict(section_state(seo, t), checks=seo_checks, counts=seo_counts,
                     na=_num(seo_score) is None,
                     na_text=t("na_" + kind) if kind else problem_msg or _s(seo.get("message")) or t("seo_na")),
         "speed": pagespeed_view(seo.get("pagespeed"), t, bool(flags.get("pagespeed"))),
         "ai": ai, "plan": ai_plan_view(secs.get("ai_plan"), t, bool(flags.get("ai_plan")), data_lang),
+        "glossary": glossary(t),
+        "next": {"first": t("next_first", title=first_real["title"]) if first_real else "",
+                 "recheck": ltr_translator(ui)("next_recheck", domain=domain, date=fmt_date(a.get("created_at")) or "-"),
+                 "wait": t("next_wait")},
         "footer": {"analysed": fmt_date(a.get("created_at")), "updated": fmt_date(a.get("updated_at")),
                    "api_version": _s(meta.get("api_version")),
+                   "result_version": _s(meta.get("result_version")),
                    "exported": (now or datetime.now(timezone.utc)).strftime("%Y-%m-%d %H:%M UTC")},
     }
 
@@ -662,19 +931,68 @@ def expand_inputs(args: list[str]) -> list[Path]:
     return list(dict.fromkeys(out))
 
 
-def _out_name(src: Path, taken: set[str]) -> str:
+def _out_stem(src: Path, taken: set[str]) -> str:
+    """A safe, unique file stem from the input name ('classerica.he.json' -> 'classerica.he'); never 'index'."""
     stem = re.sub(r"[^A-Za-z0-9._-]+", "_", src.name[:-5] if src.name.lower().endswith(".json") else src.name)
     stem = stem.strip("._") or "report"
-    name, n = f"{stem}.html", 2
-    while name.lower() in taken or name.lower() == "index.html":
-        name, n = f"{stem}-{n}.html", n + 1
+    name, n = stem, 2
+    while name.lower() in taken or name.lower() == "index":
+        name, n = f"{stem}-{n}", n + 1
     taken.add(name.lower())
     return name
 
 
-def export(paths: list[Path], out_dir: Path, lang: str | None = None,
-           now: datetime | None = None) -> tuple[list[Path], list[str]]:
-    """Write one report per analysis and index.html into out_dir. Returns (written files, problems)."""
+def _out_name(src: Path, taken: set[str]) -> str:
+    return _out_stem(src, taken) + ".html"
+
+
+FORMATS = ("html", "md", "both")
+MD_MISSING = ("Markdown export needs web/export_md.py with render_markdown(analysis, lang=...), and it isn't "
+              "there yet. Use --format html for now.")
+
+
+class MarkdownUnavailable(RuntimeError):
+    pass
+
+
+def markdown_renderer():
+    """render_markdown from web.export_md (a separate module), loaded only when Markdown is asked for."""
+    try:
+        module = importlib.import_module("web.export_md")
+    except ModuleNotFoundError as e:
+        if e.name not in ("web.export_md",):     # something missing *inside* export_md is a real error: show it
+            raise
+        raise MarkdownUnavailable(MD_MISSING) from e
+    fn = getattr(module, "render_markdown", None)
+    if not callable(fn):
+        raise MarkdownUnavailable(MD_MISSING)
+    return fn
+
+
+def _md_text(s: str) -> str:
+    return re.sub(r"([\\`*_\[\]<>|])", r"\\\1", s)
+
+
+def render_index_md(rows: list[dict], lang: str = "he") -> str:
+    """index.md: one line per Markdown report, with who it's about and both scores."""
+    t = translator(lang if lang in LANGS else "he")
+    score = lambda s: str(s["score"]) if s["score"] is not None else t("na_cell")      # noqa: E731
+    intro = t("index_intro_one") if len(rows) == 1 else t("index_intro", n=len(rows))
+    lines = [f"# {t('index_title')}", "", intro, ""]
+    for e in rows:
+        who = _md_text(f"{e['business']} ({e['domain']})" if e["business"] else e["domain"])
+        lines.append(f"- [{e['href']}]({e['href']}): {who} · {e['report_in']} · {t('col_geo')}: {score(e['geo'])}"
+                     f" · {t('col_seo')}: {score(e['seo'])}")
+    return "\n".join(lines) + "\n"
+
+
+def export(paths: list[Path], out_dir: Path, lang: str | None = None, now: datetime | None = None,
+           fmt: str = "html") -> tuple[list[Path], list[str]]:
+    """Write one report per analysis plus an index into out_dir: HTML, Markdown (web.export_md) or both.
+    Returns (written files, problems). Raises MarkdownUnavailable when Markdown is asked for without its module."""
+    fmt = fmt if fmt in FORMATS else "html"
+    want_html, want_md = fmt in ("html", "both"), fmt in ("md", "both")
+    render_md = markdown_renderer() if want_md else None
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     written, problems, entries, taken, langs = [], [], [], set(), []
@@ -684,34 +1002,49 @@ def export(paths: list[Path], out_dir: Path, lang: str | None = None,
         except ValueError as e:
             problems.append(str(e))
             continue
-        name = _out_name(Path(src), taken)
-        html = render_report(analysis, lang, index_href="index.html", now=now)
-        (out_dir / name).write_text(html, encoding="utf-8", newline="\n")
-        written.append(out_dir / name)
-        entries.append((analysis, name))
+        stem = _out_stem(Path(src), taken)
+        if want_html:
+            html = render_report(analysis, lang, index_href="index.html", now=now)
+            (out_dir / f"{stem}.html").write_text(html, encoding="utf-8", newline="\n")
+            written.append(out_dir / f"{stem}.html")
+        if want_md:
+            (out_dir / f"{stem}.md").write_text(render_md(analysis, lang=lang), encoding="utf-8", newline="\n")
+            written.append(out_dir / f"{stem}.md")
+        entries.append((analysis, stem))
         langs.append(_one(analysis.get("lang"), LANGS, "he"))
     if entries:
         # The index uses --lang; without it, the reports' shared language, or Hebrew (the site's default) if mixed.
         index_lang = lang if lang in LANGS else langs[0] if len(set(langs)) == 1 else "he"
-        rows = [index_entry(a, name, index_lang) for a, name in entries]
-        (out_dir / "index.html").write_text(render_index(rows, index_lang, now), encoding="utf-8", newline="\n")
-        written.append(out_dir / "index.html")
+        for ext, wanted in (("html", want_html), ("md", want_md)):
+            if not wanted:
+                continue
+            rows = [index_entry(a, f"{stem}.{ext}", index_lang) for a, stem in entries]
+            text = render_index(rows, index_lang, now) if ext == "html" else render_index_md(rows, index_lang)
+            (out_dir / f"index.{ext}").write_text(text, encoding="utf-8", newline="\n")
+            written.append(out_dir / f"index.{ext}")
     return written, problems
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m web.export_report",
-                                 description="Export API v1 analysis JSONs as standalone HTML reports + index.html.")
+                                 description="Export API v1 analysis JSONs as standalone HTML reports + index.html "
+                                             "(or Markdown for AI agents: --format md|both).")
     ap.add_argument("inputs", nargs="+", help="analysis JSON files (or a folder / a wildcard: files starting "
                                               "with '_' are skipped)")
     ap.add_argument("--out", required=True, help="output folder (created if missing)")
     ap.add_argument("--lang", choices=LANGS, help="label language (default: each analysis's own 'lang')")
+    ap.add_argument("--format", choices=FORMATS, default="html", dest="fmt",
+                    help="html (default), md (<site>.<lang>.md + index.md, via web/export_md.py) or both")
     args = ap.parse_args(argv)
     paths = expand_inputs(args.inputs)
     if not paths:
         print("No analysis files found.", file=sys.stderr)
         return 2
-    written, problems = export(paths, Path(args.out), args.lang)
+    try:
+        written, problems = export(paths, Path(args.out), args.lang, fmt=args.fmt)
+    except MarkdownUnavailable as e:
+        print(str(e), file=sys.stderr)
+        return 2
     for p in written:
         print(p)
     for msg in problems:
